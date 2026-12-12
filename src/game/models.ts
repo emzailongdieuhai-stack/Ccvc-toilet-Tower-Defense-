@@ -1,0 +1,1818 @@
+import * as THREE from 'three';
+import { ENEMIES, UNITS } from './catalog';
+import { ProceduralTextures } from './textures';
+import { EnemyType, UnitId } from './types';
+
+export interface AnimatedUnitRig {
+  group: THREE.Group;
+  headTurret: THREE.Group;
+  weaponPivot: THREE.Group;
+  upgradeRings: THREE.Mesh[];
+  starPips: THREE.Mesh[];
+  auraBase: THREE.Mesh;
+  form2Group?: THREE.Group;
+  wingLeft?: THREE.Group;
+  wingRight?: THREE.Group;
+  sacredBeasts?: THREE.Group[];
+}
+
+export interface AnimatedEnemyRig {
+  group: THREE.Group;
+  headGroup: THREE.Group;
+  hpBarFill: THREE.Mesh;
+  hpBarGroup: THREE.Group;
+  thrusters: THREE.Mesh[];
+  bodyMeshes: THREE.Mesh[];
+}
+
+export interface CommanderRig {
+  group: THREE.Group;
+  bodyPivot: THREE.Group;
+  leftLeg: THREE.Mesh;
+  rightLeg: THREE.Mesh;
+  leftArm: THREE.Mesh;
+  rightArm: THREE.Mesh;
+  headGroup: THREE.Group;
+  auraRing: THREE.Mesh;
+  pulseWaveMesh: THREE.Mesh;
+}
+
+// --- Shared Geometry Cache (Zero redundant GPU allocations!) ---
+const GEO = {
+  shadowPlane: new THREE.PlaneGeometry(1.6, 1.6),
+  leg: (() => {
+    const g = new THREE.BoxGeometry(0.24, 0.68, 0.26);
+    g.translate(0, -0.34, 0);
+    return g;
+  })(),
+  arm: (() => {
+    const g = new THREE.BoxGeometry(0.2, 0.64, 0.22);
+    g.translate(0, -0.26, 0);
+    return g;
+  })(),
+  cmdTorso: new THREE.BoxGeometry(0.68, 0.78, 0.42),
+  cmdShirt: new THREE.BoxGeometry(0.24, 0.56, 0.06),
+  cmdTie: new THREE.BoxGeometry(0.1, 0.42, 0.08),
+  cmdBadge: new THREE.CylinderGeometry(0.11, 0.11, 0.08, 12),
+  cmdPack: new THREE.BoxGeometry(0.48, 0.56, 0.24),
+  cmdGauntlet: new THREE.CylinderGeometry(0.14, 0.16, 0.28, 10),
+  camHead: new THREE.BoxGeometry(0.46, 0.38, 0.62),
+  camVisor: new THREE.BoxGeometry(0.52, 0.1, 0.22),
+  camLensRing: new THREE.CylinderGeometry(0.16, 0.18, 0.18, 12),
+  camLensGlass: new THREE.CylinderGeometry(0.12, 0.12, 0.06, 12),
+  cmdAura: new THREE.RingGeometry(4.35, 4.5, 40),
+  cmdPulse: new THREE.RingGeometry(0.5, 1.1, 32),
+
+  // Unit shared geometries
+  unitLeg: new THREE.BoxGeometry(0.22, 0.54, 0.24),
+  unitTorso: new THREE.BoxGeometry(0.62, 0.72, 0.38),
+  unitTie: new THREE.BoxGeometry(0.1, 0.44, 0.06),
+  unitCore: new THREE.CylinderGeometry(0.16, 0.16, 0.1, 14),
+  unitPauldron: new THREE.BoxGeometry(0.32, 0.26, 0.44),
+  unitJet: new THREE.CylinderGeometry(0.1, 0.14, 0.54, 10),
+  unitArm: new THREE.BoxGeometry(0.18, 0.18, 0.54),
+  unitBarrel: new THREE.CylinderGeometry(0.08, 0.11, 0.46, 10),
+  unitBarrelTip: new THREE.CylinderGeometry(0.09, 0.09, 0.08, 10),
+  unitOffArm: new THREE.BoxGeometry(0.18, 0.48, 0.18),
+  unitOffBarrel: new THREE.CylinderGeometry(0.075, 0.1, 0.44, 10),
+  speakerBox: new THREE.BoxGeometry(0.56, 0.48, 0.44),
+  speakerCone: new THREE.TorusGeometry(0.17, 0.045, 8, 16),
+  speakerWoofer: new THREE.SphereGeometry(0.13, 10, 8),
+  speakerSide: new THREE.BoxGeometry(0.24, 0.32, 0.28),
+  tvBox: new THREE.BoxGeometry(0.72, 0.48, 0.38),
+  tvScreen: new THREE.PlaneGeometry(0.6, 0.38),
+  tvSideBox: new THREE.BoxGeometry(0.42, 0.34, 0.24),
+  tvSideScreen: new THREE.PlaneGeometry(0.34, 0.25),
+  tvAntenna: new THREE.CylinderGeometry(0.02, 0.02, 0.32, 6),
+  drillCone: new THREE.ConeGeometry(0.22, 0.62, 12),
+  clockFace: new THREE.CylinderGeometry(0.36, 0.36, 0.18, 18),
+  clockGear: new THREE.TorusGeometry(0.48, 0.05, 8, 18),
+  starPip: new THREE.OctahedronGeometry(0.085, 0),
+  pedestal: new THREE.CylinderGeometry(0.68, 0.78, 0.14, 16),
+  auraBase: new THREE.RingGeometry(0.76, 0.88, 24),
+  haloRing: new THREE.TorusGeometry(0.64, 0.04, 8, 22),
+
+  // Sở Hiên Viên (Secret) shared geometries
+  taiChiDisc: new THREE.CircleGeometry(1.12, 32),
+  taiChiBackHalo: new THREE.CircleGeometry(0.82, 32),
+  shvHairCrown: new THREE.SphereGeometry(0.34, 12, 10),
+  shvHairSpike: new THREE.ConeGeometry(0.11, 0.36, 6),
+  shvHairMane: new THREE.BoxGeometry(0.62, 0.56, 0.22),
+  shvBeard: new THREE.BoxGeometry(0.24, 0.11, 0.08),
+  shvMustache: new THREE.BoxGeometry(0.28, 0.055, 0.08),
+  shvSkirt: new THREE.CylinderGeometry(0.34, 0.44, 0.44, 12),
+  shvBelt: new THREE.TorusGeometry(0.35, 0.045, 6, 16),
+  shvNecklace: new THREE.TorusGeometry(0.24, 0.04, 6, 14),
+  shvPortraitCrest: new THREE.PlaneGeometry(0.72, 0.88),
+  shvCrestFrame: new THREE.BoxGeometry(0.8, 0.96, 0.06),
+  shvRelicShaft: new THREE.CylinderGeometry(0.045, 0.06, 1.48, 10),
+  shvRelicGuard: new THREE.TorusGeometry(0.24, 0.048, 8, 16, Math.PI * 1.25),
+  shvRelicBlade: new THREE.ConeGeometry(0.12, 0.52, 6),
+
+  // Trường Sinh Điếu Đế (Divine) shared geometries
+  divineBackHalo: new THREE.CircleGeometry(1.02, 36),
+  tsddTunic: new THREE.CylinderGeometry(0.32, 0.38, 0.62, 12),
+  tsddButton: new THREE.BoxGeometry(0.12, 0.025, 0.04),
+  tsddHairPart: new THREE.SphereGeometry(0.21, 10, 8),
+  tsddRodShaft: new THREE.CylinderGeometry(0.032, 0.045, 1.85, 10),
+  tsddRodReel: new THREE.OctahedronGeometry(0.16, 1),
+  tsddRodTip: new THREE.ConeGeometry(0.07, 0.24, 6),
+  tsddLine: new THREE.CylinderGeometry(0.008, 0.008, 0.95, 6),
+
+  // Sở Tân (Super Divine) shared geometries
+  soTanChestPatch: new THREE.PlaneGeometry(0.42, 0.52),
+  soTanCoatSide: new THREE.BoxGeometry(0.16, 0.68, 0.4),
+  soTanCosmicHalo: new THREE.CircleGeometry(1.18, 40),
+  soTanSweptHair: new THREE.ConeGeometry(0.15, 0.42, 7),
+
+  // Sở Tân Form 2: Radiant White Wings & Tứ Thánh Thú shared geometries
+  wingFeatherLong: new THREE.BoxGeometry(0.78, 0.14, 0.045),
+  wingFeatherTip: new THREE.ConeGeometry(0.08, 0.34, 5),
+  wingPinion: new THREE.BoxGeometry(0.52, 0.11, 0.04),
+  wingJoint: new THREE.SphereGeometry(0.12, 10, 8),
+  beastAuraRing: new THREE.TorusGeometry(0.32, 0.032, 6, 18),
+  beastCore: new THREE.SphereGeometry(0.17, 10, 8),
+  beastSnout: new THREE.BoxGeometry(0.16, 0.11, 0.18),
+  beastHorn: new THREE.ConeGeometry(0.042, 0.22, 6),
+  beastSegment: new THREE.SphereGeometry(0.11, 8, 6),
+  beastWingBlade: new THREE.BoxGeometry(0.44, 0.04, 0.16),
+  beastShell: new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
+
+  // Enemy shared geometries
+  bowl: new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.32, 0.0),
+      new THREE.Vector2(0.28, 0.14),
+      new THREE.Vector2(0.24, 0.34),
+      new THREE.Vector2(0.46, 0.62),
+      new THREE.Vector2(0.5, 0.85),
+      new THREE.Vector2(0.42, 0.88),
+      new THREE.Vector2(0.36, 0.66),
+      new THREE.Vector2(0.0, 0.56),
+    ],
+    14,
+  ),
+  seat: new THREE.TorusGeometry(0.44, 0.075, 8, 16),
+  tank: new THREE.BoxGeometry(0.76, 0.68, 0.32),
+  lid: new THREE.BoxGeometry(0.82, 0.08, 0.38),
+  lever: new THREE.BoxGeometry(0.14, 0.05, 0.05),
+  neck: new THREE.CylinderGeometry(0.14, 0.18, 0.32, 10),
+  head: new THREE.SphereGeometry(0.28, 12, 10),
+  eye: new THREE.SphereGeometry(0.045, 6, 6),
+  mouth: new THREE.BoxGeometry(0.14, 0.09, 0.05),
+  headband: new THREE.TorusGeometry(0.27, 0.04, 6, 14),
+  helmet: new THREE.SphereGeometry(0.31, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
+  pod: new THREE.CylinderGeometry(0.11, 0.14, 0.54, 8),
+  flame: new THREE.ConeGeometry(0.1, 0.32, 6),
+  shades: new THREE.BoxGeometry(0.36, 0.08, 0.08),
+  astroHalo: new THREE.TorusGeometry(0.68, 0.06, 8, 20),
+  hpBg: new THREE.PlaneGeometry(1.15, 0.13),
+  hpFill: (() => {
+    const g = new THREE.PlaneGeometry(1.07, 0.085);
+    g.translate(1.07 / 2, 0, 0);
+    return g;
+  })(),
+};
+
+// Shared Material Cache
+const sharedMatCache = new Map<string, THREE.Material>();
+
+function getMat(key: string, factory: () => THREE.Material): THREE.Material {
+  let m = sharedMatCache.get(key);
+  if (!m) {
+    m = factory();
+    sharedMatCache.set(key, m);
+  }
+  return m;
+}
+
+function addContactShadow(parent: THREE.Group, scale: number, shadowTex: THREE.Texture, y = 0.02) {
+  const mat = getMat('contact_shadow', () =>
+    new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.52,
+    }),
+  );
+  const mesh = new THREE.Mesh(GEO.shadowPlane, mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = y;
+  mesh.scale.setScalar(scale);
+  mesh.renderOrder = 1;
+  parent.add(mesh);
+  return mesh;
+}
+
+export function buildCommanderModel(
+  textures: ProceduralTextures,
+  accentColorHex = '#38bdf8',
+  isLocalPlayer = true,
+): CommanderRig {
+  const group = new THREE.Group();
+  addContactShadow(group, 1.35, textures.contactShadow, 0.025);
+
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+
+  const suitMat = getMat('cmd_suit', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.78,
+      metalness: 0.12,
+    }),
+  );
+  const shirtMat = getMat('cmd_shirt', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.65,
+      metalness: 0.05,
+    }),
+  );
+  const accentMat = getMat(`cmd_accent_${accentColorHex}`, () =>
+    new THREE.MeshStandardMaterial({
+      color: new THREE.Color(accentColorHex),
+      emissive: new THREE.Color(accentColorHex),
+      emissiveIntensity: 0.75,
+      roughness: 0.25,
+      metalness: 0.6,
+    }),
+  );
+  const metalMat = getMat('shared_metal', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x94a3b8,
+      map: textures.metalPlate,
+      roughness: 0.28,
+      metalness: 0.82,
+    }),
+  );
+
+  const leftLeg = new THREE.Mesh(GEO.leg, suitMat);
+  leftLeg.position.set(-0.18, 0.68, 0);
+  leftLeg.castShadow = isLocalPlayer;
+  bodyPivot.add(leftLeg);
+
+  const rightLeg = new THREE.Mesh(GEO.leg, suitMat);
+  rightLeg.position.set(0.18, 0.68, 0);
+  rightLeg.castShadow = isLocalPlayer;
+  bodyPivot.add(rightLeg);
+
+  const torso = new THREE.Mesh(GEO.cmdTorso, suitMat);
+  torso.position.y = 1.07;
+  torso.castShadow = isLocalPlayer;
+  bodyPivot.add(torso);
+
+  const shirt = new THREE.Mesh(GEO.cmdShirt, shirtMat);
+  shirt.position.set(0, 1.12, 0.21);
+  bodyPivot.add(shirt);
+
+  const tie = new THREE.Mesh(GEO.cmdTie, accentMat);
+  tie.position.set(0, 1.08, 0.23);
+  bodyPivot.add(tie);
+
+  const badge = new THREE.Mesh(GEO.cmdBadge, accentMat);
+  badge.rotation.x = Math.PI / 2;
+  badge.position.set(0.19, 1.24, 0.21);
+  bodyPivot.add(badge);
+
+  const pack = new THREE.Mesh(GEO.cmdPack, metalMat);
+  pack.position.set(0, 1.12, -0.28);
+  bodyPivot.add(pack);
+
+  const leftArm = new THREE.Mesh(GEO.arm, suitMat);
+  leftArm.position.set(-0.46, 1.36, 0);
+  bodyPivot.add(leftArm);
+
+  const rightArm = new THREE.Mesh(GEO.arm, suitMat);
+  rightArm.position.set(0.46, 1.36, 0);
+  bodyPivot.add(rightArm);
+
+  const gauntlet = new THREE.Mesh(GEO.cmdGauntlet, accentMat);
+  gauntlet.position.set(0, -0.44, 0.04);
+  rightArm.add(gauntlet);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.56, 0);
+  bodyPivot.add(headGroup);
+
+  const camBody = new THREE.Mesh(GEO.camHead, metalMat);
+  camBody.position.set(0, 0.2, 0.04);
+  camBody.castShadow = isLocalPlayer;
+  headGroup.add(camBody);
+
+  const camVisor = new THREE.Mesh(GEO.camVisor, suitMat);
+  camVisor.position.set(0, 0.39, 0.28);
+  headGroup.add(camVisor);
+
+  const lensRing = new THREE.Mesh(GEO.camLensRing, suitMat);
+  lensRing.rotation.x = Math.PI / 2;
+  lensRing.position.set(0, 0.2, 0.38);
+  headGroup.add(lensRing);
+
+  const lensGlass = new THREE.Mesh(GEO.camLensGlass, accentMat);
+  lensGlass.rotation.x = Math.PI / 2;
+  lensGlass.position.set(0, 0.2, 0.46);
+  headGroup.add(lensGlass);
+
+  const auraRing = new THREE.Mesh(
+    GEO.cmdAura,
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(accentColorHex),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: false,
+    }),
+  );
+  auraRing.rotation.x = -Math.PI / 2;
+  auraRing.position.y = 0.04;
+  group.add(auraRing);
+
+  const pulseWaveMesh = new THREE.Mesh(
+    GEO.cmdPulse,
+    new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    }),
+  );
+  pulseWaveMesh.rotation.x = -Math.PI / 2;
+  pulseWaveMesh.position.y = 0.09;
+  pulseWaveMesh.visible = false;
+  group.add(pulseWaveMesh);
+
+  return {
+    group,
+    bodyPivot,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    headGroup,
+    auraRing,
+    pulseWaveMesh,
+  };
+}
+
+export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): AnimatedUnitRig {
+  const def = UNITS[unitId];
+  const group = new THREE.Group();
+  const isTitan =
+    unitId === 'so_hien_vien' ||
+    unitId === 'truong_sinh_dieu_de' ||
+    unitId === 'so_tan' ||
+    unitId.includes('titan') ||
+    unitId.includes('overlord') ||
+    unitId.includes('watchman') ||
+    unitId.includes('executioner') ||
+    unitId.includes('crocodilo');
+  const isLarge = unitId.includes('large') || unitId.includes('cinemaman');
+  const scaleFactor =
+    unitId === 'so_tan'
+      ? 1.52
+      : unitId === 'truong_sinh_dieu_de'
+        ? 1.45
+        : isTitan
+          ? 1.4
+          : isLarge
+            ? 1.18
+            : 0.96;
+
+  addContactShadow(group, 1.3 * scaleFactor, textures.contactShadow, 0.022);
+
+  const baseMat = getMat('unit_pedestal', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.45,
+      metalness: 0.65,
+    }),
+  );
+  const accentColor = new THREE.Color(def.accentColor);
+  const glowMat = getMat(`unit_glow_${def.accentColor}`, () =>
+    new THREE.MeshStandardMaterial({
+      color: accentColor,
+      emissive: accentColor,
+      emissiveIntensity: 0.85,
+      roughness: 0.2,
+      metalness: 0.4,
+    }),
+  );
+  const starMat = getMat('unit_star', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xeab308,
+      emissiveIntensity: 0.7,
+      roughness: 0.25,
+      metalness: 0.8,
+    }),
+  );
+
+  const pedestal = new THREE.Mesh(GEO.pedestal, baseMat);
+  pedestal.scale.set(scaleFactor, 1, scaleFactor);
+  pedestal.position.y = 0.07;
+  pedestal.receiveShadow = true;
+  group.add(pedestal);
+
+  const auraBase = new THREE.Mesh(
+    unitId === 'so_hien_vien' || unitId === 'truong_sinh_dieu_de' || unitId === 'so_tan'
+      ? GEO.taiChiDisc
+      : GEO.auraBase,
+    unitId === 'so_tan'
+      ? getMat('unit_aura_super_divine', () =>
+          new THREE.MeshBasicMaterial({
+            map: textures.cosmicHalo,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.94,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        )
+      : unitId === 'truong_sinh_dieu_de'
+        ? getMat('unit_aura_divine', () =>
+            new THREE.MeshBasicMaterial({
+              map: textures.divineMandala,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.88,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            }),
+          )
+        : unitId === 'so_hien_vien'
+          ? getMat('unit_aura_taichi', () =>
+              new THREE.MeshBasicMaterial({
+                map: textures.taiChiSeal,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.78,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+              }),
+            )
+          : getMat(`unit_aura_${def.accentColor}`, () =>
+            new THREE.MeshBasicMaterial({
+              color: accentColor,
+              side: THREE.DoubleSide,
+              transparent: true,
+              opacity: 0.55,
+              depthWrite: false,
+            }),
+          ),
+  );
+  auraBase.scale.setScalar(scaleFactor);
+  auraBase.rotation.x = -Math.PI / 2;
+  auraBase.position.y = 0.032;
+  group.add(auraBase);
+
+  const upgradeRings: THREE.Mesh[] = [];
+  const starPips: THREE.Mesh[] = [];
+  for (let i = 0; i < 5; i++) {
+    const pip = new THREE.Mesh(GEO.starPip, starMat);
+    const angle = ((i - 2) / 5) * Math.PI * 0.85 + Math.PI / 2;
+    pip.position.set(
+      Math.cos(angle) * 0.76 * scaleFactor,
+      0.22,
+      Math.sin(angle) * 0.76 * scaleFactor,
+    );
+    pip.visible = i === 0;
+    group.add(pip);
+    starPips.push(pip);
+  }
+
+  const headTurret = new THREE.Group();
+  headTurret.position.y = 0.14;
+  headTurret.scale.setScalar(scaleFactor);
+  group.add(headTurret);
+
+  const isEmerald =
+    unitId.includes('clover') ||
+    unitId.includes('leprechaun') ||
+    unitId.includes('pot_o_gold') ||
+    unitId.includes('crocodilo');
+
+  const suitKey =
+    unitId.includes('speakerman') || unitId.includes('executioner')
+      ? 'suit_crimson'
+      : unitId.includes('tv') || unitId.includes('cinemaman') || unitId.includes('corrupted')
+        ? 'suit_violet'
+        : unitId.includes('clock')
+          ? 'suit_gold'
+          : isEmerald
+            ? 'suit_emerald'
+            : 'suit_navy';
+  const suitHex =
+    suitKey === 'suit_crimson'
+      ? 0x450a0a
+      : suitKey === 'suit_violet'
+        ? 0x1e1b2e
+        : suitKey === 'suit_gold'
+          ? 0x2d2208
+          : suitKey === 'suit_emerald'
+            ? 0x064e3b
+            : 0x172033;
+
+  const suitMat = getMat(suitKey, () =>
+    new THREE.MeshStandardMaterial({
+      color: suitHex,
+      roughness: 0.78,
+      metalness: 0.15,
+    }),
+  );
+  const metalKey =
+    unitId.includes('speakerman') || unitId.includes('executioner')
+      ? 'metal_red'
+      : unitId.includes('clock') || unitId.includes('drill') || unitId.includes('pot_o_gold')
+        ? 'metal_gold'
+        : isEmerald
+          ? 'metal_emerald'
+          : 'shared_metal';
+  const metalHex =
+    metalKey === 'metal_red'
+      ? 0xdc2626
+      : metalKey === 'metal_gold'
+        ? 0xeab308
+        : metalKey === 'metal_emerald'
+          ? 0x10b981
+          : 0x64748b;
+
+  const metalMat = getMat(metalKey, () =>
+    new THREE.MeshStandardMaterial({
+      color: metalHex,
+      map: textures.metalPlate,
+      roughness: 0.28,
+      metalness: 0.82,
+    }),
+  );
+  const darkMetalMat = getMat('dark_metal', () =>
+    new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.35,
+      metalness: 0.85,
+    }),
+  );
+
+  const isShv = unitId === 'so_hien_vien';
+  if (isShv) {
+    const skinMat = getMat('shv_skin', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf0be9f,
+        roughness: 0.74,
+        metalness: 0.04,
+      }),
+    );
+    const hairMat = getMat('shv_hair', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x6b3a1f,
+        roughness: 0.72,
+        metalness: 0.08,
+      }),
+    );
+    const skirtMat = getMat('shv_skirt', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x65a30d,
+        roughness: 0.8,
+        metalness: 0.06,
+      }),
+    );
+    const ropeMat = getMat('shv_rope', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xd6d3d1,
+        roughness: 0.85,
+        metalness: 0.04,
+      }),
+    );
+    const sacredGoldMat = getMat('shv_gold', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xca8a04,
+        emissiveIntensity: 0.45,
+        map: textures.metalPlate,
+        roughness: 0.18,
+        metalness: 0.9,
+      }),
+    );
+    const crestPortraitMat = getMat('shv_portrait_mat', () =>
+      new THREE.MeshBasicMaterial({
+        map: textures.soHienVienPortrait,
+        side: THREE.DoubleSide,
+      }),
+    );
+
+    const legL = new THREE.Mesh(GEO.unitLeg, skinMat);
+    legL.position.set(-0.16, 0.27, 0);
+    headTurret.add(legL);
+
+    const legR = new THREE.Mesh(GEO.unitLeg, skinMat);
+    legR.position.set(0.16, 0.27, 0);
+    headTurret.add(legR);
+
+    const skirt = new THREE.Mesh(GEO.shvSkirt, skirtMat);
+    skirt.position.set(0, 0.56, 0);
+    skirt.castShadow = true;
+    headTurret.add(skirt);
+
+    const belt = new THREE.Mesh(GEO.shvBelt, ropeMat);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.set(0, 0.76, 0);
+    headTurret.add(belt);
+
+    const torso = new THREE.Mesh(GEO.unitTorso, skinMat);
+    torso.position.y = 0.96;
+    torso.castShadow = true;
+    headTurret.add(torso);
+
+    const necklace = new THREE.Mesh(GEO.shvNecklace, darkMetalMat);
+    necklace.rotation.x = Math.PI / 2.3;
+    necklace.position.set(0, 1.26, 0.05);
+    headTurret.add(necklace);
+
+    // Weapon pivot holding Tam Thần Điếu Golden Relic
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.42, 1.04, 0.06);
+    headTurret.add(weaponPivot);
+
+    const armMesh = new THREE.Mesh(GEO.unitArm, skinMat);
+    armMesh.position.set(0, 0, 0.18);
+    weaponPivot.add(armMesh);
+
+    const relicShaft = new THREE.Mesh(GEO.shvRelicShaft, sacredGoldMat);
+    relicShaft.rotation.set(Math.PI / 3.2, 0, 0.25);
+    relicShaft.position.set(-0.08, 0.12, 0.42);
+    relicShaft.castShadow = true;
+    weaponPivot.add(relicShaft);
+
+    const relicGuard = new THREE.Mesh(GEO.shvRelicGuard, sacredGoldMat);
+    relicGuard.rotation.set(Math.PI / 2, 0.3, 0);
+    relicGuard.position.set(-0.08, 0.02, 0.32);
+    weaponPivot.add(relicGuard);
+
+    const relicBlade = new THREE.Mesh(GEO.shvRelicBlade, glowMat);
+    relicBlade.rotation.x = Math.PI / 3.2;
+    relicBlade.position.set(-0.18, 0.55, 0.85);
+    weaponPivot.add(relicBlade);
+
+    const offArm = new THREE.Mesh(GEO.unitOffArm, skinMat);
+    offArm.position.set(-0.42, 0.96, 0.06);
+    headTurret.add(offArm);
+
+    // Chibi Head + Spiky Brown Hair + Beard + Eyes
+    const headMesh = new THREE.Mesh(GEO.shvHairCrown, skinMat);
+    headMesh.position.set(0, 1.54, 0.02);
+    headMesh.castShadow = true;
+    headTurret.add(headMesh);
+
+    const eyeL = new THREE.Mesh(GEO.eye, darkMetalMat);
+    eyeL.position.set(-0.12, 1.56, 0.32);
+    headTurret.add(eyeL);
+    const eyeR = new THREE.Mesh(GEO.eye, darkMetalMat);
+    eyeR.position.set(0.12, 1.56, 0.32);
+    headTurret.add(eyeR);
+
+    const mustache = new THREE.Mesh(GEO.shvMustache, hairMat);
+    mustache.position.set(0, 1.45, 0.32);
+    headTurret.add(mustache);
+
+    const beard = new THREE.Mesh(GEO.shvBeard, hairMat);
+    beard.position.set(0, 1.32, 0.31);
+    headTurret.add(beard);
+
+    const hairMane = new THREE.Mesh(GEO.shvHairMane, hairMat);
+    hairMane.position.set(0, 1.48, -0.18);
+    hairMane.castShadow = true;
+    headTurret.add(hairMane);
+
+    for (let s = 0; s < 5; s++) {
+      const spike = new THREE.Mesh(GEO.shvHairSpike, hairMat);
+      const ang = ((s - 2) / 2) * 0.65;
+      spike.position.set(Math.sin(ang) * 0.24, 1.88 - Math.abs(s - 2) * 0.04, -0.02);
+      spike.rotation.z = -ang;
+      headTurret.add(spike);
+    }
+
+    // Sacred Dorsal Tai Chi Halo
+    const taiChiHalo = new THREE.Mesh(
+      GEO.taiChiBackHalo,
+      getMat('shv_taichi_halo', () =>
+        new THREE.MeshBasicMaterial({
+          map: textures.taiChiSeal,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      ),
+    );
+    taiChiHalo.position.set(0, 1.36, -0.44);
+    headTurret.add(taiChiHalo);
+
+    // Floating Secret Crest displaying the hero's attached artwork above his back halo
+    const crestFrame = new THREE.Mesh(GEO.shvCrestFrame, sacredGoldMat);
+    crestFrame.position.set(0, 2.38, -0.26);
+    headTurret.add(crestFrame);
+
+    const crestArtFront = new THREE.Mesh(GEO.shvPortraitCrest, crestPortraitMat);
+    crestArtFront.position.set(0, 0, 0.036);
+    crestFrame.add(crestArtFront);
+
+    const crestArtBack = new THREE.Mesh(GEO.shvPortraitCrest, crestPortraitMat);
+    crestArtBack.rotation.y = Math.PI;
+    crestArtBack.position.set(0, 0, -0.036);
+    crestFrame.add(crestArtBack);
+
+    const haloRing = new THREE.Mesh(GEO.haloRing, sacredGoldMat);
+    haloRing.scale.setScalar(scaleFactor);
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = 0.24;
+    haloRing.visible = false;
+    group.add(haloRing);
+    upgradeRings.push(haloRing);
+
+    return {
+      group,
+      headTurret,
+      weaponPivot,
+      upgradeRings,
+      starPips,
+      auraBase,
+    };
+  }
+
+  if (unitId === 'truong_sinh_dieu_de') {
+    const skinMat = getMat('tsdd_skin', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xfde2d4,
+        roughness: 0.7,
+        metalness: 0.04,
+      }),
+    );
+    const hairMat = getMat('tsdd_hair', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x3f434a,
+        roughness: 0.65,
+        metalness: 0.12,
+      }),
+    );
+    const tunicMat = getMat('tsdd_tunic', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        roughness: 0.58,
+        metalness: 0.08,
+      }),
+    );
+    const pantsMat = getMat('tsdd_pants', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x1f2937,
+        roughness: 0.75,
+        metalness: 0.1,
+      }),
+    );
+    const divineGoldMat = getMat('tsdd_gold', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xfde047,
+        emissive: 0xca8a04,
+        emissiveIntensity: 0.5,
+        map: textures.metalPlate,
+        roughness: 0.16,
+        metalness: 0.92,
+      }),
+    );
+    const sapphireRodMat = getMat('tsdd_sapphire', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x2563eb,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.75,
+        roughness: 0.18,
+        metalness: 0.78,
+      }),
+    );
+    const crestPortraitMat = getMat('tsdd_portrait_mat', () =>
+      new THREE.MeshBasicMaterial({
+        map: textures.truongSinhPortrait,
+        side: THREE.DoubleSide,
+      }),
+    );
+
+    const legL = new THREE.Mesh(GEO.unitLeg, pantsMat);
+    legL.position.set(-0.16, 0.27, 0);
+    headTurret.add(legL);
+
+    const legR = new THREE.Mesh(GEO.unitLeg, pantsMat);
+    legR.position.set(0.16, 0.27, 0);
+    headTurret.add(legR);
+
+    const tunic = new THREE.Mesh(GEO.tsddTunic, tunicMat);
+    tunic.position.y = 0.88;
+    tunic.castShadow = true;
+    headTurret.add(tunic);
+
+    const collar = new THREE.Mesh(GEO.shvBelt, divineGoldMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.scale.setScalar(0.84);
+    collar.position.set(0, 1.2, 0.01);
+    headTurret.add(collar);
+
+    for (let b = 0; b < 4; b++) {
+      const btn = new THREE.Mesh(GEO.tsddButton, divineGoldMat);
+      btn.position.set(0, 1.08 - b * 0.12, 0.34);
+      headTurret.add(btn);
+    }
+
+    // Weapon pivot holding the Sapphire Dragon-Lotus Immortal Fishing Rod
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.42, 1.02, 0.06);
+    headTurret.add(weaponPivot);
+
+    const armMesh = new THREE.Mesh(GEO.unitArm, tunicMat);
+    armMesh.position.set(0, 0, 0.18);
+    weaponPivot.add(armMesh);
+
+    const rodShaft = new THREE.Mesh(GEO.tsddRodShaft, sapphireRodMat);
+    rodShaft.rotation.set(Math.PI / 2.8, 0, 0.22);
+    rodShaft.position.set(-0.12, 0.18, 0.56);
+    rodShaft.castShadow = true;
+    weaponPivot.add(rodShaft);
+
+    const lotusReel = new THREE.Mesh(GEO.tsddRodReel, glowMat);
+    lotusReel.position.set(-0.04, 0.02, 0.28);
+    weaponPivot.add(lotusReel);
+
+    const rodTip = new THREE.Mesh(GEO.tsddRodTip, divineGoldMat);
+    rodTip.rotation.x = Math.PI / 2.8;
+    rodTip.position.set(-0.26, 0.58, 1.18);
+    weaponPivot.add(rodTip);
+
+    const divineLine = new THREE.Mesh(GEO.tsddLine, glowMat);
+    divineLine.position.set(-0.28, 0.12, 1.25);
+    weaponPivot.add(divineLine);
+
+    const offArm = new THREE.Mesh(GEO.unitOffArm, tunicMat);
+    offArm.position.set(-0.42, 0.94, 0.06);
+    headTurret.add(offArm);
+
+    // Chibi Head + Charcoal-Grey Parted Hair + Calm Smile
+    const headMesh = new THREE.Mesh(GEO.shvHairCrown, skinMat);
+    headMesh.position.set(0, 1.54, 0.02);
+    headMesh.castShadow = true;
+    headTurret.add(headMesh);
+
+    const eyeL = new THREE.Mesh(GEO.eye, darkMetalMat);
+    eyeL.position.set(-0.12, 1.55, 0.32);
+    headTurret.add(eyeL);
+    const eyeR = new THREE.Mesh(GEO.eye, darkMetalMat);
+    eyeR.position.set(0.12, 1.55, 0.32);
+    headTurret.add(eyeR);
+
+    const browL = new THREE.Mesh(GEO.tsddButton, hairMat);
+    browL.position.set(-0.12, 1.63, 0.31);
+    browL.rotation.z = 0.1;
+    headTurret.add(browL);
+    const browR = new THREE.Mesh(GEO.tsddButton, hairMat);
+    browR.position.set(0.12, 1.63, 0.31);
+    browR.rotation.z = -0.1;
+    headTurret.add(browR);
+
+    const smile = new THREE.Mesh(GEO.tsddButton, hairMat);
+    smile.position.set(0, 1.42, 0.32);
+    headTurret.add(smile);
+
+    const hairBack = new THREE.Mesh(GEO.shvHairMane, hairMat);
+    hairBack.position.set(0, 1.56, -0.14);
+    hairBack.castShadow = true;
+    headTurret.add(hairBack);
+
+    const hairPartL = new THREE.Mesh(GEO.tsddHairPart, hairMat);
+    hairPartL.position.set(-0.16, 1.74, 0.04);
+    hairPartL.scale.set(1.1, 0.78, 1.1);
+    headTurret.add(hairPartL);
+
+    const hairPartR = new THREE.Mesh(GEO.tsddHairPart, hairMat);
+    hairPartR.position.set(0.16, 1.74, 0.04);
+    hairPartR.scale.set(1.1, 0.78, 1.1);
+    headTurret.add(hairPartR);
+
+    for (let s = 0; s < 4; s++) {
+      const spike = new THREE.Mesh(GEO.shvHairSpike, hairMat);
+      const ang = ((s - 1.5) / 1.5) * 0.55;
+      spike.position.set(Math.sin(ang) * 0.22, 1.88 - Math.abs(s - 1.5) * 0.03, -0.02);
+      spike.rotation.z = -ang;
+      headTurret.add(spike);
+    }
+
+    // Radiant Divine Lotus Mandala Halo behind his back
+    const divineBackHalo = new THREE.Mesh(
+      GEO.divineBackHalo,
+      getMat('tsdd_divine_halo', () =>
+        new THREE.MeshBasicMaterial({
+          map: textures.divineMandala,
+          transparent: true,
+          opacity: 0.94,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      ),
+    );
+    divineBackHalo.position.set(0, 1.42, -0.46);
+    headTurret.add(divineBackHalo);
+
+    // Floating Divine Crest displaying the attached Trường Sinh Điếu Đế artwork
+    const crestFrame = new THREE.Mesh(GEO.shvCrestFrame, divineGoldMat);
+    crestFrame.position.set(0, 2.48, -0.26);
+    headTurret.add(crestFrame);
+
+    const crestArtFront = new THREE.Mesh(GEO.shvPortraitCrest, crestPortraitMat);
+    crestArtFront.position.set(0, 0, 0.036);
+    crestFrame.add(crestArtFront);
+
+    const crestArtBack = new THREE.Mesh(GEO.shvPortraitCrest, crestPortraitMat);
+    crestArtBack.rotation.y = Math.PI;
+    crestArtBack.position.set(0, 0, -0.036);
+    crestFrame.add(crestArtBack);
+
+    const haloRing = new THREE.Mesh(GEO.haloRing, sapphireRodMat);
+    haloRing.scale.setScalar(scaleFactor);
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = 0.24;
+    haloRing.visible = false;
+    group.add(haloRing);
+    upgradeRings.push(haloRing);
+
+    return {
+      group,
+      headTurret,
+      weaponPivot,
+      upgradeRings,
+      starPips,
+      auraBase,
+    };
+  }
+
+  if (unitId === 'so_tan') {
+    const skinMat = getMat('sotan_skin', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xfbe0ce,
+        roughness: 0.68,
+        metalness: 0.04,
+      }),
+    );
+    const brownHairMat = getMat('sotan_hair', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x4b382c,
+        roughness: 0.66,
+        metalness: 0.12,
+      }),
+    );
+    const jacketMat = getMat('sotan_jacket', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xeab308,
+        emissive: 0x854d0e,
+        emissiveIntensity: 0.3,
+        roughness: 0.42,
+        metalness: 0.2,
+      }),
+    );
+    const blackShirtMat = getMat('sotan_shirt_mat', () =>
+      new THREE.MeshBasicMaterial({
+        map: textures.soTanShirt,
+      }),
+    );
+    const shirtBackMat = getMat('sotan_shirt_plain', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x18181b,
+        roughness: 0.78,
+      }),
+    );
+    const heavenlyGoldMat = getMat('sotan_heaven_gold', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xfde047,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.82,
+        map: textures.metalPlate,
+        roughness: 0.14,
+        metalness: 0.94,
+      }),
+    );
+    const cosmicVioletMat = getMat('sotan_cosmic_violet', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xc084fc,
+        emissive: 0x9333ea,
+        emissiveIntensity: 0.9,
+        roughness: 0.2,
+        metalness: 0.8,
+      }),
+    );
+    const crestPortraitMat = getMat('sotan_portrait_mat', () =>
+      new THREE.MeshBasicMaterial({
+        map: textures.soTanPortrait,
+        side: THREE.DoubleSide,
+      }),
+    );
+
+    // Golden pants legs
+    const legL = new THREE.Mesh(GEO.unitLeg, jacketMat);
+    legL.position.set(-0.16, 0.27, 0);
+    headTurret.add(legL);
+
+    const legR = new THREE.Mesh(GEO.unitLeg, jacketMat);
+    legR.position.set(0.16, 0.27, 0);
+    headTurret.add(legR);
+
+    // Inner black shirt torso + bold orange "釣" emblem
+    const innerTorso = new THREE.Mesh(GEO.unitTorso, shirtBackMat);
+    innerTorso.position.y = 0.88;
+    innerTorso.castShadow = true;
+    headTurret.add(innerTorso);
+
+    const chestPrint = new THREE.Mesh(GEO.soTanChestPatch, blackShirtMat);
+    chestPrint.position.set(0, 0.89, 0.198);
+    headTurret.add(chestPrint);
+
+    // Open golden-mustard jacket lapels & back
+    const coatL = new THREE.Mesh(GEO.soTanCoatSide, jacketMat);
+    coatL.position.set(-0.27, 0.89, 0.02);
+    coatL.castShadow = true;
+    headTurret.add(coatL);
+
+    const coatR = new THREE.Mesh(GEO.soTanCoatSide, jacketMat);
+    coatR.position.set(0.27, 0.89, 0.02);
+    coatR.castShadow = true;
+    headTurret.add(coatR);
+
+    // Weapon pivot holding the Golden Heavenly Mandate Fishing Rod
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.42, 1.02, 0.06);
+    headTurret.add(weaponPivot);
+
+    const armMesh = new THREE.Mesh(GEO.unitArm, jacketMat);
+    armMesh.position.set(0, 0, 0.18);
+    weaponPivot.add(armMesh);
+
+    const rodShaft = new THREE.Mesh(GEO.tsddRodShaft, heavenlyGoldMat);
+    rodShaft.rotation.set(Math.PI / 2.75, 0, 0.2);
+    rodShaft.position.set(-0.12, 0.22, 0.6);
+    rodShaft.castShadow = true;
+    weaponPivot.add(rodShaft);
+
+    const mandateReel = new THREE.Mesh(GEO.tsddRodReel, cosmicVioletMat);
+    mandateReel.position.set(-0.04, 0.03, 0.3);
+    weaponPivot.add(mandateReel);
+
+    const rodTip = new THREE.Mesh(GEO.tsddRodTip, heavenlyGoldMat);
+    rodTip.rotation.x = Math.PI / 2.75;
+    rodTip.position.set(-0.27, 0.65, 1.24);
+    weaponPivot.add(rodTip);
+
+    const cosmicLine = new THREE.Mesh(GEO.tsddLine, cosmicVioletMat);
+    cosmicLine.position.set(-0.29, 0.16, 1.3);
+    weaponPivot.add(cosmicLine);
+
+    const offArm = new THREE.Mesh(GEO.unitOffArm, jacketMat);
+    offArm.position.set(-0.42, 0.94, 0.06);
+    headTurret.add(offArm);
+
+    // Chibi Head + Stoic Meme Face + Spiky Espresso-Brown Hair
+    const headMesh = new THREE.Mesh(GEO.shvHairCrown, skinMat);
+    headMesh.position.set(0, 1.54, 0.02);
+    headMesh.castShadow = true;
+    headTurret.add(headMesh);
+
+    const eyeL = new THREE.Mesh(GEO.eye, darkMetalMat);
+    eyeL.position.set(-0.11, 1.56, 0.32);
+    headTurret.add(eyeL);
+    const eyeR = new THREE.Mesh(GEO.eye, darkMetalMat);
+    eyeR.position.set(0.11, 1.56, 0.32);
+    headTurret.add(eyeR);
+
+    const browL = new THREE.Mesh(GEO.tsddButton, brownHairMat);
+    browL.position.set(-0.11, 1.63, 0.32);
+    browL.rotation.z = -0.18;
+    headTurret.add(browL);
+    const browR = new THREE.Mesh(GEO.tsddButton, brownHairMat);
+    browR.position.set(0.11, 1.63, 0.32);
+    browR.rotation.z = 0.18;
+    headTurret.add(browR);
+
+    const stoicMouth = new THREE.Mesh(GEO.tsddButton, darkMetalMat);
+    stoicMouth.position.set(0, 1.4, 0.32);
+    headTurret.add(stoicMouth);
+
+    const hairBack = new THREE.Mesh(GEO.shvHairMane, brownHairMat);
+    hairBack.position.set(0, 1.58, -0.14);
+    hairBack.castShadow = true;
+    headTurret.add(hairBack);
+
+    const hairLeft = new THREE.Mesh(GEO.tsddHairPart, brownHairMat);
+    hairLeft.position.set(-0.18, 1.76, 0.02);
+    hairLeft.scale.set(1.18, 0.84, 1.15);
+    headTurret.add(hairLeft);
+
+    const hairRight = new THREE.Mesh(GEO.tsddHairPart, brownHairMat);
+    hairRight.position.set(0.16, 1.78, 0.02);
+    hairRight.scale.set(1.18, 0.86, 1.15);
+    headTurret.add(hairRight);
+
+    for (let s = 0; s < 5; s++) {
+      const spike = new THREE.Mesh(GEO.soTanSweptHair, brownHairMat);
+      const ang = ((s - 2) / 2) * 0.65;
+      spike.position.set(Math.sin(ang) * 0.24, 1.9 - Math.abs(s - 2) * 0.04, -0.02);
+      spike.rotation.z = -ang * 1.15;
+      spike.rotation.x = -0.22;
+      headTurret.add(spike);
+    }
+
+    // Cosmic Heavenly Mandate Back Halo
+    const cosmicBackHalo = new THREE.Mesh(
+      GEO.soTanCosmicHalo,
+      getMat('sotan_back_halo', () =>
+        new THREE.MeshBasicMaterial({
+          map: textures.cosmicHalo,
+          transparent: true,
+          opacity: 0.96,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      ),
+    );
+    cosmicBackHalo.position.set(0, 1.44, -0.48);
+    headTurret.add(cosmicBackHalo);
+
+    // Floating Super Divine Crest displaying Sở Tân's attached artwork
+    const crestFrame = new THREE.Mesh(GEO.shvCrestFrame, heavenlyGoldMat);
+    crestFrame.position.set(0, 2.58, -0.28);
+    headTurret.add(crestFrame);
+
+    const crestArtFront = new THREE.Mesh(GEO.shvPortraitCrest, crestPortraitMat);
+    crestArtFront.position.set(0, 0, 0.036);
+    crestFrame.add(crestArtFront);
+
+    const crestArtBack = new THREE.Mesh(GEO.shvPortraitCrest, crestPortraitMat);
+    crestArtBack.rotation.y = Math.PI;
+    crestArtBack.position.set(0, 0, -0.036);
+    crestFrame.add(crestArtBack);
+
+    const haloRing = new THREE.Mesh(GEO.haloRing, heavenlyGoldMat);
+    haloRing.scale.setScalar(scaleFactor);
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = 0.24;
+    haloRing.visible = false;
+    group.add(haloRing);
+    upgradeRings.push(haloRing);
+
+    // === FORM 2: Radiant White Wings & Tứ Thánh Thú (Four Sacred Beasts) ===
+    const form2Group = new THREE.Group();
+    form2Group.visible = false;
+    headTurret.add(form2Group);
+
+    const whiteWingMat = getMat('sotan_white_wing', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xe0f2fe,
+        emissiveIntensity: 0.65,
+        roughness: 0.18,
+        metalness: 0.12,
+      }),
+    );
+    const pearlFeatherMat = getMat('sotan_pearl_feather', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0xfef9c3,
+        emissiveIntensity: 0.48,
+        roughness: 0.22,
+        metalness: 0.18,
+      }),
+    );
+
+    const buildWhiteWing = (side: -1 | 1): THREE.Group => {
+      const wing = new THREE.Group();
+      wing.position.set(side * 0.2, 1.18, -0.32);
+
+      const shoulderOrb = new THREE.Mesh(GEO.wingJoint, heavenlyGoldMat);
+      wing.add(shoulderOrb);
+
+      // 6 outer majestic angelic white feathers fanning upward & outward
+      for (let f = 0; f < 6; f++) {
+        const featherPivot = new THREE.Group();
+        const t = f / 5;
+        const spreadAngle = side * (0.25 + t * 0.92);
+        featherPivot.rotation.z = -side * (0.35 - t * 1.18);
+        featherPivot.rotation.y = side * (-0.36 - t * 0.16);
+        featherPivot.position.set(side * (0.14 + f * 0.05), 0.14 - t * 0.22, -0.04);
+
+        const blade = new THREE.Mesh(GEO.wingFeatherLong, whiteWingMat);
+        blade.position.x = side * (0.44 + (1 - Math.abs(t - 0.35)) * 0.22);
+        blade.scale.set(1.0 + (1 - t * 0.45) * 0.55, 1.1 - t * 0.25, 1);
+        featherPivot.add(blade);
+
+        const tip = new THREE.Mesh(GEO.wingFeatherTip, pearlFeatherMat);
+        tip.rotation.z = -side * Math.PI * 0.5;
+        tip.position.x = blade.position.x + side * (0.56 - t * 0.12);
+        featherPivot.add(tip);
+
+        // Subtle gold filigree ridge on top feather
+        if (f === 0 || f === 2) {
+          const trim = new THREE.Mesh(GEO.wingPinion, heavenlyGoldMat);
+          trim.position.set(side * 0.34, 0.05, 0.02);
+          trim.scale.set(0.85, 0.45, 0.7);
+          featherPivot.add(trim);
+        }
+
+        featherPivot.rotation.x = spreadAngle * 0.12;
+        wing.add(featherPivot);
+      }
+
+      // 4 lower/inner soft secondary feathers
+      for (let s = 0; s < 4; s++) {
+        const inner = new THREE.Mesh(GEO.wingPinion, pearlFeatherMat);
+        const st = s / 3;
+        inner.position.set(side * (0.38 + st * 0.24), -0.08 - st * 0.28, -0.06);
+        inner.rotation.z = -side * (-0.28 - st * 0.55);
+        inner.rotation.y = side * -0.32;
+        wing.add(inner);
+      }
+
+      return wing;
+    };
+
+    const wingLeft = buildWhiteWing(-1);
+    const wingRight = buildWhiteWing(1);
+    form2Group.add(wingLeft, wingRight);
+
+    // Tứ Thánh Thú (Four Sacred Beasts) materials & guardians floating behind Sở Tân
+    const azureDragonMat = getMat('beast_azure_dragon', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.95,
+        roughness: 0.2,
+        metalness: 0.65,
+      }),
+    );
+    const whiteTigerMat = getMat('beast_white_tiger', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf8fafc,
+        emissive: 0x94a3b8,
+        emissiveIntensity: 0.68,
+        roughness: 0.24,
+        metalness: 0.4,
+      }),
+    );
+    const vermilionBirdMat = getMat('beast_vermilion_bird', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xfb7185,
+        emissive: 0xe11d48,
+        emissiveIntensity: 0.95,
+        roughness: 0.22,
+        metalness: 0.55,
+      }),
+    );
+    const blackTortoiseMat = getMat('beast_black_tortoise', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x4ade80,
+        emissive: 0x059669,
+        emissiveIntensity: 0.85,
+        roughness: 0.24,
+        metalness: 0.6,
+      }),
+    );
+
+    const sacredBeasts: THREE.Group[] = [];
+
+    // 1. Thanh Long (Azure Dragon) — Top Left behind Sở Tân
+    const thanhLong = new THREE.Group();
+    thanhLong.position.set(-1.12, 2.08, -0.82);
+    const tlRing = new THREE.Mesh(GEO.beastAuraRing, azureDragonMat);
+    thanhLong.add(tlRing);
+    const tlHead = new THREE.Mesh(GEO.beastCore, azureDragonMat);
+    thanhLong.add(tlHead);
+    const tlSnout = new THREE.Mesh(GEO.beastSnout, azureDragonMat);
+    tlSnout.position.set(0, -0.02, 0.14);
+    thanhLong.add(tlSnout);
+    const tlHornL = new THREE.Mesh(GEO.beastHorn, heavenlyGoldMat);
+    tlHornL.position.set(-0.08, 0.19, -0.04);
+    tlHornL.rotation.set(-0.35, 0, 0.28);
+    const tlHornR = new THREE.Mesh(GEO.beastHorn, heavenlyGoldMat);
+    tlHornR.position.set(0.08, 0.19, -0.04);
+    tlHornR.rotation.set(-0.35, 0, -0.28);
+    thanhLong.add(tlHornL, tlHornR);
+    for (let seg = 1; seg <= 3; seg++) {
+      const bodySeg = new THREE.Mesh(GEO.beastSegment, azureDragonMat);
+      bodySeg.position.set(-seg * 0.12, -seg * 0.1, -seg * 0.14);
+      bodySeg.scale.setScalar(1 - seg * 0.15);
+      thanhLong.add(bodySeg);
+    }
+    form2Group.add(thanhLong);
+    sacredBeasts.push(thanhLong);
+
+    // 2. Bạch Hổ (White Tiger) — Bottom Left behind Sở Tân
+    const bachHo = new THREE.Group();
+    bachHo.position.set(-1.02, 0.94, -0.76);
+    const bhRing = new THREE.Mesh(GEO.beastAuraRing, whiteTigerMat);
+    bachHo.add(bhRing);
+    const bhHead = new THREE.Mesh(GEO.beastCore, whiteTigerMat);
+    bachHo.add(bhHead);
+    const bhSnout = new THREE.Mesh(GEO.beastSnout, whiteTigerMat);
+    bhSnout.position.set(0, -0.04, 0.14);
+    bachHo.add(bhSnout);
+    const bhEarL = new THREE.Mesh(GEO.beastHorn, whiteTigerMat);
+    bhEarL.position.set(-0.11, 0.16, 0);
+    bhEarL.scale.set(1.1, 0.75, 1.1);
+    const bhEarR = new THREE.Mesh(GEO.beastHorn, whiteTigerMat);
+    bhEarR.position.set(0.11, 0.16, 0);
+    bhEarR.scale.set(1.1, 0.75, 1.1);
+    const bhFangL = new THREE.Mesh(GEO.beastHorn, heavenlyGoldMat);
+    bhFangL.position.set(-0.05, -0.1, 0.21);
+    bhFangL.rotation.x = Math.PI;
+    bhFangL.scale.set(0.45, 0.45, 0.45);
+    const bhFangR = new THREE.Mesh(GEO.beastHorn, heavenlyGoldMat);
+    bhFangR.position.set(0.05, -0.1, 0.21);
+    bhFangR.rotation.x = Math.PI;
+    bhFangR.scale.set(0.45, 0.45, 0.45);
+    bachHo.add(bhEarL, bhEarR, bhFangL, bhFangR);
+    form2Group.add(bachHo);
+    sacredBeasts.push(bachHo);
+
+    // 3. Chu Tước (Vermilion Bird) — Top Right behind Sở Tân
+    const chuTuoc = new THREE.Group();
+    chuTuoc.position.set(1.12, 2.08, -0.82);
+    const ctRing = new THREE.Mesh(GEO.beastAuraRing, vermilionBirdMat);
+    chuTuoc.add(ctRing);
+    const ctBody = new THREE.Mesh(GEO.beastCore, vermilionBirdMat);
+    chuTuoc.add(ctBody);
+    const ctBeak = new THREE.Mesh(GEO.beastHorn, heavenlyGoldMat);
+    ctBeak.position.set(0, 0.02, 0.2);
+    ctBeak.rotation.x = Math.PI * 0.5;
+    ctBeak.scale.set(0.75, 0.75, 0.75);
+    const ctCrest = new THREE.Mesh(GEO.beastHorn, heavenlyGoldMat);
+    ctCrest.position.set(0, 0.22, -0.02);
+    ctCrest.rotation.x = -0.35;
+    const ctWingL = new THREE.Mesh(GEO.beastWingBlade, vermilionBirdMat);
+    ctWingL.position.set(-0.26, 0.05, -0.04);
+    ctWingL.rotation.z = 0.42;
+    const ctWingR = new THREE.Mesh(GEO.beastWingBlade, vermilionBirdMat);
+    ctWingR.position.set(0.26, 0.05, -0.04);
+    ctWingR.rotation.z = -0.42;
+    chuTuoc.add(ctBeak, ctCrest, ctWingL, ctWingR);
+    form2Group.add(chuTuoc);
+    sacredBeasts.push(chuTuoc);
+
+    // 4. Huyền Vũ (Black/Jade Tortoise-Serpent) — Bottom Right behind Sở Tân
+    const huyenVu = new THREE.Group();
+    huyenVu.position.set(1.02, 0.94, -0.76);
+    const hvRing = new THREE.Mesh(GEO.beastAuraRing, blackTortoiseMat);
+    huyenVu.add(hvRing);
+    const hvShell = new THREE.Mesh(GEO.beastShell, blackTortoiseMat);
+    hvShell.position.y = -0.05;
+    huyenVu.add(hvShell);
+    const hvShellRim = new THREE.Mesh(GEO.beastAuraRing, heavenlyGoldMat);
+    hvShellRim.rotation.x = Math.PI * 0.5;
+    hvShellRim.position.y = -0.05;
+    hvShellRim.scale.setScalar(0.72);
+    huyenVu.add(hvShellRim);
+    const hvSerpentHead = new THREE.Mesh(GEO.beastSegment, blackTortoiseMat);
+    hvSerpentHead.position.set(0.08, 0.18, 0.12);
+    const hvTortoiseHead = new THREE.Mesh(GEO.beastSnout, blackTortoiseMat);
+    hvTortoiseHead.position.set(-0.06, -0.04, 0.22);
+    huyenVu.add(hvSerpentHead, hvTortoiseHead);
+    form2Group.add(huyenVu);
+    sacredBeasts.push(huyenVu);
+
+    return {
+      group,
+      headTurret,
+      weaponPivot,
+      upgradeRings,
+      starPips,
+      auraBase,
+      form2Group,
+      wingLeft,
+      wingRight,
+      sacredBeasts,
+    };
+  }
+
+  const legL = new THREE.Mesh(GEO.unitLeg, suitMat);
+  legL.position.set(-0.16, 0.27, 0);
+  headTurret.add(legL);
+
+  const legR = new THREE.Mesh(GEO.unitLeg, suitMat);
+  legR.position.set(0.16, 0.27, 0);
+  headTurret.add(legR);
+
+  const torso = new THREE.Mesh(GEO.unitTorso, suitMat);
+  torso.position.y = 0.9;
+  torso.castShadow = true;
+  headTurret.add(torso);
+
+  if (isTitan) {
+    const core = new THREE.Mesh(GEO.unitCore, glowMat);
+    core.rotation.x = Math.PI / 2;
+    core.position.set(0, 0.96, 0.19);
+    headTurret.add(core);
+
+    const pL = new THREE.Mesh(GEO.unitPauldron, metalMat);
+    pL.position.set(-0.46, 1.18, 0);
+    headTurret.add(pL);
+
+    const pR = new THREE.Mesh(GEO.unitPauldron, metalMat);
+    pR.position.set(0.46, 1.18, 0);
+    headTurret.add(pR);
+
+    const jetL = new THREE.Mesh(GEO.unitJet, darkMetalMat);
+    jetL.position.set(-0.22, 1.0, -0.28);
+    headTurret.add(jetL);
+    const jetR = new THREE.Mesh(GEO.unitJet, darkMetalMat);
+    jetR.position.set(0.22, 1.0, -0.28);
+    headTurret.add(jetR);
+  } else {
+    const tie = new THREE.Mesh(GEO.unitTie, glowMat);
+    tie.position.set(0, 0.92, 0.2);
+    headTurret.add(tie);
+  }
+
+  const weaponPivot = new THREE.Group();
+  weaponPivot.position.set(0.42, 1.08, 0.05);
+  headTurret.add(weaponPivot);
+
+  const armMesh = new THREE.Mesh(GEO.unitArm, suitMat);
+  armMesh.position.set(0, 0, 0.2);
+  weaponPivot.add(armMesh);
+
+  const barrel = new THREE.Mesh(GEO.unitBarrel, darkMetalMat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.02, 0.52);
+  weaponPivot.add(barrel);
+
+  const barrelTip = new THREE.Mesh(GEO.unitBarrelTip, glowMat);
+  barrelTip.rotation.x = Math.PI / 2;
+  barrelTip.position.set(0, 0.02, 0.74);
+  weaponPivot.add(barrelTip);
+
+  const offArm = new THREE.Mesh(GEO.unitOffArm, suitMat);
+  offArm.position.set(-0.42, 0.94, 0.04);
+  headTurret.add(offArm);
+
+  if (unitId === 'cameraman_dual' || isTitan) {
+    const offBarrel = new THREE.Mesh(GEO.unitOffBarrel, glowMat);
+    offBarrel.rotation.x = Math.PI / 2;
+    offBarrel.position.set(-0.42, 1.06, 0.36);
+    headTurret.add(offBarrel);
+  }
+
+  // Distinct Head Silhouettes
+  if (unitId.includes('drill')) {
+    const drillHelmet = new THREE.Mesh(GEO.unitPauldron, darkMetalMat);
+    drillHelmet.position.set(0, 1.48, -0.04);
+    headTurret.add(drillHelmet);
+
+    const drillCone = new THREE.Mesh(GEO.drillCone, metalMat);
+    drillCone.rotation.x = Math.PI / 2;
+    drillCone.position.set(0, 1.48, 0.34);
+    drillCone.castShadow = true;
+    headTurret.add(drillCone);
+  } else if (unitId.includes('clock')) {
+    const clockBody = new THREE.Mesh(GEO.clockFace, metalMat);
+    clockBody.rotation.x = Math.PI / 2;
+    clockBody.position.set(0, 1.54, 0);
+    clockBody.castShadow = true;
+    headTurret.add(clockBody);
+
+    const clockDial = new THREE.Mesh(GEO.camLensGlass, glowMat);
+    clockDial.rotation.x = Math.PI / 2;
+    clockDial.scale.set(2.1, 1, 2.1);
+    clockDial.position.set(0, 1.54, 0.09);
+    headTurret.add(clockDial);
+
+    const clockGear = new THREE.Mesh(GEO.clockGear, glowMat);
+    clockGear.position.set(0, 1.54, -0.18);
+    headTurret.add(clockGear);
+  } else if (unitId.includes('clover')) {
+    const cloverHead = new THREE.Mesh(GEO.clockFace, metalMat);
+    cloverHead.rotation.x = Math.PI / 2;
+    cloverHead.position.set(0, 1.54, 0);
+    cloverHead.castShadow = true;
+    headTurret.add(cloverHead);
+
+    const luckyCore = new THREE.Mesh(GEO.starPip, glowMat);
+    luckyCore.scale.set(2.4, 2.4, 1.4);
+    luckyCore.position.set(0, 1.54, 0.14);
+    headTurret.add(luckyCore);
+
+    const brim = new THREE.Mesh(GEO.pedestal, darkMetalMat);
+    brim.scale.set(0.68, 0.5, 0.68);
+    brim.position.set(0, 1.88, 0);
+    headTurret.add(brim);
+  } else if (unitId.includes('camera')) {
+    const camChassis = new THREE.Mesh(GEO.camHead, metalMat);
+    camChassis.position.set(0, 1.48, 0.04);
+    camChassis.castShadow = true;
+    headTurret.add(camChassis);
+
+    const lensBarrel = new THREE.Mesh(GEO.camLensRing, darkMetalMat);
+    lensBarrel.rotation.x = Math.PI / 2;
+    lensBarrel.position.set(0, 1.48, 0.38);
+    headTurret.add(lensBarrel);
+
+    const lensCore = new THREE.Mesh(GEO.camLensGlass, glowMat);
+    lensCore.rotation.x = Math.PI / 2;
+    lensCore.position.set(0, 1.48, 0.46);
+    headTurret.add(lensCore);
+  } else if (unitId.includes('speaker')) {
+    const speakerBox = new THREE.Mesh(GEO.speakerBox, darkMetalMat);
+    speakerBox.position.set(0, 1.5, 0);
+    speakerBox.castShadow = true;
+    headTurret.add(speakerBox);
+
+    const coneRing = new THREE.Mesh(GEO.speakerCone, metalMat);
+    coneRing.position.set(0, 1.5, 0.23);
+    headTurret.add(coneRing);
+
+    const woofer = new THREE.Mesh(GEO.speakerWoofer, glowMat);
+    woofer.scale.set(1, 1, 0.45);
+    woofer.position.set(0, 1.5, 0.21);
+    headTurret.add(woofer);
+
+    if (isTitan) {
+      const sideSpkL = new THREE.Mesh(GEO.speakerSide, metalMat);
+      sideSpkL.position.set(-0.44, 1.52, 0);
+      headTurret.add(sideSpkL);
+      const sideSpkR = new THREE.Mesh(GEO.speakerSide, metalMat);
+      sideSpkR.position.set(0.44, 1.52, 0);
+      headTurret.add(sideSpkR);
+    }
+  } else {
+    const tvChassis = new THREE.Mesh(GEO.tvBox, darkMetalMat);
+    tvChassis.position.set(0, 1.52, 0);
+    tvChassis.castShadow = true;
+    headTurret.add(tvChassis);
+
+    const screen = new THREE.Mesh(GEO.tvScreen, glowMat);
+    screen.position.set(0, 1.52, 0.195);
+    headTurret.add(screen);
+
+    const antL = new THREE.Mesh(GEO.tvAntenna, metalMat);
+    antL.rotation.z = 0.35;
+    antL.position.set(-0.22, 1.85, 0);
+    headTurret.add(antL);
+
+    const antR = new THREE.Mesh(GEO.tvAntenna, metalMat);
+    antR.rotation.z = -0.35;
+    antR.position.set(0.22, 1.85, 0);
+    headTurret.add(antR);
+
+    if (isTitan) {
+      const sL = new THREE.Mesh(GEO.tvSideBox, darkMetalMat);
+      sL.position.set(-0.56, 1.44, 0.08);
+      sL.rotation.y = 0.45;
+      headTurret.add(sL);
+      const sLScreen = new THREE.Mesh(GEO.tvSideScreen, glowMat);
+      sLScreen.position.set(0, 0, 0.125);
+      sL.add(sLScreen);
+
+      const sR = new THREE.Mesh(GEO.tvSideBox, darkMetalMat);
+      sR.position.set(0.56, 1.44, 0.08);
+      sR.rotation.y = -0.45;
+      headTurret.add(sR);
+      const sRScreen = new THREE.Mesh(GEO.tvSideScreen, glowMat);
+      sRScreen.position.set(0, 0, 0.125);
+      sR.add(sRScreen);
+    }
+  }
+
+  const haloRing = new THREE.Mesh(GEO.haloRing, starMat);
+  haloRing.scale.setScalar(scaleFactor);
+  haloRing.rotation.x = Math.PI / 2;
+  haloRing.position.y = 0.24;
+  haloRing.visible = false;
+  group.add(haloRing);
+  upgradeRings.push(haloRing);
+
+  return {
+    group,
+    headTurret,
+    weaponPivot,
+    upgradeRings,
+    starPips,
+    auraBase,
+  };
+}
+
+export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextures): AnimatedEnemyRig {
+  const def = ENEMIES[enemyType];
+  const group = new THREE.Group();
+  const thrusters: THREE.Mesh[] = [];
+  const bodyMeshes: THREE.Mesh[] = [];
+
+  addContactShadow(group, 1.15 * def.scale, textures.contactShadow, 0.02);
+
+  const modelRoot = new THREE.Group();
+  modelRoot.scale.setScalar(def.scale);
+  group.add(modelRoot);
+
+  const bowlKey = `enemy_bowl_${enemyType}`;
+  const bowlColor =
+    enemyType === 'speed'
+      ? 0x334155
+      : enemyType === 'armor'
+        ? 0x64748b
+        : enemyType === 'astro'
+          ? 0x1e1b4b
+          : enemyType === 'boss'
+            ? 0xfef3c7
+            : 0xf8fafc;
+
+  const bowlMat = getMat(bowlKey, () =>
+    new THREE.MeshStandardMaterial({
+      color: bowlColor,
+      roughness: enemyType === 'armor' ? 0.32 : 0.18,
+      metalness: enemyType === 'armor' || enemyType === 'speed' || enemyType === 'astro' ? 0.68 : 0.08,
+    }),
+  );
+
+  const trimKey = `enemy_trim_${enemyType}`;
+  const trimColor =
+    enemyType === 'boss'
+      ? 0xf59e0b
+      : enemyType === 'rocket'
+        ? 0xef4444
+        : enemyType === 'astro'
+          ? 0x818cf8
+          : 0xcbd5e1;
+
+  const trimMat = getMat(trimKey, () =>
+    new THREE.MeshStandardMaterial({
+      color: trimColor,
+      roughness: 0.25,
+      metalness: enemyType === 'boss' || enemyType === 'astro' ? 0.85 : 0.35,
+    }),
+  );
+
+  const bowl = new THREE.Mesh(GEO.bowl, bowlMat);
+  bowl.castShadow = true;
+  modelRoot.add(bowl);
+  bodyMeshes.push(bowl);
+
+  const seat = new THREE.Mesh(GEO.seat, trimMat);
+  seat.rotation.x = Math.PI / 2;
+  seat.position.y = 0.86;
+  modelRoot.add(seat);
+
+  const tank = new THREE.Mesh(GEO.tank, bowlMat);
+  tank.position.set(0, 1.14, -0.34);
+  modelRoot.add(tank);
+  bodyMeshes.push(tank);
+
+  const lid = new THREE.Mesh(GEO.lid, trimMat);
+  lid.position.set(0, 1.5, -0.34);
+  modelRoot.add(lid);
+
+  const lever = new THREE.Mesh(GEO.lever, trimMat);
+  lever.position.set(0.42, 1.32, -0.22);
+  modelRoot.add(lever);
+
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.78, 0.05);
+  modelRoot.add(headGroup);
+
+  const skinMat = getMat(enemyType === 'boss' ? 'skin_boss' : 'skin_std', () =>
+    new THREE.MeshStandardMaterial({
+      color: enemyType === 'boss' ? 0xfca5a5 : 0xfdba74,
+      roughness: 0.62,
+      metalness: 0.05,
+    }),
+  );
+
+  const neck = new THREE.Mesh(GEO.neck, skinMat);
+  neck.position.y = 0.16;
+  headGroup.add(neck);
+
+  const head = new THREE.Mesh(GEO.head, skinMat);
+  head.position.y = 0.44;
+  headGroup.add(head);
+
+  const eyeMat = getMat(enemyType === 'boss' || enemyType === 'astro' ? 'eye_glow' : 'eye_dark', () =>
+    new THREE.MeshStandardMaterial({
+      color: enemyType === 'boss' || enemyType === 'astro' ? 0xef4444 : 0x0f172a,
+      emissive: enemyType === 'boss' || enemyType === 'astro' ? 0xdc2626 : 0x000000,
+      emissiveIntensity: enemyType === 'boss' || enemyType === 'astro' ? 1.1 : 0,
+      roughness: 0.2,
+    }),
+  );
+  const eyeL = new THREE.Mesh(GEO.eye, eyeMat);
+  eyeL.position.set(-0.09, 0.49, 0.25);
+  headGroup.add(eyeL);
+  const eyeR = new THREE.Mesh(GEO.eye, eyeMat);
+  eyeR.position.set(0.09, 0.49, 0.25);
+  headGroup.add(eyeR);
+
+  const mouth = new THREE.Mesh(
+    GEO.mouth,
+    getMat('mouth_dark', () => new THREE.MeshBasicMaterial({ color: 0x450a0a })),
+  );
+  mouth.position.set(0, 0.35, 0.26);
+  headGroup.add(mouth);
+
+  if (enemyType === 'speed') {
+    const headband = new THREE.Mesh(
+      GEO.headband,
+      getMat('ninja_band', () => new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 })),
+    );
+    headband.rotation.x = Math.PI / 2;
+    headband.position.y = 0.56;
+    headGroup.add(headband);
+  } else if (enemyType === 'armor') {
+    const helmet = new THREE.Mesh(
+      GEO.helmet,
+      getMat('armor_helmet', () =>
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.3, metalness: 0.85 }),
+      ),
+    );
+    helmet.position.y = 0.45;
+    headGroup.add(helmet);
+  } else if (enemyType === 'astro') {
+    const astroRing = new THREE.Mesh(
+      GEO.astroHalo,
+      getMat('astro_ring', () => new THREE.MeshBasicMaterial({ color: 0xef4444 })),
+    );
+    astroRing.rotation.x = Math.PI / 2;
+    astroRing.position.y = 0.55;
+    modelRoot.add(astroRing);
+
+    const visor = new THREE.Mesh(
+      GEO.shades,
+      getMat('astro_visor', () => new THREE.MeshBasicMaterial({ color: 0xef4444 })),
+    );
+    visor.position.set(0, 0.49, 0.27);
+    headGroup.add(visor);
+  } else if (enemyType === 'rocket' || enemyType === 'boss') {
+    const podMat = getMat('pod_metal', () =>
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.3, metalness: 0.8 }),
+    );
+    const flameMat = getMat(enemyType === 'boss' ? 'flame_gold' : 'flame_orange', () =>
+      new THREE.MeshBasicMaterial({ color: enemyType === 'boss' ? 0xfacc15 : 0xf97316 }),
+    );
+    for (const side of [-1, 1]) {
+      const pod = new THREE.Mesh(GEO.pod, podMat);
+      pod.rotation.x = Math.PI / 3;
+      pod.position.set(side * 0.52, 0.9, -0.35);
+      modelRoot.add(pod);
+
+      const flame = new THREE.Mesh(GEO.flame, flameMat);
+      flame.rotation.x = -Math.PI * 0.66;
+      flame.position.set(side * 0.52, 0.72, -0.62);
+      modelRoot.add(flame);
+      thrusters.push(flame);
+    }
+
+    if (enemyType === 'boss') {
+      const shades = new THREE.Mesh(
+        GEO.shades,
+        getMat('boss_shades', () =>
+          new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.1, metalness: 0.9 }),
+        ),
+      );
+      shades.position.set(0, 0.49, 0.27);
+      headGroup.add(shades);
+    }
+  }
+
+  // Floating Health Bar
+  const hpBarGroup = new THREE.Group();
+  hpBarGroup.position.set(0, 1.85 * def.scale, 0);
+  group.add(hpBarGroup);
+
+  const hpScaleX = Math.min(1.6, def.scale);
+  const hpBg = new THREE.Mesh(
+    GEO.hpBg,
+    getMat('hp_bg', () => new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })),
+  );
+  hpBg.scale.x = hpScaleX;
+  hpBarGroup.add(hpBg);
+
+  const hpBarFill = new THREE.Mesh(
+    GEO.hpFill,
+    getMat(enemyType === 'boss' ? 'hp_boss' : 'hp_std', () =>
+      new THREE.MeshBasicMaterial({
+        color: enemyType === 'boss' ? 0xf59e0b : 0x22c55e,
+        side: THREE.DoubleSide,
+      }),
+    ),
+  );
+  hpBarFill.position.set((-1.07 * hpScaleX) / 2, 0, 0.01);
+  hpBarFill.scale.x = hpScaleX;
+  hpBarGroup.add(hpBarFill);
+
+  return {
+    group,
+    headGroup,
+    hpBarFill,
+    hpBarGroup,
+    thrusters,
+    bodyMeshes,
+  };
+}

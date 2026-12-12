@@ -1,0 +1,2357 @@
+import {
+  EndlessMilestoneReward,
+  EnemyDef,
+  EnemyType,
+  MapConfig,
+  MetaTier,
+  Rarity,
+  SpellDef,
+  SpellId,
+  UnitCatalogStatus,
+  UnitDef,
+  UnitId,
+  UnitSkillDef,
+  UnitSkillVariant,
+  WaveConfig,
+  WaveSpawnGroup,
+} from './types';
+
+export const MAX_UNIT_LEVEL = 5;
+export const MAX_EQUIP_SLOTS = 5;
+export const GACHA_COST_SINGLE = 100;
+export const GACHA_COST_MULTI = 450;
+export const HELL_MAP_WIN_GEMS = 120;
+export const DAILY_CHECKIN_GEMS = 30;
+export const DAILY_GEMS_CAP = 5000;
+
+export const RARITY_META: Record<
+  Rarity,
+  {
+    label: string;
+    engLabel: string;
+    rank: number;
+    colorHex: string;
+    bgClass: string;
+    borderClass: string;
+    textClass: string;
+    weight: number;
+    dupBonus: number;
+    upgradeGemBase: number;
+  }
+> = {
+  common: {
+    label: 'Common',
+    engLabel: 'Common',
+    rank: 1,
+    colorHex: '#94a3b8',
+    bgClass: 'bg-slate-900/95',
+    borderClass: 'border-slate-500/60',
+    textClass: 'text-slate-300',
+    weight: 42,
+    dupBonus: 30,
+    upgradeGemBase: 15,
+  },
+  rare: {
+    label: 'Rare',
+    engLabel: 'Rare',
+    rank: 2,
+    colorHex: '#38bdf8',
+    bgClass: 'bg-sky-950/90',
+    borderClass: 'border-sky-400/60',
+    textClass: 'text-sky-300',
+    weight: 28,
+    dupBonus: 65,
+    upgradeGemBase: 30,
+  },
+  epic: {
+    label: 'Epic',
+    engLabel: 'Epic',
+    rank: 3,
+    colorHex: '#a855f7',
+    bgClass: 'bg-purple-950/90',
+    borderClass: 'border-purple-400/70',
+    textClass: 'text-purple-300',
+    weight: 16,
+    dupBonus: 120,
+    upgradeGemBase: 55,
+  },
+  legendary: {
+    label: 'Legendary',
+    engLabel: 'Legendary',
+    rank: 4,
+    colorHex: '#f59e0b',
+    bgClass: 'bg-amber-950/90',
+    borderClass: 'border-amber-400/80',
+    textClass: 'text-amber-300',
+    weight: 9,
+    dupBonus: 200,
+    upgradeGemBase: 90,
+  },
+  mythic: {
+    label: 'Mythic',
+    engLabel: 'Mythic',
+    rank: 5,
+    colorHex: '#f43f5e',
+    bgClass: 'bg-rose-950/90',
+    borderClass: 'border-rose-400/90',
+    textClass: 'text-rose-300',
+    weight: 4,
+    dupBonus: 320,
+    upgradeGemBase: 140,
+  },
+  special: {
+    label: 'Special',
+    engLabel: 'Special',
+    rank: 6,
+    colorHex: '#10b981',
+    bgClass: 'bg-emerald-950/90',
+    borderClass: 'border-emerald-400/90',
+    textClass: 'text-emerald-300',
+    weight: 1,
+    dupBonus: 450,
+    upgradeGemBase: 180,
+  },
+  secret: {
+    label: 'Secret',
+    engLabel: 'Secret',
+    rank: 7,
+    colorHex: '#fde047',
+    bgClass: 'bg-gradient-to-br from-amber-950/95 via-slate-950 to-cyan-950/95',
+    borderClass: 'border-yellow-300/95 shadow-[0_0_16px_rgba(253,224,71,0.35)]',
+    textClass: 'text-yellow-300',
+    weight: 0.25,
+    dupBonus: 1200,
+    upgradeGemBase: 320,
+  },
+  divine: {
+    label: 'Divine',
+    engLabel: 'Divine',
+    rank: 8,
+    colorHex: '#38bdf8',
+    bgClass: 'bg-gradient-to-br from-emerald-950/95 via-amber-950/85 to-sky-950/95',
+    borderClass: 'border-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.45)]',
+    textClass: 'text-cyan-200',
+    weight: 0.08,
+    dupBonus: 3000,
+    upgradeGemBase: 600,
+  },
+  super_divine: {
+    label: 'Super Divine',
+    engLabel: 'Super Divine',
+    rank: 9,
+    colorHex: '#f59e0b',
+    bgClass: 'bg-gradient-to-br from-amber-950/95 via-fuchsia-950/90 to-slate-950/95',
+    borderClass: 'border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.55)]',
+    textClass: 'text-amber-200',
+    weight: 0.02,
+    dupBonus: 8000,
+    upgradeGemBase: 1200,
+  },
+};
+
+export const META_TIER_META: Record<MetaTier, { label: string; colorClass: string }> = {
+  S: { label: 'Cấp S (Mạnh nhất)', colorClass: 'text-rose-300' },
+  A: { label: 'Cấp A (Ổn định)', colorClass: 'text-amber-300' },
+  Special: { label: 'Chuyên dụng', colorClass: 'text-cyan-300' },
+  C: { label: 'Cấp C', colorClass: 'text-sky-300' },
+  D: { label: 'Cấp D', colorClass: 'text-slate-400' },
+};
+
+interface SeedSpec {
+  id: UnitId;
+  name: string;
+  rarity: Rarity;
+  metaTier: MetaTier;
+  role: string;
+  description: string;
+  ability: string;
+  deployCost: number;
+  baseDamage: number;
+  baseRange: number;
+  baseFireRate: number;
+  aoeRadius?: number;
+  slowFactor?: number;
+  slowDuration?: number;
+  projectileColor: number;
+  accentColor: string;
+  estimatedValue: number;
+  isTradeable?: boolean;
+  status?: UnitCatalogStatus;
+  eventTag?: string | null;
+  recruitGemCost?: number | null;
+  upgradeCosts?: [number, number, number, number];
+  maxLevel?: number;
+}
+
+function makeUnit(spec: SeedSpec): UnitDef {
+  const d = spec.deployCost;
+  const upgradeCosts: [number, number, number, number] = spec.upgradeCosts ?? [
+    Math.round(d * 1.15),
+    Math.round(d * 1.8),
+    Math.round(d * 2.7),
+    Math.round(d * 4.0),
+  ];
+  return {
+    id: spec.id,
+    name: spec.name,
+    rarity: spec.rarity,
+    metaTier: spec.metaTier,
+    role: spec.role,
+    description: spec.description,
+    ability: spec.ability,
+    deployCost: spec.deployCost,
+    baseDamage: spec.baseDamage,
+    baseRange: spec.baseRange,
+    baseFireRate: spec.baseFireRate,
+    aoeRadius: spec.aoeRadius,
+    slowFactor: spec.slowFactor,
+    slowDuration: spec.slowDuration,
+    projectileColor: spec.projectileColor,
+    accentColor: spec.accentColor,
+    upgradeCosts,
+    maxLevel: spec.maxLevel,
+    estimatedValue: spec.estimatedValue,
+    isTradeable: spec.isTradeable ?? true,
+    status: spec.status ?? 'available',
+    eventTag: spec.eventTag ?? null,
+    recruitGemCost:
+      spec.recruitGemCost !== undefined
+        ? spec.recruitGemCost
+        : (spec.status ?? 'available') === 'available'
+          ? Math.max(25, Math.round(spec.estimatedValue * 1.1))
+          : null,
+  };
+}
+
+export const UNITS: Record<UnitId, UnitDef> = {
+  // === Core & Low Tier (C/D) ===
+  cameraman_basic: makeUnit({
+    id: 'cameraman_basic',
+    name: 'Cameraman',
+    rarity: 'common',
+    metaTier: 'D',
+    role: 'Xạ Thủ Cơ Bản',
+    description: 'Chiến binh CCTV chuẩn mực, giá rẻ và tốc độ bắn ổn định đầu trận.',
+    ability: 'Bắn tia quang học đơn mục tiêu.',
+    deployCost: 100,
+    baseDamage: 18,
+    baseRange: 7.5,
+    baseFireRate: 1.5,
+    projectileColor: 0x38bdf8,
+    accentColor: '#38bdf8',
+    upgradeCosts: [120, 200, 320, 500],
+    estimatedValue: 20,
+    recruitGemCost: 25,
+  }),
+  speakerman_mini: makeUnit({
+    id: 'speakerman_mini',
+    name: 'Speakerman Nhỏ',
+    rarity: 'common',
+    metaTier: 'D',
+    role: 'Sóng Âm Lan',
+    description: 'Phát sóng âm thanh gây sát thương lan quanh mục tiêu.',
+    ability: 'Sóng xung kích âm thanh diện nhỏ.',
+    deployCost: 140,
+    baseDamage: 16,
+    baseRange: 6.2,
+    baseFireRate: 1.15,
+    aoeRadius: 2.3,
+    projectileColor: 0xf87171,
+    accentColor: '#f87171',
+    upgradeCosts: [150, 240, 380, 580],
+    estimatedValue: 25,
+    recruitGemCost: 30,
+  }),
+  camerawoman: makeUnit({
+    id: 'camerawoman',
+    name: 'Camerawoman',
+    rarity: 'rare',
+    metaTier: 'C',
+    role: 'Xạ Thủ Chính Xác',
+    description: 'Bắn tỉa tầm xa với ống kính ngắm chuẩn xác cao.',
+    ability: 'Đạn xuyên mục tiêu tầm xa.',
+    deployCost: 180,
+    baseDamage: 32,
+    baseRange: 9.8,
+    baseFireRate: 1.35,
+    projectileColor: 0x60a5fa,
+    accentColor: '#60a5fa',
+    estimatedValue: 45,
+  }),
+  tv_man: makeUnit({
+    id: 'tv_man',
+    name: 'TV Man',
+    rarity: 'rare',
+    metaTier: 'C',
+    role: 'Làm Chậm & Tia Tím',
+    description: 'Chiếu tia sáng tím thôi miên làm chậm Skibidi Toilet 35%.',
+    ability: 'Tia Tím làm chậm 35% tốc độ kẻ địch trong 2.2s.',
+    deployCost: 220,
+    baseDamage: 26,
+    baseRange: 8.5,
+    baseFireRate: 1.0,
+    slowFactor: 0.35,
+    slowDuration: 2.2,
+    projectileColor: 0xc084fc,
+    accentColor: '#c084fc',
+    upgradeCosts: [200, 320, 480, 720],
+    estimatedValue: 65,
+  }),
+  cameraman_dual: makeUnit({
+    id: 'cameraman_dual',
+    name: 'Cameraman Đôi Súng',
+    rarity: 'rare',
+    metaTier: 'C',
+    role: 'Xạ Thủ Liên Thanh',
+    description: 'Trang bị cặp súng plasma kép bắn cực nhanh, hạ gục mục tiêu đơn.',
+    ability: 'Song súng liên thanh tốc độ bắn 2.6/s.',
+    deployCost: 260,
+    baseDamage: 24,
+    baseRange: 9.0,
+    baseFireRate: 2.6,
+    projectileColor: 0x22d3ee,
+    accentColor: '#22d3ee',
+    upgradeCosts: [220, 360, 550, 820],
+    estimatedValue: 75,
+  }),
+  drillman_mech: makeUnit({
+    id: 'drillman_mech',
+    name: 'Drillman Cơ Khí',
+    rarity: 'rare',
+    metaTier: 'C',
+    role: 'Xuyên Giáp Mạnh',
+    description: 'Chiến binh mũi khoan vàng xuyên phá Skibidi Giáp Sắt cực hiệu quả.',
+    ability: 'Mũi khoan công phá gây sát thương lan gần.',
+    deployCost: 310,
+    baseDamage: 52,
+    baseRange: 7.4,
+    baseFireRate: 1.25,
+    aoeRadius: 1.6,
+    projectileColor: 0xfacc15,
+    accentColor: '#facc15',
+    upgradeCosts: [250, 400, 620, 900],
+    estimatedValue: 85,
+  }),
+  speakerman_large: makeUnit({
+    id: 'speakerman_large',
+    name: 'Large Speakerman',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Công Phá Diện Rộng',
+    description: 'Loa hạng nặng phóng sóng xung kích mạnh mẽ, dọn quái theo bầy.',
+    ability: 'Sóng siêu thanh AoE bán kính 3.4m.',
+    deployCost: 380,
+    baseDamage: 48,
+    baseRange: 7.8,
+    baseFireRate: 0.9,
+    aoeRadius: 3.4,
+    projectileColor: 0xfb923c,
+    accentColor: '#fb923c',
+    upgradeCosts: [300, 460, 700, 1050],
+    estimatedValue: 160,
+  }),
+
+  // === Tier A ===
+  titan_cameraman: makeUnit({
+    id: 'titan_cameraman',
+    name: 'Titan Cameraman',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Pháo Hạng Nặng',
+    description: 'Titan giáp thép với pháo lõi năng lượng xanh, tầm bắn xa và sát thương khủng.',
+    ability: 'Pháo lõi năng lượng xanh nổ AoE.',
+    deployCost: 520,
+    baseDamage: 85,
+    baseRange: 10.5,
+    baseFireRate: 1.15,
+    aoeRadius: 2.4,
+    projectileColor: 0x60a5fa,
+    accentColor: '#60a5fa',
+    upgradeCosts: [420, 650, 950, 1400],
+    estimatedValue: 260,
+  }),
+  titan_drillman: makeUnit({
+    id: 'titan_drillman',
+    name: 'Titan Drillman',
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Khoan Hủy Diệt',
+    description: 'Titan hạng nặng xuyên phá mọi lớp giáp Skibidi.',
+    ability: 'Khoan địa chấn gây sát thương AoE lớn.',
+    deployCost: 620,
+    baseDamage: 112,
+    baseRange: 8.8,
+    baseFireRate: 1.35,
+    aoeRadius: 2.8,
+    projectileColor: 0xf59e0b,
+    accentColor: '#f59e0b',
+    estimatedValue: 380,
+  }),
+  titan_cinemaman: makeUnit({
+    id: 'titan_cinemaman',
+    name: 'Titan Cinemaman',
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Rạp Chiếu Âm Thanh',
+    description: 'Kết hợp màn hình TV lớn cùng loa công suất cực đại.',
+    ability: 'Chiếu tia tím làm chậm 40% + nổ sóng âm.',
+    deployCost: 640,
+    baseDamage: 98,
+    baseRange: 10.2,
+    baseFireRate: 1.25,
+    aoeRadius: 3.1,
+    slowFactor: 0.4,
+    slowDuration: 2.4,
+    projectileColor: 0xc084fc,
+    accentColor: '#c084fc',
+    estimatedValue: 410,
+  }),
+  tv_woman: makeUnit({
+    id: 'tv_woman',
+    name: 'TV Woman',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Thiêu Đốt & Ánh Tím',
+    description: 'Chiếu tia lửa cam kết hợp thôi miên làm chậm kẻ địch.',
+    ability: 'Tia nhiệt + làm chậm 35% diện nhỏ.',
+    deployCost: 340,
+    baseDamage: 56,
+    baseRange: 9.2,
+    baseFireRate: 1.4,
+    aoeRadius: 1.8,
+    slowFactor: 0.35,
+    slowDuration: 2.0,
+    projectileColor: 0xe879f9,
+    accentColor: '#e879f9',
+    estimatedValue: 185,
+  }),
+  mafia_boss_cameraman: makeUnit({
+    id: 'mafia_boss_cameraman',
+    name: 'Mafia Boss Cameraman',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Đấu Sĩ Súng Máy',
+    description: 'Chỉ huy băng đảng Camera bắn đạn liên thanh cực rát.',
+    ability: 'Xả đạn Tommy tốc độ 2.4/s.',
+    deployCost: 390,
+    baseDamage: 46,
+    baseRange: 9.4,
+    baseFireRate: 2.4,
+    projectileColor: 0x38bdf8,
+    accentColor: '#38bdf8',
+    estimatedValue: 210,
+  }),
+  spider_tv: makeUnit({
+    id: 'spider_tv',
+    name: 'Spider TV',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Pháo Nhện TV',
+    description: 'Cỗ máy nhện mang màn hình phát sóng AoE làm chậm diện rộng.',
+    ability: 'Sóng Tím AoE 3.2m làm chậm 40%.',
+    deployCost: 420,
+    baseDamage: 62,
+    baseRange: 9.6,
+    baseFireRate: 1.15,
+    aoeRadius: 3.2,
+    slowFactor: 0.4,
+    slowDuration: 2.2,
+    projectileColor: 0xa855f7,
+    accentColor: '#a855f7',
+    estimatedValue: 225,
+  }),
+  engineer_cameraman: makeUnit({
+    id: 'engineer_cameraman',
+    name: 'Engineer Cameraman',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Kỹ Sư Tháp Pháo',
+    description: 'Kỹ sư chiến trường nã đạn plasma đa năng.',
+    ability: 'Đạn kỹ thuật nổ lan 2.2m.',
+    deployCost: 360,
+    baseDamage: 54,
+    baseRange: 9.0,
+    baseFireRate: 1.5,
+    aoeRadius: 2.2,
+    projectileColor: 0x34d399,
+    accentColor: '#34d399',
+    estimatedValue: 190,
+  }),
+  camera_spider: makeUnit({
+    id: 'camera_spider',
+    name: 'Camera Spider',
+    rarity: 'rare',
+    metaTier: 'A',
+    role: 'Nhện Laser Cơ Động',
+    description: 'Bệ nhện 4 chân bắn tia laser liên tục.',
+    ability: 'Tia laser xuyên phá ổn định.',
+    deployCost: 270,
+    baseDamage: 38,
+    baseRange: 8.8,
+    baseFireRate: 1.8,
+    projectileColor: 0x38bdf8,
+    accentColor: '#38bdf8',
+    estimatedValue: 110,
+  }),
+  glitch_cameraman: makeUnit({
+    id: 'glitch_cameraman',
+    name: 'Glitch Cameraman',
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Sát Thủ Tốc Độ',
+    description: 'Tấn công với tốc độ ánh sáng nhờ năng lượng Glitch.',
+    ability: 'Tốc bắn 3.4/s cực nhanh.',
+    deployCost: 480,
+    baseDamage: 58,
+    baseRange: 9.2,
+    baseFireRate: 3.4,
+    projectileColor: 0x22d3ee,
+    accentColor: '#22d3ee',
+    estimatedValue: 350,
+  }),
+  hunter_astro_mutant: makeUnit({
+    id: 'hunter_astro_mutant',
+    name: 'Hunter Astro Mutant',
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Thợ Săn Astro',
+    description: 'Đột biến công nghệ Astro bắn đạn xung năng lượng mạnh.',
+    ability: 'Hủy diệt mục tiêu tốc độ cao với tia Astro.',
+    deployCost: 540,
+    baseDamage: 92,
+    baseRange: 10.4,
+    baseFireRate: 1.7,
+    aoeRadius: 2.0,
+    projectileColor: 0xf43f5e,
+    accentColor: '#f43f5e',
+    estimatedValue: 390,
+  }),
+  large_scientist_cameraman: makeUnit({
+    id: 'large_scientist_cameraman',
+    name: 'Large Scientist Cameraman',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Pháo Khoa Học',
+    description: 'Nhà khoa học khổng lồ sử dụng pháo acid laser.',
+    ability: 'Gây sát thương AoE 2.6m.',
+    deployCost: 410,
+    baseDamage: 66,
+    baseRange: 9.5,
+    baseFireRate: 1.3,
+    aoeRadius: 2.6,
+    projectileColor: 0x2dd4bf,
+    accentColor: '#2dd4bf',
+    estimatedValue: 220,
+  }),
+
+  // === Special / Functional Units ===
+  quantum_cameraman: makeUnit({
+    id: 'quantum_cameraman',
+    name: 'Quantum Cameraman',
+    rarity: 'special',
+    metaTier: 'Special',
+    role: 'Kiểm Soát Đám Đông',
+    description: 'Đơn vị lượng tử chuyên khống chế và đẩy lùi bầy Skibidi.',
+    ability: 'Trường lượng tử AoE 4.2m làm chậm 55% trong 2.8s.',
+    deployCost: 660,
+    baseDamage: 95,
+    baseRange: 11.0,
+    baseFireRate: 1.5,
+    aoeRadius: 4.2,
+    slowFactor: 0.55,
+    slowDuration: 2.8,
+    projectileColor: 0x22d3ee,
+    accentColor: '#22d3ee',
+    estimatedValue: 780,
+  }),
+  titan_warlord_clockman: makeUnit({
+    id: 'titan_warlord_clockman',
+    name: 'Titan Warlord Clockman',
+    rarity: 'mythic',
+    metaTier: 'Special',
+    role: 'Hỗ Trợ Thời Gian',
+    description: 'Chiến thần Đồng Hồ khống chế thời gian toàn diện khu vực.',
+    ability: 'Ngưng đọng thời gian 65% trên vùng rộng 3.8m.',
+    deployCost: 820,
+    baseDamage: 140,
+    baseRange: 12.0,
+    baseFireRate: 1.45,
+    aoeRadius: 3.8,
+    slowFactor: 0.65,
+    slowDuration: 3.2,
+    projectileColor: 0xfbbf24,
+    accentColor: '#fbbf24',
+    estimatedValue: 920,
+  }),
+  chained_watchman_of_doom: makeUnit({
+    id: 'chained_watchman_of_doom',
+    name: 'Chained Watchman of Doom',
+    rarity: 'special',
+    metaTier: 'Special',
+    role: 'Sát Thương Đơn Tối Thượng',
+    description: 'Kẻ gác ngục bị xiềng xích chuyên kết liễu Boss máu trâu.',
+    ability: 'Sát thương đơn mục tiêu cực khủng (260 base DMG).',
+    deployCost: 780,
+    baseDamage: 260,
+    baseRange: 11.5,
+    baseFireRate: 1.3,
+    projectileColor: 0xf43f5e,
+    accentColor: '#f43f5e',
+    estimatedValue: 860,
+  }),
+  santa_tv_man: makeUnit({
+    id: 'santa_tv_man',
+    name: 'Santa TV Man',
+    rarity: 'legendary',
+    metaTier: 'Special',
+    role: 'Farm Tiền',
+    description: 'Unit Giáng Sinh hỗ trợ kinh tế và tặng quà nổ.',
+    ability: 'Farm tiền + bắn hộp quà nổ AoE 2.5m.',
+    deployCost: 300,
+    baseDamage: 42,
+    baseRange: 8.5,
+    baseFireRate: 1.1,
+    aoeRadius: 2.5,
+    projectileColor: 0xef4444,
+    accentColor: '#ef4444',
+    estimatedValue: 520,
+    status: 'event',
+    eventTag: 'Event',
+    recruitGemCost: null,
+  }),
+  scientist_cameraman: makeUnit({
+    id: 'scientist_cameraman',
+    name: 'Scientist Cameraman',
+    rarity: 'rare',
+    metaTier: 'Special',
+    role: 'Kinh Tế & Hỗ Trợ',
+    description: 'Nhà khoa học Camera tối ưu tài nguyên chiến trường.',
+    ability: 'Bắn tia khoa học tầm xa tiết kiệm chi phí.',
+    deployCost: 200,
+    baseDamage: 24,
+    baseRange: 8.5,
+    baseFireRate: 1.3,
+    projectileColor: 0x34d399,
+    accentColor: '#34d399',
+    estimatedValue: 95,
+  }),
+  scientist_cameraman_1337: makeUnit({
+    id: 'scientist_cameraman_1337',
+    name: 'Scientist Cameraman 1337',
+    rarity: 'epic',
+    metaTier: 'Special',
+    role: 'Kinh Tế Cao Cấp',
+    description: 'Phiên bản nâng cấp 1337 hỗ trợ tài chính và phòng thủ.',
+    ability: 'Tia plasma kinh tế + sát thương ổn định.',
+    deployCost: 320,
+    baseDamage: 48,
+    baseRange: 9.5,
+    baseFireRate: 1.6,
+    projectileColor: 0x10b981,
+    accentColor: '#10b981',
+    estimatedValue: 260,
+  }),
+
+  // === Tier S (Strongest) ===
+  titan_speakerman: makeUnit({
+    id: 'titan_speakerman',
+    name: 'Titan Speakerman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Thần Công Hỏa Lực',
+    description: 'Titan Đỏ tốc độ cao, bắn liên hoàn tia plasma đỏ kèm sóng nổ AoE.',
+    ability: 'Liên hoàn tia plasma đỏ nổ AoE 2.8m.',
+    deployCost: 680,
+    baseDamage: 72,
+    baseRange: 10.0,
+    baseFireRate: 2.1,
+    aoeRadius: 2.8,
+    projectileColor: 0xf43f5e,
+    accentColor: '#f43f5e',
+    upgradeCosts: [520, 800, 1200, 1750],
+    estimatedValue: 550,
+  }),
+  titan_tvman: makeUnit({
+    id: 'titan_tvman',
+    name: 'Titan TV Man',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Hủy Diệt Tối Thượng',
+    description: 'Ba màn hình tím tối thượng: sát thương cực đại, lan rộng và làm chậm 45%.',
+    ability: 'Chùm tia tím 3 màn hình AoE 3.6m, làm chậm 45%.',
+    deployCost: 800,
+    baseDamage: 135,
+    baseRange: 11.5,
+    baseFireRate: 1.25,
+    aoeRadius: 3.6,
+    slowFactor: 0.45,
+    slowDuration: 2.6,
+    projectileColor: 0xd946ef,
+    accentColor: '#d946ef',
+    upgradeCosts: [600, 920, 1380, 2000],
+    estimatedValue: 680,
+  }),
+  titan_clockman: makeUnit({
+    id: 'titan_clockman',
+    name: 'Titan Clockman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Ngưng Đọng Thời Gian',
+    description: 'Titan Đồng Hồ Hoàng Kim làm chậm 60% kẻ địch diện rộng với tia thời gian.',
+    ability: 'Sóng thời gian AoE 3.2m làm chậm 60% trong 3.0s.',
+    deployCost: 760,
+    baseDamage: 105,
+    baseRange: 11.2,
+    baseFireRate: 1.4,
+    aoeRadius: 3.2,
+    slowFactor: 0.6,
+    slowDuration: 3.0,
+    projectileColor: 0xfbbf24,
+    accentColor: '#fbbf24',
+    upgradeCosts: [580, 880, 1300, 1900],
+    estimatedValue: 640,
+  }),
+  nuke_titan_tv_man: makeUnit({
+    id: 'nuke_titan_tv_man',
+    name: 'Nuke Titan TV Man',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Hủy Diệt Hạt Nhân',
+    description: 'Phiên bản tối thượng phóng đầu đạn hạt nhân tím quét sạch bản đồ.',
+    ability: 'Vụ nổ Nuke AoE 5.0m + làm chậm 50%.',
+    deployCost: 980,
+    baseDamage: 220,
+    baseRange: 12.8,
+    baseFireRate: 1.3,
+    aoeRadius: 5.0,
+    slowFactor: 0.5,
+    slowDuration: 2.5,
+    projectileColor: 0xd946ef,
+    accentColor: '#d946ef',
+    estimatedValue: 1450,
+  }),
+  upgraded_titan_cinemaman: makeUnit({
+    id: 'upgraded_titan_cinemaman',
+    name: 'Upgraded Titan Cinemaman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Chiến Thần Rạp Chiếu',
+    description: 'Nâng cấp toàn diện giáp, loa và 3 màn hình diệt Boss.',
+    ability: 'Siêu sóng âm + tia tím làm chậm 50% AoE 4.0m.',
+    deployCost: 900,
+    baseDamage: 185,
+    baseRange: 12.2,
+    baseFireRate: 1.5,
+    aoeRadius: 4.0,
+    slowFactor: 0.5,
+    slowDuration: 2.8,
+    projectileColor: 0xa855f7,
+    accentColor: '#a855f7',
+    estimatedValue: 1200,
+  }),
+  upgraded_titan_speakerman: makeUnit({
+    id: 'upgraded_titan_speakerman',
+    name: 'Upgraded Titan Speakerman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Pháo Đôi Siêu Thanh',
+    description: 'Hai khẩu đại bác plasma đỏ bắn tốc độ cao hủy diệt bầy quái.',
+    ability: 'Bắn liên thanh 2.6/s kèm nổ AoE 3.2m.',
+    deployCost: 850,
+    baseDamage: 130,
+    baseRange: 11.6,
+    baseFireRate: 2.6,
+    aoeRadius: 3.2,
+    projectileColor: 0xf43f5e,
+    accentColor: '#f43f5e',
+    estimatedValue: 1050,
+  }),
+  upgraded_titan_cameraman: makeUnit({
+    id: 'upgraded_titan_cameraman',
+    name: 'Upgraded Titan Cameraman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Búa Lõi & Pháo Railgun',
+    description: 'Biểu tượng bất bại với pháo Railgun xanh dương tầm siêu xa.',
+    ability: 'Railgun xanh nổ lan 3.5m tầm bắn 12.5m.',
+    deployCost: 860,
+    baseDamage: 175,
+    baseRange: 12.5,
+    baseFireRate: 1.65,
+    aoeRadius: 3.5,
+    projectileColor: 0x3b82f6,
+    accentColor: '#3b82f6',
+    estimatedValue: 1100,
+  }),
+  titan_samurai_speakerwoman: makeUnit({
+    id: 'titan_samurai_speakerwoman',
+    name: 'Titan Samurai Speakerwoman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Kiếm Sóng Âm',
+    description: 'Nữ Titan Samurai chém sóng âm thanh xuyên thấu cực nhanh.',
+    ability: 'Chém sóng âm tốc độ 2.5/s diện rộng 3.4m.',
+    deployCost: 840,
+    baseDamage: 145,
+    baseRange: 10.8,
+    baseFireRate: 2.5,
+    aoeRadius: 3.4,
+    projectileColor: 0xfb7185,
+    accentColor: '#fb7185',
+    estimatedValue: 1150,
+  }),
+  executioner_speakerman: makeUnit({
+    id: 'executioner_speakerman',
+    name: 'Executioner Speakerman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Đao Phủ Âm Thanh',
+    description: 'Chiến binh rìu năng lượng gây chí mạng khổng lồ.',
+    ability: 'Rìu xung kích chém lan 3.6m sát thương lớn.',
+    deployCost: 820,
+    baseDamage: 195,
+    baseRange: 10.5,
+    baseFireRate: 1.45,
+    aoeRadius: 3.6,
+    projectileColor: 0xef4444,
+    accentColor: '#ef4444',
+    estimatedValue: 1020,
+  }),
+  bombardiro_crocodilo: makeUnit({
+    id: 'bombardiro_crocodilo',
+    name: 'Bombardiro Crocodilo',
+    rarity: 'special',
+    metaTier: 'S',
+    role: 'Oanh Tạc Cơ Tối Thượng',
+    description: 'Oanh tạc cơ đặc biệt thả bom rải thảm trên đường tiến quân.',
+    ability: 'Oanh tạc thảm nổ AoE 4.6m toàn vùng.',
+    deployCost: 920,
+    baseDamage: 190,
+    baseRange: 13.0,
+    baseFireRate: 1.5,
+    aoeRadius: 4.6,
+    projectileColor: 0x22c55e,
+    accentColor: '#22c55e',
+    estimatedValue: 1650,
+  }),
+  titan_eggreaper: makeUnit({
+    id: 'titan_eggreaper',
+    name: 'Titan Eggreaper',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Lưỡi Hái Phục Sinh',
+    description: 'Titan sự kiện Phục Sinh sở hữu lưỡi hái gặt linh hồn Skibidi.',
+    ability: 'Quét lưỡi hái AoE 3.8m + làm chậm 35%.',
+    deployCost: 870,
+    baseDamage: 170,
+    baseRange: 11.4,
+    baseFireRate: 1.75,
+    aoeRadius: 3.8,
+    slowFactor: 0.35,
+    slowDuration: 2.0,
+    projectileColor: 0xfde047,
+    accentColor: '#fde047',
+    estimatedValue: 1300,
+    status: 'event',
+    eventTag: 'Event',
+    recruitGemCost: null,
+  }),
+  omega_reactor_overlord: makeUnit({
+    id: 'omega_reactor_overlord',
+    name: 'Omega Reactor Overlord',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Chúa Tể Lò Phản Ứng',
+    description: 'Lõi phản ứng Omega phóng tia hủy diệt nhiệt hạch không ngừng.',
+    ability: 'Chùm tia Omega AoE 4.4m DPS cực đại.',
+    deployCost: 960,
+    baseDamage: 210,
+    baseRange: 12.6,
+    baseFireRate: 1.7,
+    aoeRadius: 4.4,
+    projectileColor: 0x38bdf8,
+    accentColor: '#38bdf8',
+    estimatedValue: 1550,
+  }),
+  jetpack_cameraman: makeUnit({
+    id: 'jetpack_cameraman',
+    name: 'Jetpack Cameraman',
+    rarity: 'legendary',
+    metaTier: 'S',
+    role: 'Không Kích Cơ Động',
+    description: 'Động cơ phản lực giúp bắn tia laser liên thanh từ trên cao.',
+    ability: 'Bắn tên lửa mini AoE tốc độ 2.4/s.',
+    deployCost: 480,
+    baseDamage: 74,
+    baseRange: 10.6,
+    baseFireRate: 2.4,
+    aoeRadius: 2.0,
+    projectileColor: 0x38bdf8,
+    accentColor: '#38bdf8',
+    estimatedValue: 480,
+  }),
+  corrupted_cameraman: makeUnit({
+    id: 'corrupted_cameraman',
+    name: 'Corrupted Cameraman',
+    rarity: 'legendary',
+    metaTier: 'S',
+    role: 'Hắc Hóa Hủy Diệt',
+    description: 'Nhiễm năng lượng hắc ám gây sát thương xuyên phá cực lớn.',
+    ability: 'Tia hắc ám gây sát thương cao tốc độ 2.2/s.',
+    deployCost: 540,
+    baseDamage: 108,
+    baseRange: 10.8,
+    baseFireRate: 2.2,
+    aoeRadius: 2.2,
+    projectileColor: 0xa855f7,
+    accentColor: '#a855f7',
+    estimatedValue: 560,
+  }),
+  laser_cameraman_car: makeUnit({
+    id: 'laser_cameraman_car',
+    name: 'Laser Cameraman Car',
+    rarity: 'legendary',
+    metaTier: 'S',
+    role: 'Thiết Giáp Laser',
+    description: 'Xe chiến đấu gắn pháo laser hạng nặng tầm xa.',
+    ability: 'Bắn laser liên tục AoE 2.6m.',
+    deployCost: 560,
+    baseDamage: 96,
+    baseRange: 11.4,
+    baseFireRate: 2.3,
+    aoeRadius: 2.6,
+    projectileColor: 0x22d3ee,
+    accentColor: '#22d3ee',
+    estimatedValue: 590,
+  }),
+
+  // === Event / Versioned Units ===
+  telanthric_titan: makeUnit({
+    id: 'telanthric_titan',
+    name: 'Telanthric Titan',
+    rarity: 'special',
+    metaTier: 'S',
+    role: 'Titan Phiên Bản Giới Hạn',
+    description: 'Chiến thần độc quyền sự kiện nhà phát triển với hỏa lực tối thượng.',
+    ability: 'Sóng năng lượng Telanthric AoE 4.8m + làm chậm 50%.',
+    deployCost: 990,
+    baseDamage: 240,
+    baseRange: 13.0,
+    baseFireRate: 1.85,
+    aoeRadius: 4.8,
+    slowFactor: 0.5,
+    slowDuration: 2.5,
+    projectileColor: 0x10b981,
+    accentColor: '#10b981',
+    estimatedValue: 2200,
+    status: 'event',
+    eventTag: 'Event',
+    recruitGemCost: null,
+  }),
+  titan_speakerman_3: makeUnit({
+    id: 'titan_speakerman_3',
+    name: 'Titan Speakerman 3.0',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Siêu Loa Thế Hệ 3.0',
+    description: 'Phiên bản cập nhật 3.0 với lõi siêu thanh cực đại.',
+    ability: 'Bắn sóng âm 3.0/s AoE 3.6m.',
+    deployCost: 910,
+    baseDamage: 165,
+    baseRange: 12.0,
+    baseFireRate: 2.8,
+    aoeRadius: 3.6,
+    projectileColor: 0xf43f5e,
+    accentColor: '#f43f5e',
+    estimatedValue: 1500,
+    status: 'event',
+    eventTag: 'Event',
+    recruitGemCost: null,
+  }),
+  upgraded_titan_clockman: makeUnit({
+    id: 'upgraded_titan_clockman',
+    name: 'Upgraded Titan Clockman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Chúa Tể Thời Gian Nâng Cấp',
+    description: 'Phiên bản nâng cấp tối thượng làm ngưng đọng chiến trường.',
+    ability: 'Đóng băng thời gian 70% trên AoE 4.2m.',
+    deployCost: 940,
+    baseDamage: 185,
+    baseRange: 12.5,
+    baseFireRate: 1.7,
+    aoeRadius: 4.2,
+    slowFactor: 0.7,
+    slowDuration: 3.4,
+    projectileColor: 0xfbbf24,
+    accentColor: '#fbbf24',
+    estimatedValue: 1850,
+    status: 'event',
+    eventTag: 'Event',
+    recruitGemCost: null,
+  }),
+
+  // === St. Patrick's Day 2024 Event Units (Status: event, Trade Only) ===
+  titan_clover_man: makeUnit({
+    id: 'titan_clover_man',
+    name: 'Titan Clover Man',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Sự Kiện St. Patrick 2024 (0.1%)',
+    description:
+      'Tỷ lệ 0.1% từ rương sự kiện St. Patrick 2024. Đặt Lucky Block: Vàng 70% rào chắn thường, Đỏ 20% rào chắn máu cao, Xanh lá 9% x2 tiền diệt, Đen 1% làm chậm 75% (10s). Chỉ lấy qua Trade/Chợ.',
+    ability:
+      'Lucky Block (70% Vàng / 20% Đỏ / 9% X2 Tiền / 1% Đen làm chậm 75% trong 10s).',
+    deployCost: 880,
+    baseDamage: 175,
+    baseRange: 11.8,
+    baseFireRate: 1.6,
+    aoeRadius: 3.8,
+    slowFactor: 0.75,
+    slowDuration: 4.0,
+    projectileColor: 0x22c55e,
+    accentColor: '#22c55e',
+    estimatedValue: 2800,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'StPatrick2024',
+    recruitGemCost: null,
+  }),
+  leprechaun_cameraman: makeUnit({
+    id: 'leprechaun_cameraman',
+    name: 'Leprechaun Cameraman',
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Sự Kiện St. Patrick 2024 (100 Clovers)',
+    description:
+      'Từng đổi 100 Clovers ở shop sự kiện (đã ngừng). Laser cầu vồng xuyên thấu, miễn nhiễm choáng, buff tầm bắn xung quanh +10%. Chỉ lấy qua Trade/Chợ.',
+    ability: 'Laser cầu vồng xuyên thấu · Miễn nhiễm choáng · Buff tầm bắn +10%.',
+    deployCost: 520,
+    baseDamage: 110,
+    baseRange: 11.2,
+    baseFireRate: 1.9,
+    aoeRadius: 2.5,
+    projectileColor: 0x4ade80,
+    accentColor: '#4ade80',
+    estimatedValue: 950,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'StPatrick2024',
+    recruitGemCost: null,
+  }),
+  pot_o_gold_cameraman: makeUnit({
+    id: 'pot_o_gold_cameraman',
+    name: "Pot O' Gold Cameraman",
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Sự Kiện St. Patrick 2024 (30% Lucky Crate)',
+    description:
+      '30% từ Lucky Crate. Sát thương đơn cực mạnh (base 3,500 · DPS cấp đầy 30,000 theo chỉ số TTD). Chỉ lấy qua Trade/Chợ.',
+    ability: 'Sát thương đơn cực đại (Base 3,500 / Max DPS 30,000 trong TTD).',
+    deployCost: 560,
+    baseDamage: 240,
+    baseRange: 10.5,
+    baseFireRate: 2.0,
+    projectileColor: 0xfacc15,
+    accentColor: '#facc15',
+    estimatedValue: 850,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'StPatrick2024',
+    recruitGemCost: null,
+  }),
+
+  // === Secret Unit ===
+  so_hien_vien: makeUnit({
+    id: 'so_hien_vien',
+    name: 'Sở Hiên Viên',
+    rarity: 'secret',
+    metaTier: 'S',
+    role: 'Thánh Nhân Secret · 125 Triệu ST',
+    description:
+      'Chiến thần thượng cổ nắm giữ Tam Thần Điếu và Thái Cực Vô Địch. Phẩm chất Secret với sức hủy diệt tối thượng 125 Triệu sát thương!',
+    ability: 'Tam Thần Điếu + Thái Cực Vô Địch (AoE 5.5m · Làm chậm 65% · Sát thương 125 Triệu).',
+    deployCost: 1200,
+    baseDamage: 35_211_268,
+    baseRange: 14.0,
+    baseFireRate: 2.2,
+    aoeRadius: 5.5,
+    slowFactor: 0.65,
+    slowDuration: 3.0,
+    projectileColor: 0xfde047,
+    accentColor: '#fde047',
+    estimatedValue: 4500,
+    isTradeable: true,
+    status: 'available',
+    recruitGemCost: 3500,
+  }),
+
+  // === Divine Unit ===
+  truong_sinh_dieu_de: makeUnit({
+    id: 'truong_sinh_dieu_de',
+    name: 'Trường Sinh Điếu Đế',
+    rarity: 'divine',
+    metaTier: 'S',
+    role: 'Chí Tôn Divine · 50 Tỉ / 1,25 Vạn Tỉ ST',
+    description:
+      'Điếu Đế bất tử siêu việt tam giới với Nhất Hoạ Khai Thiên, Thái Cực Vô Địch và Tam Huyền Chân Tổ. Phẩm chất Divine tối cao!',
+    ability:
+      'Nhất Hoạ Khai Thiên · Thái Cực Vô Địch · Tam Huyền Chân Tổ (50 Tỉ ST thường · 1,25 Vạn Tỉ ST Skill).',
+    deployCost: 1800,
+    baseDamage: 14_084_507_042,
+    baseRange: 16.0,
+    baseFireRate: 2.6,
+    aoeRadius: 6.5,
+    slowFactor: 0.75,
+    slowDuration: 3.5,
+    projectileColor: 0x38bdf8,
+    accentColor: '#38bdf8',
+    estimatedValue: 12000,
+    isTradeable: true,
+    status: 'available',
+    recruitGemCost: 8888,
+  }),
+
+  // === Super Divine Unit (Lv Max 500) ===
+  so_tan: makeUnit({
+    id: 'so_tan',
+    name: 'Sở Tân',
+    rarity: 'super_divine',
+    metaTier: 'S',
+    role: 'Thiên Mệnh Super Divine · Lv Max 500 · 7e25 / 7e45 ST',
+    description:
+      'Chủ nhân Thiên Mệnh Chi Lực bậc Super Divine (Lv Max 500). Sở hữu Sở Tân Điếu, Cửu Ngũ Chí Tôn Điếu & Tường Vân Thập Bát Điếu. Hạ đủ 50 Toilet sẽ thức tỉnh Form 2 (+7000% ST, Đôi Cánh Trắng, Tứ Thánh Thú & 3 kĩ năng mới)!',
+    ability:
+      'Sở Tân Điếu · Cửu Ngũ Chí Tôn Điếu · Tường Vân Thập Bát Điếu · Form 2 (50 mạng: +7000% ST, Cánh Trắng & Tứ Thánh Thú)',
+    deployCost: 2600,
+    baseDamage: 7e23,
+    baseRange: 18.0,
+    baseFireRate: 3.0,
+    aoeRadius: 7.5,
+    slowFactor: 0.9,
+    slowDuration: 4.5,
+    projectileColor: 0xfacc15,
+    accentColor: '#fbbf24',
+    maxLevel: 500,
+    estimatedValue: 35000,
+    isTradeable: true,
+    status: 'available',
+    recruitGemCost: 18888,
+  }),
+};
+
+export const UNIT_LIST: UnitDef[] = Object.values(UNITS);
+
+export function getUnitMaxLevel(unitId: UnitId): number {
+  return UNITS[unitId]?.maxLevel ?? MAX_UNIT_LEVEL;
+}
+
+export function createDefaultOwnedUnitsRecord(): Record<UnitId, number> {
+  const rec = {} as Record<UnitId, number>;
+  for (const u of UNIT_LIST) {
+    rec[u.id] = u.id === 'cameraman_basic' || u.id === 'speakerman_mini' ? 1 : 0;
+  }
+  return rec;
+}
+
+export function getUnitUpgradeGemCost(
+  rarity: Rarity,
+  currentLevel: number,
+  maxLevel = MAX_UNIT_LEVEL,
+): number | null {
+  if (currentLevel >= maxLevel) return null;
+  if (maxLevel > MAX_UNIT_LEVEL) {
+    return RARITY_META[rarity].upgradeGemBase + currentLevel * 25;
+  }
+  return RARITY_META[rarity].upgradeGemBase * currentLevel;
+}
+
+export const SPELLS: Record<SpellId, SpellDef> = {
+  meteor_strike: {
+    id: 'meteor_strike',
+    name: 'Thiên Thạch Hủy Diệt',
+    description: 'Giáng thiên thạch nổ cực lớn gây 320 sát thương lên toàn bộ quái gần khu vực mục tiêu.',
+    gemCost: 80,
+    cooldownSec: 12,
+    accentColor: '#f97316',
+  },
+  time_freeze: {
+    id: 'time_freeze',
+    name: 'Đóng Băng Thời Gian',
+    description: 'Làm đóng băng & dừng hoàn toàn mọi Skibidi Toilet trên bản đồ trong 4 giây.',
+    gemCost: 100,
+    cooldownSec: 16,
+    accentColor: '#38bdf8',
+  },
+  cash_boost: {
+    id: 'cash_boost',
+    name: 'Kho Báu Chiến Trường',
+    description: 'Nhận ngay +$350 tiền mặt trong trận để đặt hoặc nâng cấp Unit tức thì.',
+    gemCost: 60,
+    cooldownSec: 14,
+    accentColor: '#22c55e',
+  },
+  heal_citadel: {
+    id: 'heal_citadel',
+    name: 'Khiên Hồi Phục Trụ',
+    description: 'Khôi phục +45 HP cho Trụ Chính ngay lập tức.',
+    gemCost: 70,
+    cooldownSec: 18,
+    accentColor: '#ec4899',
+  },
+};
+
+export const SPELL_LIST: SpellDef[] = Object.values(SPELLS);
+
+export const UNIT_SKILLS: Record<UnitId, UnitSkillDef> = {
+  // === Core & Low Tier (C/D) ===
+  cameraman_basic: {
+    name: 'Tia Quang Học Cực Đại',
+    description: 'Tụ năng lượng ống kính phóng chùm tia laser xuyên phá mục tiêu.',
+    effectType: 'beam',
+    maxLevelDamage: 150_000,
+    cooldownSec: 10,
+    aoeRadius: 2.5,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0xe0f2fe,
+    accentHex: '#38bdf8',
+  },
+  speakerman_mini: {
+    name: 'Xung Âm Cộng Hưởng',
+    description: 'Phát sóng âm thanh đa tầng hất tung và làm chậm bầy Skibidi.',
+    effectType: 'electro_chain',
+    maxLevelDamage: 180_000,
+    cooldownSec: 10,
+    aoeRadius: 4.0,
+    slowFactor: 0.25,
+    slowDuration: 2.0,
+    primaryColor: 0xf87171,
+    secondaryColor: 0xfef08a,
+    accentHex: '#f87171',
+  },
+  camerawoman: {
+    name: 'Phát Bắn Hủy Diệt Tử Thần',
+    description: 'Bắn tỉa chí mạng từ vệ tinh với tia quang tử chuẩn xác tuyệt đối.',
+    effectType: 'beam',
+    maxLevelDamage: 480_000,
+    cooldownSec: 11,
+    aoeRadius: 3.0,
+    primaryColor: 0x60a5fa,
+    secondaryColor: 0xffffff,
+    accentHex: '#60a5fa',
+  },
+  tv_man: {
+    name: 'Màn Hình Thôi Miên Tím',
+    description: 'Bùng phát ánh sáng tím thôi miên làm chậm 50% bầy quái trong vùng lớn.',
+    effectType: 'time_stop',
+    maxLevelDamage: 520_000,
+    cooldownSec: 12,
+    aoeRadius: 4.6,
+    slowFactor: 0.5,
+    slowDuration: 3.2,
+    primaryColor: 0xc084fc,
+    secondaryColor: 0xf0abfc,
+    accentHex: '#c084fc',
+  },
+  cameraman_dual: {
+    name: 'Bão Đạn Plasma Đôi',
+    description: 'Xả hàng loạt tên lửa plasma kép nã rải thảm quanh mục tiêu.',
+    effectType: 'barrage',
+    maxLevelDamage: 720_000,
+    cooldownSec: 10,
+    aoeRadius: 3.8,
+    primaryColor: 0x22d3ee,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#22d3ee',
+  },
+  drillman_mech: {
+    name: 'Mũi Khoan Địa Chấn Vàng',
+    description: 'Khoan xuyên lòng đất tạo vụ nổ chấn động diện rộng.',
+    effectType: 'blade_storm',
+    maxLevelDamage: 1_100_000,
+    cooldownSec: 11,
+    aoeRadius: 4.2,
+    primaryColor: 0xfacc15,
+    secondaryColor: 0xf97316,
+    accentHex: '#facc15',
+  },
+  speakerman_large: {
+    name: 'Đại Hồng Thủy Siêu Thanh',
+    description: 'Tạo vòng sóng âm khổng lồ nghiền nát toàn bộ quái tầm gần.',
+    effectType: 'electro_chain',
+    maxLevelDamage: 2_200_000,
+    cooldownSec: 12,
+    aoeRadius: 5.2,
+    slowFactor: 0.3,
+    slowDuration: 2.2,
+    primaryColor: 0xfb923c,
+    secondaryColor: 0xfde047,
+    accentHex: '#fb923c',
+  },
+
+  // === Tier A ===
+  titan_cameraman: {
+    name: 'Pháo Lõi Phản Ứng Xanh',
+    description: 'Khai hỏa lõi năng lượng ngực quét sạch bầy Skibidi bằng chùm tia hủy diệt.',
+    effectType: 'beam',
+    maxLevelDamage: 5_500_000,
+    cooldownSec: 12,
+    aoeRadius: 5.5,
+    primaryColor: 0x3b82f6,
+    secondaryColor: 0x67e8f9,
+    accentHex: '#60a5fa',
+  },
+  titan_drillman: {
+    name: 'Khoan Xuyên Tâm Trái Đất',
+    description: 'Xoáy mũi khoan Titan tạo bão lưỡi cắt địa chấn gây sát thương cực đại.',
+    effectType: 'blade_storm',
+    maxLevelDamage: 7_500_000,
+    cooldownSec: 12,
+    aoeRadius: 5.4,
+    primaryColor: 0xf59e0b,
+    secondaryColor: 0xfef08a,
+    accentHex: '#f59e0b',
+  },
+  titan_cinemaman: {
+    name: 'Rạp Chiếu Tử Thần 3D',
+    description: 'Kết hợp sóng siêu thanh & chùm tia tím làm chậm 55% và thiêu rụi vùng rộng.',
+    effectType: 'nuke',
+    maxLevelDamage: 8_500_000,
+    cooldownSec: 13,
+    aoeRadius: 5.8,
+    slowFactor: 0.55,
+    slowDuration: 3.0,
+    primaryColor: 0xa855f7,
+    secondaryColor: 0xf472b6,
+    accentHex: '#c084fc',
+  },
+  tv_woman: {
+    name: 'Hỏa Diệm Ánh Tím',
+    description: 'Phóng cột lửa cam tím thiêu đốt và thôi miên làm chậm 45% kẻ địch.',
+    effectType: 'beam',
+    maxLevelDamage: 3_600_000,
+    cooldownSec: 11,
+    aoeRadius: 4.5,
+    slowFactor: 0.45,
+    slowDuration: 2.8,
+    primaryColor: 0xe879f9,
+    secondaryColor: 0xfb923c,
+    accentHex: '#e879f9',
+  },
+  mafia_boss_cameraman: {
+    name: 'Mưa Đạn Vàng Độc Tôn',
+    description: 'Ra lệnh oanh tạc mưa đạn Tommy bọc vàng vào cụm kẻ địch.',
+    effectType: 'barrage',
+    maxLevelDamage: 3_200_000,
+    cooldownSec: 10,
+    aoeRadius: 4.4,
+    bonusCash: 120,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0xfacc15,
+    accentHex: '#38bdf8',
+  },
+  spider_tv: {
+    name: 'Mạng Nhện Tần Số Tím',
+    description: 'Phát lưới điện tím bao phủ làm chậm 55% và giật điện toàn khu vực.',
+    effectType: 'electro_chain',
+    maxLevelDamage: 4_200_000,
+    cooldownSec: 11,
+    aoeRadius: 5.2,
+    slowFactor: 0.55,
+    slowDuration: 3.0,
+    primaryColor: 0xa855f7,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#a855f7',
+  },
+  engineer_cameraman: {
+    name: 'Pháo Đài Laser Tự Động',
+    description: 'Kích hoạt hệ thống pháo vệ tinh bắn liên hoàn chùm tia kỹ thuật.',
+    effectType: 'barrage',
+    maxLevelDamage: 3_800_000,
+    cooldownSec: 11,
+    aoeRadius: 4.6,
+    primaryColor: 0x34d399,
+    secondaryColor: 0x67e8f9,
+    accentHex: '#34d399',
+  },
+  camera_spider: {
+    name: 'Quá Tải Laser Nhện',
+    description: 'Phóng luồng sét quang học cao áp xuyên thủng giáp quái.',
+    effectType: 'electro_chain',
+    maxLevelDamage: 1_800_000,
+    cooldownSec: 10,
+    aoeRadius: 4.0,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0xa5f3fc,
+    accentHex: '#38bdf8',
+  },
+  glitch_cameraman: {
+    name: 'Phân Thân Tốc Độ Ánh Sáng',
+    description: 'Dịch chuyển tức thời chém bão tia Glitch cực nhanh trên toàn cụm quái.',
+    effectType: 'blade_storm',
+    maxLevelDamage: 6_800_000,
+    cooldownSec: 9,
+    aoeRadius: 4.8,
+    primaryColor: 0x22d3ee,
+    secondaryColor: 0xf43f5e,
+    accentHex: '#22d3ee',
+  },
+  hunter_astro_mutant: {
+    name: 'Trảm Sát Thiên Hà Astro',
+    description: 'Phóng lưỡi dao năng lượng Astro đỏ rực càn quét mục tiêu máu cao.',
+    effectType: 'void_exec',
+    maxLevelDamage: 9_200_000,
+    cooldownSec: 11,
+    aoeRadius: 4.5,
+    primaryColor: 0xf43f5e,
+    secondaryColor: 0xfda4af,
+    accentHex: '#f43f5e',
+  },
+  large_scientist_cameraman: {
+    name: 'Phản Ứng Hóa Học Acid',
+    description: 'Bắn bình phản ứng tạo vụ nổ acid làm tan chảy mọi lớp giáp.',
+    effectType: 'electro_chain',
+    maxLevelDamage: 4_600_000,
+    cooldownSec: 11,
+    aoeRadius: 4.8,
+    slowFactor: 0.35,
+    slowDuration: 2.5,
+    primaryColor: 0x2dd4bf,
+    secondaryColor: 0xa3e635,
+    accentHex: '#2dd4bf',
+  },
+
+  // === Special / Functional Units ===
+  quantum_cameraman: {
+    name: 'Sụp Đổ Trường Lượng Tử',
+    description: 'Nén không gian lượng tử làm chậm 65% toàn bộ bầy quái và nổ chớp xanh.',
+    effectType: 'electro_chain',
+    maxLevelDamage: 14_000_000,
+    cooldownSec: 12,
+    aoeRadius: 6.8,
+    slowFactor: 0.65,
+    slowDuration: 3.6,
+    primaryColor: 0x22d3ee,
+    secondaryColor: 0xe879f9,
+    accentHex: '#22d3ee',
+  },
+  titan_warlord_clockman: {
+    name: 'Lệnh Trừng Phạt Thời Không',
+    description: 'Đóng băng 80% tốc độ kẻ địch trong vùng khổng lồ và giáng búa thời gian.',
+    effectType: 'time_stop',
+    maxLevelDamage: 24_000_000,
+    cooldownSec: 13,
+    aoeRadius: 7.4,
+    slowFactor: 0.8,
+    slowDuration: 4.2,
+    primaryColor: 0xfbbf24,
+    secondaryColor: 0xfef08a,
+    accentHex: '#fbbf24',
+  },
+  chained_watchman_of_doom: {
+    name: 'Án Tử Xiềng Xích Hắc Ám',
+    description: 'Khai ấn xiềng xích trừng phạt giáng 45 Triệu sát thương kết liễu Boss tối thượng!',
+    effectType: 'void_exec',
+    maxLevelDamage: 45_000_000,
+    cooldownSec: 14,
+    aoeRadius: 5.0,
+    primaryColor: 0xf43f5e,
+    secondaryColor: 0xa855f7,
+    accentHex: '#f43f5e',
+  },
+  santa_tv_man: {
+    name: 'Cơn Mưa Quà Tặng Giáng Sinh',
+    description: 'Thả hộp quà nổ phát sáng + tăng ngay +$450 tiền mặt xây trụ!',
+    effectType: 'economy_surge',
+    maxLevelDamage: 3_500_000,
+    cooldownSec: 12,
+    aoeRadius: 5.0,
+    bonusCash: 450,
+    primaryColor: 0xef4444,
+    secondaryColor: 0xfacc15,
+    accentHex: '#ef4444',
+  },
+  scientist_cameraman: {
+    name: 'Đột Phá Tài Nguyên Khoa Học',
+    description: 'Kích hoạt lò nghiên cứu bắn tia xanh và thu hồi +$220 tiền mặt.',
+    effectType: 'economy_surge',
+    maxLevelDamage: 950_000,
+    cooldownSec: 11,
+    aoeRadius: 3.6,
+    bonusCash: 220,
+    primaryColor: 0x34d399,
+    secondaryColor: 0xfde047,
+    accentHex: '#34d399',
+  },
+  scientist_cameraman_1337: {
+    name: 'Thuật Toán Siêu Lợi Nhuận 1337',
+    description: 'Bùng nổ plasma xanh lục gây sát thương lớn kèm +$380 tiền mặt tức thì.',
+    effectType: 'economy_surge',
+    maxLevelDamage: 4_500_000,
+    cooldownSec: 12,
+    aoeRadius: 4.8,
+    bonusCash: 380,
+    primaryColor: 0x10b981,
+    secondaryColor: 0xfef08a,
+    accentHex: '#10b981',
+  },
+
+  // === Tier S (Strongest — up to 50,000,000 Damage!) ===
+  titan_speakerman: {
+    name: 'Liên Hoàn Hỏa Tiễn Đỏ',
+    description: 'Phóng cơn mưa tên lửa siêu thanh rực lửa quét sạch đội hình Skibidi.',
+    effectType: 'barrage',
+    maxLevelDamage: 14_000_000,
+    cooldownSec: 12,
+    aoeRadius: 5.8,
+    primaryColor: 0xf43f5e,
+    secondaryColor: 0xfb923c,
+    accentHex: '#f43f5e',
+  },
+  titan_tvman: {
+    name: 'Tam Màn Hình Hủy Diệt',
+    description: 'Ba màn hình tím hội tụ chiếu tia tử thần làm chậm 60% và thiêu rụi chiến trường.',
+    effectType: 'beam',
+    maxLevelDamage: 20_000_000,
+    cooldownSec: 13,
+    aoeRadius: 6.2,
+    slowFactor: 0.6,
+    slowDuration: 3.2,
+    primaryColor: 0xd946ef,
+    secondaryColor: 0xf0abfc,
+    accentHex: '#d946ef',
+  },
+  titan_clockman: {
+    name: 'Đồng Hồ Hoàng Kim Ngưng Đọng',
+    description: 'Gọi bánh răng thời gian khổng lồ đóng băng 75% tốc độ quái toàn vùng.',
+    effectType: 'time_stop',
+    maxLevelDamage: 16_000_000,
+    cooldownSec: 13,
+    aoeRadius: 6.6,
+    slowFactor: 0.75,
+    slowDuration: 3.8,
+    primaryColor: 0xfbbf24,
+    secondaryColor: 0xfffbeb,
+    accentHex: '#fbbf24',
+  },
+  nuke_titan_tv_man: {
+    name: 'Siêu Nổ Hạt Nhân Tận Thế',
+    description: 'Kích nổ đầu đạn Nuke tối thượng lên tới 50 TRIỆU sát thương, thổi bay cả chiến trường!',
+    effectType: 'nuke',
+    maxLevelDamage: 50_000_000,
+    cooldownSec: 15,
+    aoeRadius: 8.6,
+    slowFactor: 0.7,
+    slowDuration: 3.5,
+    primaryColor: 0xd946ef,
+    secondaryColor: 0xfef08a,
+    accentHex: '#e879f9',
+  },
+  upgraded_titan_cinemaman: {
+    name: 'Siêu Chiếu Tím Rạp Hát Tối Thượng',
+    description: 'Cộng hưởng 3 màn hình nâng cấp và đại bác loa tạo vụ nổ tím choáng ngợp.',
+    effectType: 'nuke',
+    maxLevelDamage: 32_000_000,
+    cooldownSec: 14,
+    aoeRadius: 7.0,
+    slowFactor: 0.65,
+    slowDuration: 3.4,
+    primaryColor: 0xa855f7,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#a855f7',
+  },
+  upgraded_titan_speakerman: {
+    name: 'Bão Plasma Siêu Thanh Kép',
+    description: 'Hai đại bác vai khai hỏa dồn dập hàng chục quả cầu plasma đỏ rực.',
+    effectType: 'barrage',
+    maxLevelDamage: 26_000_000,
+    cooldownSec: 12,
+    aoeRadius: 6.2,
+    primaryColor: 0xf43f5e,
+    secondaryColor: 0xfde047,
+    accentHex: '#f43f5e',
+  },
+  upgraded_titan_cameraman: {
+    name: 'Đại Pháo Railgun Thiên Thanh',
+    description: 'Giáng cột tia Railgun từ quỹ đạo kết hợp búa năng lượng xanh dương khổng lồ.',
+    effectType: 'beam',
+    maxLevelDamage: 28_000_000,
+    cooldownSec: 13,
+    aoeRadius: 6.4,
+    primaryColor: 0x3b82f6,
+    secondaryColor: 0x22d3ee,
+    accentHex: '#3b82f6',
+  },
+  titan_samurai_speakerwoman: {
+    name: 'Bão Kiếm Sóng Âm Vô Ảnh',
+    description: 'Vung song kiếm anh đào tạo vòng xoáy trảm kích xuyên phá toàn bộ mục tiêu.',
+    effectType: 'blade_storm',
+    maxLevelDamage: 24_000_000,
+    cooldownSec: 11,
+    aoeRadius: 6.4,
+    primaryColor: 0xfb7185,
+    secondaryColor: 0xfef08a,
+    accentHex: '#fb7185',
+  },
+  executioner_speakerman: {
+    name: 'Rìu Phán Quyết Huyết Sắc',
+    description: 'Chém xuống nhát rìu năng lượng khổng lồ gây sát thương hủy diệt vùng rộng.',
+    effectType: 'blade_storm',
+    maxLevelDamage: 27_000_000,
+    cooldownSec: 12,
+    aoeRadius: 6.2,
+    primaryColor: 0xef4444,
+    secondaryColor: 0xf97316,
+    accentHex: '#ef4444',
+  },
+  bombardiro_crocodilo: {
+    name: 'Oanh Tạc Thảm Hủy Diệt Toàn Cầu',
+    description: 'Gọi phi đội thả bom rải thảm liên hoàn trên đường tiến công của Skibidi.',
+    effectType: 'orbital_carpet',
+    maxLevelDamage: 40_000_000,
+    cooldownSec: 14,
+    aoeRadius: 7.8,
+    primaryColor: 0x22c55e,
+    secondaryColor: 0xfacc15,
+    accentHex: '#22c55e',
+  },
+  titan_eggreaper: {
+    name: 'Lưỡi Hái Phục Sinh Đoạt Mệnh',
+    description: 'Quét lưỡi hái vàng rực gặt sạch linh hồn bầy quái và làm chậm 50%.',
+    effectType: 'blade_storm',
+    maxLevelDamage: 25_000_000,
+    cooldownSec: 12,
+    aoeRadius: 6.5,
+    slowFactor: 0.5,
+    slowDuration: 2.8,
+    primaryColor: 0xfde047,
+    secondaryColor: 0xc084fc,
+    accentHex: '#fde047',
+  },
+  omega_reactor_overlord: {
+    name: 'Quá Tải Lò Phản Ứng Omega',
+    description: 'Giải phóng cột năng lượng nhiệt hạch 44 TRIỆU sát thương thiêu rụi mọi vật cản.',
+    effectType: 'nuke',
+    maxLevelDamage: 44_000_000,
+    cooldownSec: 14,
+    aoeRadius: 7.5,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0xa855f7,
+    accentHex: '#38bdf8',
+  },
+  jetpack_cameraman: {
+    name: 'Không Kích Tên Lửa Phản Lực',
+    description: 'Lượn không trung xả loạt tên lửa phản lực dội xuống đội hình địch.',
+    effectType: 'barrage',
+    maxLevelDamage: 6_500_000,
+    cooldownSec: 10,
+    aoeRadius: 4.8,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0xf97316,
+    accentHex: '#38bdf8',
+  },
+  corrupted_cameraman: {
+    name: 'Hắc Ám Nuốt Chửng Hư Không',
+    description: 'Triệu hồi hố đen tím xé toạc mục tiêu bằng năng lượng hắc hóa.',
+    effectType: 'void_exec',
+    maxLevelDamage: 9_800_000,
+    cooldownSec: 11,
+    aoeRadius: 4.8,
+    primaryColor: 0xa855f7,
+    secondaryColor: 0xf43f5e,
+    accentHex: '#a855f7',
+  },
+  laser_cameraman_car: {
+    name: 'Đại Pháo Thiết Giáp Laser Kép',
+    description: 'Bắn luồng laser cao năng đốt cháy tuyến đường thẳng trước mặt.',
+    effectType: 'beam',
+    maxLevelDamage: 8_200_000,
+    cooldownSec: 11,
+    aoeRadius: 5.0,
+    primaryColor: 0x22d3ee,
+    secondaryColor: 0xffffff,
+    accentHex: '#22d3ee',
+  },
+
+  // === Event / Versioned Units ===
+  telanthric_titan: {
+    name: 'Thiên Phạt Telanthric Vô Thượng',
+    description: 'Quyền năng nhà phát triển giáng bão thiên thạch 50 TRIỆU sát thương hủy diệt tuyệt đối!',
+    effectType: 'orbital_carpet',
+    maxLevelDamage: 50_000_000,
+    cooldownSec: 14,
+    aoeRadius: 8.5,
+    slowFactor: 0.7,
+    slowDuration: 3.5,
+    primaryColor: 0x10b981,
+    secondaryColor: 0xfef08a,
+    accentHex: '#10b981',
+  },
+  titan_speakerman_3: {
+    name: 'Cơn Cuồng Phong Siêu Loa 3.0',
+    description: 'Cộng hưởng lõi âm thanh 3.0 giải phóng liên hoàn sóng nổ đỏ rực.',
+    effectType: 'barrage',
+    maxLevelDamage: 30_000_000,
+    cooldownSec: 12,
+    aoeRadius: 6.8,
+    primaryColor: 0xf43f5e,
+    secondaryColor: 0xfef08a,
+    accentHex: '#f43f5e',
+  },
+  upgraded_titan_clockman: {
+    name: 'Ngưng Đọng Thời Không Vĩnh Cửu',
+    description: 'Khóa đứng 85% tốc độ thời gian toàn vùng rộng 8m và nghiền nát bầy Skibidi.',
+    effectType: 'time_stop',
+    maxLevelDamage: 36_000_000,
+    cooldownSec: 14,
+    aoeRadius: 8.0,
+    slowFactor: 0.85,
+    slowDuration: 4.5,
+    primaryColor: 0xfbbf24,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#fbbf24',
+  },
+
+  // === St. Patrick's Day 2024 Event Units ===
+  titan_clover_man: {
+    name: 'Đại Nổ Lucky Block Cỏ 4 Lá',
+    description: 'Thả Lucky Block khổng lồ làm chậm 80% bầy quái, thưởng +$500 tiền mặt & nổ lục bảo!',
+    effectType: 'lucky_nova',
+    maxLevelDamage: 38_000_000,
+    cooldownSec: 13,
+    aoeRadius: 7.4,
+    slowFactor: 0.8,
+    slowDuration: 4.5,
+    bonusCash: 500,
+    primaryColor: 0x22c55e,
+    secondaryColor: 0xfacc15,
+    accentHex: '#22c55e',
+  },
+  leprechaun_cameraman: {
+    name: 'Cầu Vồng May Mắn Leprechaun',
+    description: 'Chiếu chùm tia cầu vồng lục bảo xuyên thấu kèm +$260 tiền mặt chiến trường.',
+    effectType: 'lucky_nova',
+    maxLevelDamage: 11_000_000,
+    cooldownSec: 11,
+    aoeRadius: 5.5,
+    bonusCash: 260,
+    primaryColor: 0x4ade80,
+    secondaryColor: 0xfde047,
+    accentHex: '#4ade80',
+  },
+  pot_o_gold_cameraman: {
+    name: 'Hũ Vàng Phán Quyết Chói Lòa',
+    description: 'Giáng mưa đồng vàng năng lượng vào Boss đơn mục tiêu kèm thưởng +$300 tiền mặt.',
+    effectType: 'void_exec',
+    maxLevelDamage: 16_500_000,
+    cooldownSec: 12,
+    aoeRadius: 4.5,
+    bonusCash: 300,
+    primaryColor: 0xfacc15,
+    secondaryColor: 0x22c55e,
+    accentHex: '#facc15',
+  },
+
+  // === Secret Unit Skill ===
+  so_hien_vien: {
+    name: 'Tam Thần Điếu · Thái Cực Vô Địch',
+    description:
+      'Triệu hồi Tam Thần Điếu giáng 3 cột thánh quang và khai mở trận đồ Thái Cực Vô Địch gây 125 TRIỆU sát thương & làm chậm 85%!',
+    effectType: 'tai_chi_supreme',
+    maxLevelDamage: 125_000_000,
+    cooldownSec: 12,
+    aoeRadius: 9.2,
+    slowFactor: 0.85,
+    slowDuration: 4.2,
+    primaryColor: 0xfde047,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#fde047',
+  },
+
+  // === Divine Unit Skill ===
+  truong_sinh_dieu_de: {
+    name: 'Nhất Hoạ Khai Thiên · Thái Cực Vô Địch · Tam Huyền Chân Tổ',
+    description:
+      'Khai thiên lập địa bằng Nhất Hoạ, xoay Thái Cực Vô Địch và giáng Tam Huyền Chân Tổ gây 1,25 VẠN TỈ sát thương hủy diệt!',
+    effectType: 'divine_trinity',
+    maxLevelDamage: 12_500_000_000_000,
+    cooldownSec: 12,
+    aoeRadius: 11.5,
+    slowFactor: 0.92,
+    slowDuration: 5.0,
+    primaryColor: 0xfde047,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#38bdf8',
+  },
+
+  // === Super Divine Unit Skill ===
+  so_tan: {
+    name: 'Sở Tân Điếu · Tứ Thánh · Đóng Băng Thời Gian',
+    description:
+      'Từ sâu thẳm vũ trụ lao xuống Cần Câu Vàng Thiên Mệnh Chi Lực, triệu hồi Tứ Thánh hộ pháp và Đóng Băng Thời Gian toàn chiến trường với sát thương lên tới 7e45!',
+    effectType: 'so_tan_cosmic_rod',
+    maxLevelDamage: 7e45,
+    cooldownSec: 11,
+    aoeRadius: 14.5,
+    slowFactor: 1.0,
+    slowDuration: 6.0,
+    primaryColor: 0xfacc15,
+    secondaryColor: 0xa855f7,
+    accentHex: '#fbbf24',
+  },
+};
+
+export const SO_TAN_FORM2_KILLS_REQUIRED = 50;
+export const SO_TAN_FORM2_BONUS_PCT = 7000;
+export const SO_TAN_FORM2_MULTIPLIER = 1 + SO_TAN_FORM2_BONUS_PCT / 100; // 71x (+7000%)
+
+export const UNIT_EXTRA_SKILLS: Partial<Record<UnitId, UnitSkillVariant[]>> = {
+  so_tan: [
+    {
+      id: 'so_tan_cuu_ngu',
+      name: 'Cửu Ngũ Chí Tôn Điếu',
+      description:
+        'Khai mở 9 Vòng Long Đế Chí Tôn & 5 Thần Trụ Thiên Mệnh, giáng Cần Câu Hoàng Kim xoay chuyển càn khôn!',
+      effectType: 'so_tan_cuu_ngu',
+      damageScale: 1.15,
+      cooldownSec: 9.5,
+      aoeRadius: 15.5,
+      slowFactor: 0.88,
+      slowDuration: 4.5,
+      requiresForm2: false,
+      primaryColor: 0xfde047,
+      secondaryColor: 0xf97316,
+      accentHex: '#facc15',
+    },
+    {
+      id: 'so_tan_tuong_van',
+      name: 'Tường Vân Thập Bát Điếu',
+      description:
+        'Kết tụ Thất Sắc Tường Vân trên bầu trời, trút xuống 18 Cần Câu Vàng Thiên Mệnh liên hoàn hủy diệt bầy Toilet!',
+      effectType: 'so_tan_tuong_van',
+      damageScale: 1.25,
+      cooldownSec: 10,
+      aoeRadius: 16.0,
+      slowFactor: 0.9,
+      slowDuration: 4.8,
+      requiresForm2: false,
+      primaryColor: 0xfef08a,
+      secondaryColor: 0xec4899,
+      accentHex: '#f472b6',
+    },
+    {
+      id: 'so_tan_form2_dragon',
+      name: 'Thanh Long Huyền Vũ · Phá Thiên Điếu',
+      description:
+        '[Form 2] Triệu hồi Thanh Long & Huyền Vũ sau lưng xuất kích, xoáy lôi đình ngọc bích xuyên phá toàn chiến trường!',
+      effectType: 'so_tan_form2_dragon',
+      damageScale: 1.45,
+      cooldownSec: 8.5,
+      aoeRadius: 16.5,
+      slowFactor: 0.96,
+      slowDuration: 5.5,
+      requiresForm2: true,
+      primaryColor: 0x38bdf8,
+      secondaryColor: 0x4ade80,
+      accentHex: '#22d3ee',
+    },
+    {
+      id: 'so_tan_form2_phoenix_tiger',
+      name: 'Chu Tước Bạch Hổ · Phần Hoang Trảm',
+      description:
+        '[Form 2] Đôi cánh Chu Tước rực cháy cùng Bạch Hổ bạch kim tung trảm kích chữ thập xé toạc không gian!',
+      effectType: 'so_tan_form2_phoenix_tiger',
+      damageScale: 1.6,
+      cooldownSec: 8.5,
+      aoeRadius: 17.0,
+      slowFactor: 0.95,
+      slowDuration: 5.5,
+      requiresForm2: true,
+      primaryColor: 0xfb7185,
+      secondaryColor: 0xf8fafc,
+      accentHex: '#fb7185',
+    },
+    {
+      id: 'so_tan_form2_supreme',
+      name: 'Thái Cổ Tứ Thánh · Vạn Pháp Quy Nhất',
+      description:
+        '[Form 2] Tuyệt kỹ tối thượng: Cửu Ngũ Long Hoàn + 18 Cần Câu Tường Vân + Tứ Thánh Thú + Đóng Băng Thời Gian toàn map!',
+      effectType: 'so_tan_form2_supreme',
+      damageScale: 1.9,
+      cooldownSec: 11.5,
+      aoeRadius: 19.0,
+      slowFactor: 1.0,
+      slowDuration: 6.5,
+      requiresForm2: true,
+      primaryColor: 0xfde047,
+      secondaryColor: 0xc084fc,
+      accentHex: '#e879f9',
+    },
+  ],
+};
+
+export function getUnitAllSkills(unitId: UnitId): UnitSkillVariant[] {
+  const base = UNIT_SKILLS[unitId];
+  if (!base) return [];
+  const primary: UnitSkillVariant = {
+    id: `${unitId}_primary`,
+    name: base.name,
+    description: base.description,
+    effectType: base.effectType,
+    damageScale: 1.0,
+    cooldownSec: base.cooldownSec,
+    aoeRadius: base.aoeRadius,
+    slowFactor: base.slowFactor,
+    slowDuration: base.slowDuration,
+    requiresForm2: false,
+    primaryColor: base.primaryColor,
+    secondaryColor: base.secondaryColor,
+    accentHex: base.accentHex,
+  };
+  const extras = UNIT_EXTRA_SKILLS[unitId] ?? [];
+  return [primary, ...extras];
+}
+
+export function getUnitSkillDamageAtLevel(
+  unitId: UnitId,
+  level: number,
+  customMaxCap = MAX_UNIT_LEVEL,
+): number {
+  const skill = UNIT_SKILLS[unitId] || UNIT_SKILLS.cameraman_basic;
+  const unitMax = getUnitMaxLevel(unitId);
+  const effectiveMax = Math.max(MAX_UNIT_LEVEL, unitMax, customMaxCap);
+  const clamped = Math.max(1, Math.min(effectiveMax, Math.floor(level)));
+  if (unitId === 'so_tan') {
+    if (clamped === 500) return 7e45;
+    if (clamped > 500) return 7e45 * (1 + (clamped - 500) * 0.05);
+    return 7e43 * Math.pow(100, (clamped - 1) / 499);
+  }
+  const factors = [0.1, 0.24, 0.44, 0.7, 1.0];
+  const factor = clamped <= 5 ? factors[clamped - 1] : 1.0 + (clamped - 5) * 0.2;
+  return Math.round(skill.maxLevelDamage * factor);
+}
+
+export function formatCompactDamage(value: number): string {
+  if (!Number.isFinite(value)) return '∞';
+  if (value >= 1e17) {
+    return value.toExponential(2).replace(/(?:\.?0+)?e\+/, 'e');
+  }
+  if (value >= 10_000_000_000_000) {
+    const vt = value / 10_000_000_000_000;
+    const rounded = Number(vt.toFixed(2));
+    const txt = Number.isInteger(rounded)
+      ? String(Math.round(rounded))
+      : String(rounded).replace('.', ',');
+    return `${txt} Vạn Tỉ`;
+  }
+  if (value >= 1_000_000_000) {
+    const t = value / 1_000_000_000;
+    const rounded = Number(t.toFixed(1));
+    const txt = Number.isInteger(rounded)
+      ? Math.round(rounded).toLocaleString('vi-VN')
+      : String(rounded).replace('.', ',');
+    return `${txt} Tỉ`;
+  }
+  if (value >= 1_000_000) {
+    const m = value / 1_000_000;
+    const rounded1 = Number(m.toFixed(1));
+    return `${Number.isInteger(rounded1) ? Math.round(rounded1) : rounded1} Triệu`;
+  }
+  if (value >= 1_000) {
+    const k = value / 1_000;
+    const rounded1 = Number(k.toFixed(1));
+    return `${Number.isInteger(rounded1) ? Math.round(rounded1) : rounded1}K`;
+  }
+  return value.toLocaleString('vi-VN');
+}
+
+export function getUnitStatsAtLevel(unitId: UnitId, level: number, customMaxCap = MAX_UNIT_LEVEL) {
+  const def = UNITS[unitId] || UNITS.cameraman_basic;
+  const unitMax = getUnitMaxLevel(unitId);
+  const effectiveMax = Math.max(MAX_UNIT_LEVEL, unitMax, customMaxCap);
+  const clamped = Math.max(1, Math.min(effectiveMax, Math.floor(level)));
+  const progress = unitMax > 1 ? Math.min(1, (clamped - 1) / (unitMax - 1)) : 1;
+
+  const dmgMultiplier = 1 + (clamped - 1) * 0.55 + (clamped >= 5 ? 0.35 : 0);
+  const rangeBonus = unitMax > MAX_UNIT_LEVEL ? progress * 10.0 : Math.min(8, (clamped - 1) * 0.95);
+  const rateMultiplier = unitMax > MAX_UNIT_LEVEL ? 1 + progress * 1.0 : 1 + Math.min(5, (clamped - 1) * 0.14);
+
+  const computedDamage =
+    unitId === 'so_tan'
+      ? clamped === 500
+        ? 7e25
+        : clamped > 500
+          ? 7e25 * (1 + (clamped - 500) * 0.05)
+          : 7e23 * Math.pow(100, (clamped - 1) / 499)
+      : unitId === 'so_hien_vien' && clamped === 5
+        ? 125_000_000
+        : unitId === 'truong_sinh_dieu_de' && clamped === 5
+          ? 50_000_000_000
+          : Math.round(def.baseDamage * dmgMultiplier);
+
+  const aoeBonus = unitMax > MAX_UNIT_LEVEL ? progress * 5.0 : Math.min(4, (clamped - 1) * 0.28);
+  const upgradeCost =
+    clamped < unitMax
+      ? unitMax > MAX_UNIT_LEVEL
+        ? Math.round(900 + clamped * 60)
+        : def.upgradeCosts[clamped - 1]
+      : null;
+
+  return {
+    damage: computedDamage,
+    range: Number((def.baseRange + rangeBonus).toFixed(1)),
+    fireRate: Number((def.baseFireRate * rateMultiplier).toFixed(2)),
+    aoeRadius: def.aoeRadius ? Number((def.aoeRadius + aoeBonus).toFixed(1)) : 0,
+    slowFactor: def.slowFactor ?? 0,
+    upgradeCost,
+    estimatedValue: Math.round(
+      def.estimatedValue * (unitMax > MAX_UNIT_LEVEL ? 1 + progress * 4.0 : 1 + (clamped - 1) * 0.35),
+    ),
+  };
+}
+
+export function rollGachaUnit(): UnitId {
+  // Only roll non-event ('available') units in regular gacha; event units are trade-only
+  const pool = UNIT_LIST.filter((u) => u.status === 'available');
+  const totalWeight = pool.reduce((acc, u) => acc + RARITY_META[u.rarity].weight, 0);
+  let r = Math.random() * totalWeight;
+  for (const unit of pool) {
+    r -= RARITY_META[unit.rarity].weight;
+    if (r <= 0) return unit.id;
+  }
+  return 'cameraman_basic';
+}
+
+export const ENEMIES: Record<EnemyType, EnemyDef> = {
+  basic: {
+    type: 'basic',
+    name: 'Skibidi Thường',
+    maxHp: 90,
+    speed: 2.7,
+    rewardCash: 22,
+    rewardCoins: 6,
+    damageToBase: 8,
+    scale: 1.0,
+  },
+  speed: {
+    type: 'speed',
+    name: 'Skibidi Ninja',
+    maxHp: 68,
+    speed: 4.5,
+    rewardCash: 26,
+    rewardCoins: 8,
+    damageToBase: 8,
+    scale: 0.92,
+  },
+  armor: {
+    type: 'armor',
+    name: 'Skibidi Giáp Sắt',
+    maxHp: 260,
+    speed: 1.9,
+    rewardCash: 42,
+    rewardCoins: 12,
+    damageToBase: 14,
+    scale: 1.18,
+  },
+  rocket: {
+    type: 'rocket',
+    name: 'Skibidi Phản Lực',
+    maxHp: 195,
+    speed: 3.5,
+    rewardCash: 48,
+    rewardCoins: 15,
+    damageToBase: 15,
+    scale: 1.1,
+  },
+  astro: {
+    type: 'astro',
+    name: 'Astro Toilet Tinh Anh',
+    maxHp: 420,
+    speed: 3.8,
+    rewardCash: 75,
+    rewardCoins: 24,
+    damageToBase: 22,
+    scale: 1.25,
+  },
+  boss: {
+    type: 'boss',
+    name: 'G-Man Toilet Boss',
+    maxHp: 1550,
+    speed: 1.35,
+    rewardCash: 220,
+    rewardCoins: 85,
+    damageToBase: 45,
+    scale: 1.85,
+  },
+};
+
+export const WAVES: WaveConfig[] = [
+  {
+    waveNumber: 1,
+    title: 'Đợt Xâm Lược Đầu Tiên',
+    clearCashBonus: 90,
+    clearCoinBonus: 25,
+    groups: [{ enemyType: 'basic', count: 6, interval: 1.25, delayBefore: 0.4 }],
+  },
+  {
+    waveNumber: 2,
+    title: 'Bồn Cầu Đổ Bộ',
+    clearCashBonus: 110,
+    clearCoinBonus: 30,
+    groups: [
+      { enemyType: 'basic', count: 8, interval: 1.0, delayBefore: 0.3 },
+      { enemyType: 'speed', count: 3, interval: 0.9, delayBefore: 1.0 },
+    ],
+  },
+  {
+    waveNumber: 3,
+    title: 'Đội Quân Ninja',
+    clearCashBonus: 130,
+    clearCoinBonus: 35,
+    groups: [
+      { enemyType: 'speed', count: 8, interval: 0.75, delayBefore: 0.3 },
+      { enemyType: 'basic', count: 6, interval: 0.85, delayBefore: 0.8 },
+    ],
+  },
+  {
+    waveNumber: 4,
+    title: 'Bồn Cầu Bọc Thép',
+    clearCashBonus: 160,
+    clearCoinBonus: 45,
+    groups: [
+      { enemyType: 'armor', count: 4, interval: 1.6, delayBefore: 0.3 },
+      { enemyType: 'basic', count: 10, interval: 0.8, delayBefore: 0.5 },
+    ],
+  },
+  {
+    waveNumber: 5,
+    title: 'Tiểu Đội Phản Lực',
+    clearCashBonus: 200,
+    clearCoinBonus: 60,
+    groups: [
+      { enemyType: 'rocket', count: 5, interval: 1.2, delayBefore: 0.3 },
+      { enemyType: 'armor', count: 4, interval: 1.4, delayBefore: 0.8 },
+      { enemyType: 'speed', count: 8, interval: 0.65, delayBefore: 0.8 },
+    ],
+  },
+  {
+    waveNumber: 6,
+    title: 'Hạm Đội Astro Đổ Bộ',
+    clearCashBonus: 240,
+    clearCoinBonus: 75,
+    groups: [
+      { enemyType: 'astro', count: 4, interval: 1.5, delayBefore: 0.3 },
+      { enemyType: 'armor', count: 6, interval: 1.15, delayBefore: 0.6 },
+      { enemyType: 'rocket', count: 6, interval: 1.0, delayBefore: 0.7 },
+    ],
+  },
+  {
+    waveNumber: 7,
+    title: 'Cơn Bão Tốc Độ',
+    clearCashBonus: 270,
+    clearCoinBonus: 85,
+    groups: [
+      { enemyType: 'speed', count: 16, interval: 0.5, delayBefore: 0.3 },
+      { enemyType: 'astro', count: 5, interval: 1.1, delayBefore: 0.5 },
+    ],
+  },
+  {
+    waveNumber: 8,
+    title: 'Thiết Giáp Tiến Công',
+    clearCashBonus: 310,
+    clearCoinBonus: 100,
+    groups: [
+      { enemyType: 'armor', count: 10, interval: 1.0, delayBefore: 0.3 },
+      { enemyType: 'astro', count: 6, interval: 0.95, delayBefore: 0.5 },
+      { enemyType: 'boss', count: 1, interval: 1.0, delayBefore: 1.5 },
+    ],
+  },
+  {
+    waveNumber: 9,
+    title: 'Tổng Lực Áp Sát',
+    clearCashBonus: 360,
+    clearCoinBonus: 125,
+    groups: [
+      { enemyType: 'astro', count: 8, interval: 0.85, delayBefore: 0.3 },
+      { enemyType: 'rocket', count: 10, interval: 0.75, delayBefore: 0.5 },
+      { enemyType: 'speed', count: 14, interval: 0.45, delayBefore: 0.5 },
+    ],
+  },
+  {
+    waveNumber: 10,
+    title: 'ĐẠI BOSS G-MAN XUẤT KÍCH',
+    clearCashBonus: 520,
+    clearCoinBonus: 240,
+    groups: [
+      { enemyType: 'astro', count: 8, interval: 0.9, delayBefore: 0.3 },
+      { enemyType: 'armor', count: 8, interval: 0.9, delayBefore: 0.5 },
+      { enemyType: 'boss', count: 2, interval: 4.5, delayBefore: 1.2 },
+    ],
+  },
+];
+
+export const ENDLESS_HP_GROWTH_RATE = 0.16;
+export const ENDLESS_DMG_GROWTH_RATE = 0.08;
+
+export const ENDLESS_MILESTONES: EndlessMilestoneReward[] = [
+  { wave: 10, coins: 200, gems: 30, label: 'Mốc Wave 10' },
+  { wave: 25, coins: 500, gems: 80, label: 'Mốc Wave 25' },
+  { wave: 50, coins: 1200, gems: 200, label: 'Mốc Wave 50' },
+  { wave: 100, coins: 3000, gems: 500, label: 'Mốc Wave 100 Huyền Thoại' },
+];
+
+export function getEndlessMilestoneForWave(wave: number): EndlessMilestoneReward | null {
+  const fixed = ENDLESS_MILESTONES.find((m) => m.wave === wave);
+  if (fixed) return fixed;
+  if (wave > 100 && wave % 50 === 0) {
+    return {
+      wave,
+      coins: Math.min(10000, 1500 + wave * 15),
+      gems: Math.min(2000, 250 + wave * 3),
+      label: `Mốc Siêu Cấp Wave ${wave}`,
+    };
+  }
+  return null;
+}
+
+export function getEndlessHpMultiplier(wave: number): number {
+  if (wave <= 5) return 1;
+  if (wave <= 10) return 1 + (wave - 5) * 0.14;
+  // Seamless continuation from Wave 10 (1.70x) via exponential growth_rate = 16%/wave
+  return Number((1.7 * Math.pow(1 + ENDLESS_HP_GROWTH_RATE, wave - 10)).toFixed(2));
+}
+
+export function getEndlessDamageMultiplier(wave: number): number {
+  if (wave <= 10) return 1;
+  return Number(Math.pow(1 + ENDLESS_DMG_GROWTH_RATE, Math.min(25, wave - 10)).toFixed(2));
+}
+
+export function generateEndlessWaveConfig(waveNumber: number): WaveConfig {
+  if (waveNumber <= WAVES.length) {
+    return WAVES[waveNumber - 1];
+  }
+  const tier = waveNumber - 10;
+  const intervalFast = Math.max(0.24, Number((0.62 - tier * 0.015).toFixed(2)));
+  const intervalHeavy = Math.max(0.45, Number((0.95 - tier * 0.015).toFixed(2)));
+  const bossCount = waveNumber % 5 === 0 ? Math.min(8, 2 + Math.floor(tier / 5)) : Math.min(4, 1 + Math.floor(tier / 8));
+
+  const groups: WaveSpawnGroup[] = [
+    {
+      enemyType: 'speed',
+      count: Math.min(40, 10 + Math.floor(tier * 1.1)),
+      interval: intervalFast,
+      delayBefore: 0.25,
+    },
+    {
+      enemyType: 'armor',
+      count: Math.min(30, 8 + Math.floor(tier * 0.9)),
+      interval: intervalHeavy,
+      delayBefore: 0.4,
+    },
+    {
+      enemyType: 'rocket',
+      count: Math.min(30, 7 + Math.floor(tier * 0.85)),
+      interval: intervalHeavy,
+      delayBefore: 0.4,
+    },
+    {
+      enemyType: 'astro',
+      count: Math.min(28, 6 + Math.floor(tier * 0.8)),
+      interval: intervalHeavy,
+      delayBefore: 0.4,
+    },
+    {
+      enemyType: 'boss',
+      count: bossCount,
+      interval: Math.max(1.8, 3.6 - tier * 0.05),
+      delayBefore: 0.9,
+    },
+  ];
+
+  const isBossMilestone = waveNumber % 5 === 0;
+  return {
+    waveNumber,
+    title: isBossMilestone
+      ? `ENDLESS WAVE ${waveNumber} — ĐẠI BOSS ĐỔ BỘ`
+      : `Endless Wave ${waveNumber}`,
+    groups,
+    clearCashBonus: Math.min(2500, 480 + tier * 55),
+    clearCoinBonus: Math.min(600, 120 + tier * 14),
+  };
+}
+
+
+export const MAPS: MapConfig[] = [
+  {
+    id: 'city_avenue',
+    name: 'Đại Lộ Thành Phố',
+    subtitle: 'Tuyến đường chữ S rộng rãi — Dễ bố trí đội hình',
+    difficulty: 'Tiêu Chuẩn',
+    hpMultiplier: 1.0,
+    speedMultiplier: 1.0,
+    winGemsReward: 0,
+    groundColor: 0x263248,
+    roadColor: 0x1e293b,
+    fogColor: 0x111a2e,
+    skyColor: 0x16223b,
+    waypoints: [
+      [-18, -12],
+      [-6, -12],
+      [-6, -2],
+      [6, -2],
+      [6, -11],
+      [14, -11],
+      [14, 7],
+      [2, 7],
+      [2, 13],
+      [-15, 13],
+    ],
+  },
+  {
+    id: 'reactor_yard',
+    name: 'Nhà Máy Lõi Năng Lượng',
+    subtitle: 'Hành lang công nghiệp xoắn ốc — Nhịp độ chiến đấu cao',
+    difficulty: 'Thử Thách',
+    hpMultiplier: 1.15,
+    speedMultiplier: 1.05,
+    winGemsReward: 0,
+    groundColor: 0x222938,
+    roadColor: 0x181e2c,
+    fogColor: 0x131624,
+    skyColor: 0x1a1e33,
+    waypoints: [
+      [-18, 12],
+      [-10, 12],
+      [-10, -10],
+      [-1, -10],
+      [-1, 9],
+      [8, 9],
+      [8, -9],
+      [16, -9],
+      [16, 12],
+    ],
+  },
+  {
+    id: 'hell_abyss',
+    name: 'Map Tử Địa',
+    subtitle: 'Cấp độ Khó — Thắng Wave 10 nhận ngay +120 Gems mua Spell!',
+    difficulty: 'Khó (+120 Gems)',
+    hpMultiplier: 1.45,
+    speedMultiplier: 1.12,
+    winGemsReward: HELL_MAP_WIN_GEMS,
+    groundColor: 0x3b181c,
+    roadColor: 0x1c1216,
+    fogColor: 0x1d090c,
+    skyColor: 0x290c10,
+    waypoints: [
+      [-18, -13],
+      [14, -13],
+      [14, -4],
+      [-12, -4],
+      [-12, 5],
+      [14, 5],
+      [14, 13],
+      [-15, 13],
+    ],
+  },
+];

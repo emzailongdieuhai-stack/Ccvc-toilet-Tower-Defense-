@@ -1,0 +1,480 @@
+import * as THREE from 'three';
+
+export interface ProceduralTextures {
+  groundTile: THREE.CanvasTexture;
+  roadAsphalt: THREE.CanvasTexture;
+  metalPlate: THREE.CanvasTexture;
+  contactShadow: THREE.CanvasTexture;
+  taiChiSeal: THREE.CanvasTexture;
+  divineMandala: THREE.CanvasTexture;
+  cosmicHalo: THREE.CanvasTexture;
+  cuuNguSeal: THREE.CanvasTexture;
+  soTanShirt: THREE.CanvasTexture;
+  soHienVienPortrait: THREE.Texture;
+  truongSinhPortrait: THREE.Texture;
+  soTanPortrait: THREE.Texture;
+  dispose: () => void;
+}
+
+export function createProceduralTextures(maxAnisotropy: number): ProceduralTextures {
+  // 1. Tiled tactical plaza / ground grid
+  const groundCanvas = document.createElement('canvas');
+  groundCanvas.width = 512;
+  groundCanvas.height = 512;
+  const gCtx = groundCanvas.getContext('2d')!;
+  gCtx.fillStyle = '#253147';
+  gCtx.fillRect(0, 0, 512, 512);
+
+  // Subtle concrete noise & tile seams
+  for (let i = 0; i < 4000; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const v = Math.random() > 0.5 ? 255 : 0;
+    gCtx.fillStyle = `rgba(${v},${v},${v},0.03)`;
+    gCtx.fillRect(x, y, 2, 2);
+  }
+
+  gCtx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+  gCtx.lineWidth = 3;
+  const step = 128;
+  for (let x = 0; x <= 512; x += step) {
+    gCtx.beginPath();
+    gCtx.moveTo(x, 0);
+    gCtx.lineTo(x, 512);
+    gCtx.stroke();
+  }
+  for (let y = 0; y <= 512; y += step) {
+    gCtx.beginPath();
+    gCtx.moveTo(0, y);
+    gCtx.lineTo(512, y);
+    gCtx.stroke();
+  }
+
+  // Corner rivets on tiles
+  gCtx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+  for (let x = 16; x < 512; x += step) {
+    for (let y = 16; y < 512; y += step) {
+      gCtx.fillRect(x, y, 4, 4);
+    }
+  }
+
+  const groundTile = new THREE.CanvasTexture(groundCanvas);
+  groundTile.colorSpace = THREE.SRGBColorSpace;
+  groundTile.wrapS = THREE.RepeatWrapping;
+  groundTile.wrapT = THREE.RepeatWrapping;
+  groundTile.repeat.set(16, 16);
+  groundTile.anisotropy = maxAnisotropy;
+
+  // 2. Road asphalt texture with center tactical stripe
+  const roadCanvas = document.createElement('canvas');
+  roadCanvas.width = 256;
+  roadCanvas.height = 256;
+  const rCtx = roadCanvas.getContext('2d')!;
+  rCtx.fillStyle = '#182130';
+  rCtx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.random() * 256;
+    const y = Math.random() * 256;
+    rCtx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.08)';
+    rCtx.fillRect(x, y, 2, 2);
+  }
+
+  // Side curb glow lines
+  rCtx.fillStyle = '#f59e0b';
+  rCtx.fillRect(0, 8, 256, 8);
+  rCtx.fillRect(0, 240, 256, 8);
+
+  // Dashed lane stripe
+  rCtx.fillStyle = 'rgba(248, 250, 252, 0.35)';
+  rCtx.fillRect(24, 124, 72, 8);
+  rCtx.fillRect(152, 124, 72, 8);
+
+  const roadAsphalt = new THREE.CanvasTexture(roadCanvas);
+  roadAsphalt.colorSpace = THREE.SRGBColorSpace;
+  roadAsphalt.wrapS = THREE.RepeatWrapping;
+  roadAsphalt.wrapT = THREE.RepeatWrapping;
+  roadAsphalt.anisotropy = maxAnisotropy;
+
+  // 3. Brushed metal plate texture
+  const metalCanvas = document.createElement('canvas');
+  metalCanvas.width = 256;
+  metalCanvas.height = 256;
+  const mCtx = metalCanvas.getContext('2d')!;
+  mCtx.fillStyle = '#94a3b8';
+  mCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 2) {
+    mCtx.fillStyle = y % 4 === 0 ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.07)';
+    mCtx.fillRect(0, y, 256, 1);
+  }
+  const metalPlate = new THREE.CanvasTexture(metalCanvas);
+  metalPlate.colorSpace = THREE.SRGBColorSpace;
+  metalPlate.wrapS = THREE.RepeatWrapping;
+  metalPlate.wrapT = THREE.RepeatWrapping;
+  metalPlate.anisotropy = maxAnisotropy;
+
+  // 4. Radial soft contact shadow
+  const shadowCanvas = document.createElement('canvas');
+  shadowCanvas.width = 128;
+  shadowCanvas.height = 128;
+  const sCtx = shadowCanvas.getContext('2d')!;
+  const grad = sCtx.createRadialGradient(64, 64, 8, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(2, 6, 23, 0.72)');
+  grad.addColorStop(0.55, 'rgba(2, 6, 23, 0.34)');
+  grad.addColorStop(1, 'rgba(2, 6, 23, 0)');
+  sCtx.fillStyle = grad;
+  sCtx.fillRect(0, 0, 128, 128);
+  const contactShadow = new THREE.CanvasTexture(shadowCanvas);
+
+  // 5. Sacred Tai Chi Yin-Yang & Bagua Seal texture (for Thái Cực Vô Địch)
+  const tcCanvas = document.createElement('canvas');
+  tcCanvas.width = 512;
+  tcCanvas.height = 512;
+  const tcCtx = tcCanvas.getContext('2d')!;
+  const cx = 256;
+  const cy = 256;
+  tcCtx.clearRect(0, 0, 512, 512);
+
+  // Outer golden aura ring
+  const auraGrad = tcCtx.createRadialGradient(cx, cy, 120, cx, cy, 252);
+  auraGrad.addColorStop(0, 'rgba(253, 224, 71, 0.36)');
+  auraGrad.addColorStop(0.7, 'rgba(56, 189, 248, 0.22)');
+  auraGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  tcCtx.fillStyle = auraGrad;
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy, 252, 0, Math.PI * 2);
+  tcCtx.fill();
+
+  // Bagua outer concentric rings & 8 trigrams
+  tcCtx.strokeStyle = '#fde047';
+  tcCtx.lineWidth = 6;
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy, 236, 0, Math.PI * 2);
+  tcCtx.stroke();
+
+  tcCtx.strokeStyle = '#38bdf8';
+  tcCtx.lineWidth = 3;
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy, 178, 0, Math.PI * 2);
+  tcCtx.stroke();
+
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2;
+    tcCtx.save();
+    tcCtx.translate(cx, cy);
+    tcCtx.rotate(ang);
+    tcCtx.fillStyle = i % 2 === 0 ? '#fde047' : '#67e8f9';
+    for (let bar = 0; bar < 3; bar++) {
+      const yOff = -218 + bar * 11;
+      const broken = ((i >> bar) & 1) === 1;
+      if (broken) {
+        tcCtx.fillRect(-20, yOff, 16, 5);
+        tcCtx.fillRect(4, yOff, 16, 5);
+      } else {
+        tcCtx.fillRect(-20, yOff, 40, 5);
+      }
+    }
+    tcCtx.restore();
+  }
+
+  // Central Yin-Yang disc
+  const r = 148;
+  tcCtx.save();
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy, r, 0, Math.PI * 2);
+  tcCtx.clip();
+
+  // Yang half (Radiant Gold-Ivory)
+  tcCtx.fillStyle = '#fef08a';
+  tcCtx.fillRect(cx - r, cy - r, r, r * 2);
+  // Yin half (Celestial Indigo-Cyan)
+  tcCtx.fillStyle = '#0ea5e9';
+  tcCtx.fillRect(cx, cy - r, r, r * 2);
+
+  // Upper Yang bulge
+  tcCtx.fillStyle = '#fef08a';
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy - r / 2, r / 2, 0, Math.PI * 2);
+  tcCtx.fill();
+
+  // Lower Yin bulge
+  tcCtx.fillStyle = '#0ea5e9';
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy + r / 2, r / 2, 0, Math.PI * 2);
+  tcCtx.fill();
+
+  // Yin eye in Yang & Yang eye in Yin
+  tcCtx.fillStyle = '#0ea5e9';
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy - r / 2, r * 0.14, 0, Math.PI * 2);
+  tcCtx.fill();
+
+  tcCtx.fillStyle = '#fef08a';
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy + r / 2, r * 0.14, 0, Math.PI * 2);
+  tcCtx.fill();
+  tcCtx.restore();
+
+  tcCtx.strokeStyle = '#ffffff';
+  tcCtx.lineWidth = 4;
+  tcCtx.beginPath();
+  tcCtx.arc(cx, cy, r, 0, Math.PI * 2);
+  tcCtx.stroke();
+
+  const taiChiSeal = new THREE.CanvasTexture(tcCanvas);
+  taiChiSeal.colorSpace = THREE.SRGBColorSpace;
+  taiChiSeal.anisotropy = maxAnisotropy;
+
+  // 6. Celestial Divine Lotus & Immortal Rune Mandala (for Trường Sinh Điếu Đế)
+  const dmCanvas = document.createElement('canvas');
+  dmCanvas.width = 512;
+  dmCanvas.height = 512;
+  const dmCtx = dmCanvas.getContext('2d')!;
+  dmCtx.clearRect(0, 0, 512, 512);
+
+  const dmGlow = dmCtx.createRadialGradient(256, 256, 30, 256, 256, 252);
+  dmGlow.addColorStop(0, 'rgba(255, 255, 255, 0.9)');
+  dmGlow.addColorStop(0.28, 'rgba(56, 189, 248, 0.55)');
+  dmGlow.addColorStop(0.62, 'rgba(74, 222, 128, 0.4)');
+  dmGlow.addColorStop(0.85, 'rgba(250, 204, 21, 0.32)');
+  dmGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  dmCtx.fillStyle = dmGlow;
+  dmCtx.beginPath();
+  dmCtx.arc(256, 256, 252, 0, Math.PI * 2);
+  dmCtx.fill();
+
+  // Outer celestial rings
+  dmCtx.strokeStyle = '#fde047';
+  dmCtx.lineWidth = 5;
+  dmCtx.beginPath();
+  dmCtx.arc(256, 256, 236, 0, Math.PI * 2);
+  dmCtx.stroke();
+
+  dmCtx.strokeStyle = '#38bdf8';
+  dmCtx.lineWidth = 4;
+  dmCtx.beginPath();
+  dmCtx.arc(256, 256, 206, 0, Math.PI * 2);
+  dmCtx.stroke();
+
+  // 12 Radiant Divine Lotus Petals
+  for (let i = 0; i < 12; i++) {
+    dmCtx.save();
+    dmCtx.translate(256, 256);
+    dmCtx.rotate((i / 12) * Math.PI * 2);
+    dmCtx.beginPath();
+    dmCtx.moveTo(0, -198);
+    dmCtx.quadraticCurveTo(28, -148, 0, -98);
+    dmCtx.quadraticCurveTo(-28, -148, 0, -198);
+    dmCtx.fillStyle = i % 2 === 0 ? 'rgba(253, 224, 71, 0.55)' : 'rgba(56, 189, 248, 0.52)';
+    dmCtx.fill();
+    dmCtx.strokeStyle = '#ffffff';
+    dmCtx.lineWidth = 2;
+    dmCtx.stroke();
+    dmCtx.restore();
+  }
+
+  // Three Primordial Triangle Stars (Tam Huyền Chân Tổ)
+  for (let t = 0; t < 2; t++) {
+    dmCtx.save();
+    dmCtx.translate(256, 256);
+    dmCtx.rotate(t * (Math.PI / 3));
+    dmCtx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const ang = (k / 3) * Math.PI * 2 - Math.PI / 2;
+      const px = Math.cos(ang) * 145;
+      const py = Math.sin(ang) * 145;
+      if (k === 0) dmCtx.moveTo(px, py);
+      else dmCtx.lineTo(px, py);
+    }
+    dmCtx.closePath();
+    dmCtx.strokeStyle = t === 0 ? '#4ade80' : '#fde047';
+    dmCtx.lineWidth = 4;
+    dmCtx.stroke();
+    dmCtx.restore();
+  }
+
+  // Central Primordial Core
+  dmCtx.fillStyle = '#ffffff';
+  dmCtx.beginPath();
+  dmCtx.arc(256, 256, 36, 0, Math.PI * 2);
+  dmCtx.fill();
+  dmCtx.strokeStyle = '#38bdf8';
+  dmCtx.lineWidth = 5;
+  dmCtx.stroke();
+
+  const divineMandala = new THREE.CanvasTexture(dmCanvas);
+  divineMandala.colorSpace = THREE.SRGBColorSpace;
+  divineMandala.anisotropy = maxAnisotropy;
+
+  // 7. Attached Hero Portrait Textures
+  const texLoader = new THREE.TextureLoader();
+  const soHienVienPortrait = texLoader.load(
+    '/assets/aistudio/Screenshot_20261203-151416_3_d749fe05.jpg',
+  );
+  soHienVienPortrait.colorSpace = THREE.SRGBColorSpace;
+  soHienVienPortrait.anisotropy = maxAnisotropy;
+
+  const truongSinhPortrait = texLoader.load('/assets/aistudio/images_288c255a.jpeg');
+  truongSinhPortrait.colorSpace = THREE.SRGBColorSpace;
+  truongSinhPortrait.anisotropy = maxAnisotropy;
+
+  const soTanPortrait = texLoader.load('/assets/aistudio/images__1__fbd310bd.jpeg');
+  soTanPortrait.colorSpace = THREE.SRGBColorSpace;
+  soTanPortrait.anisotropy = maxAnisotropy;
+
+  // 8. Cosmic Halo Mandala for Sở Tân (Super Divine)
+  const chCanvas = document.createElement('canvas');
+  chCanvas.width = 512;
+  chCanvas.height = 512;
+  const chCtx = chCanvas.getContext('2d')!;
+  chCtx.clearRect(0, 0, 512, 512);
+  const chGrad = chCtx.createRadialGradient(256, 256, 26, 256, 256, 252);
+  chGrad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+  chGrad.addColorStop(0.26, 'rgba(250, 204, 21, 0.72)');
+  chGrad.addColorStop(0.56, 'rgba(245, 158, 11, 0.45)');
+  chGrad.addColorStop(0.82, 'rgba(168, 85, 247, 0.32)');
+  chGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  chCtx.fillStyle = chGrad;
+  chCtx.beginPath();
+  chCtx.arc(256, 256, 252, 0, Math.PI * 2);
+  chCtx.fill();
+
+  chCtx.strokeStyle = '#fde047';
+  chCtx.lineWidth = 6;
+  chCtx.beginPath();
+  chCtx.arc(256, 256, 234, 0, Math.PI * 2);
+  chCtx.stroke();
+
+  chCtx.strokeStyle = '#c084fc';
+  chCtx.lineWidth = 4;
+  chCtx.beginPath();
+  chCtx.arc(256, 256, 196, 0, Math.PI * 2);
+  chCtx.stroke();
+
+  // Four Sacred Pillars (Tứ Thánh) Cardinal Stars
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const px = 256 + Math.cos(a) * 214;
+    const py = 256 + Math.sin(a) * 214;
+    const pillarCols = ['#38bdf8', '#f8fafc', '#fb7185', '#4ade80'];
+    chCtx.fillStyle = pillarCols[i];
+    chCtx.beginPath();
+    chCtx.arc(px, py, 16, 0, Math.PI * 2);
+    chCtx.fill();
+    chCtx.strokeStyle = '#fde047';
+    chCtx.lineWidth = 3;
+    chCtx.stroke();
+  }
+
+  for (let i = 0; i < 16; i++) {
+    chCtx.save();
+    chCtx.translate(256, 256);
+    chCtx.rotate((i / 16) * Math.PI * 2);
+    chCtx.strokeStyle = i % 2 === 0 ? 'rgba(253, 224, 71, 0.78)' : 'rgba(192, 132, 252, 0.65)';
+    chCtx.lineWidth = 3;
+    chCtx.beginPath();
+    chCtx.moveTo(0, -148);
+    chCtx.lineTo(0, -190);
+    chCtx.stroke();
+    chCtx.restore();
+  }
+
+  const cosmicHalo = new THREE.CanvasTexture(chCanvas);
+  cosmicHalo.colorSpace = THREE.SRGBColorSpace;
+  cosmicHalo.anisotropy = maxAnisotropy;
+
+  // 9. Black tee with bold orange "釣" character for Sở Tân chest
+  const stCanvas = document.createElement('canvas');
+  stCanvas.width = 256;
+  stCanvas.height = 256;
+  const stCtx = stCanvas.getContext('2d')!;
+  stCtx.fillStyle = '#18181b';
+  stCtx.fillRect(0, 0, 256, 256);
+  stCtx.fillStyle = '#fb923c';
+  stCtx.strokeStyle = '#fde047';
+  stCtx.lineWidth = 4;
+  stCtx.font = 'bold 148px sans-serif';
+  stCtx.textAlign = 'center';
+  stCtx.textBaseline = 'middle';
+  stCtx.fillText('釣', 128, 134);
+  stCtx.strokeText('釣', 128, 134);
+  const soTanShirt = new THREE.CanvasTexture(stCanvas);
+  soTanShirt.colorSpace = THREE.SRGBColorSpace;
+  soTanShirt.anisotropy = maxAnisotropy;
+
+  // 10. Cửu Ngũ Chí Tôn Imperial 9-Dragon & Tứ Thánh Seal
+  const cnCanvas = document.createElement('canvas');
+  cnCanvas.width = 512;
+  cnCanvas.height = 512;
+  const cnCtx = cnCanvas.getContext('2d')!;
+  const cnGrad = cnCtx.createRadialGradient(256, 256, 24, 256, 256, 252);
+  cnGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+  cnGrad.addColorStop(0.24, 'rgba(253, 224, 71, 0.85)');
+  cnGrad.addColorStop(0.54, 'rgba(245, 158, 11, 0.45)');
+  cnGrad.addColorStop(0.84, 'rgba(56, 189, 248, 0.25)');
+  cnGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  cnCtx.fillStyle = cnGrad;
+  cnCtx.beginPath();
+  cnCtx.arc(256, 256, 252, 0, Math.PI * 2);
+  cnCtx.fill();
+
+  for (let r = 0; r < 9; r++) {
+    cnCtx.strokeStyle = r % 2 === 0 ? 'rgba(253, 224, 71, 0.9)' : 'rgba(251, 146, 60, 0.72)';
+    cnCtx.lineWidth = r === 8 ? 6 : 2.5;
+    cnCtx.beginPath();
+    cnCtx.arc(256, 256, 74 + r * 20, 0, Math.PI * 2);
+    cnCtx.stroke();
+  }
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    cnCtx.save();
+    cnCtx.translate(256 + Math.cos(a) * 204, 256 + Math.sin(a) * 204);
+    cnCtx.rotate(a + Math.PI / 2);
+    cnCtx.fillStyle = '#fef08a';
+    cnCtx.beginPath();
+    cnCtx.moveTo(0, -16);
+    cnCtx.lineTo(11, 10);
+    cnCtx.lineTo(-11, 10);
+    cnCtx.closePath();
+    cnCtx.fill();
+    cnCtx.restore();
+  }
+  cnCtx.fillStyle = 'rgba(255, 251, 235, 0.95)';
+  cnCtx.font = 'bold 54px sans-serif';
+  cnCtx.textAlign = 'center';
+  cnCtx.textBaseline = 'middle';
+  cnCtx.fillText('九五至尊', 256, 258);
+
+  const cuuNguSeal = new THREE.CanvasTexture(cnCanvas);
+  cuuNguSeal.colorSpace = THREE.SRGBColorSpace;
+  cuuNguSeal.anisotropy = maxAnisotropy;
+
+  return {
+    groundTile,
+    roadAsphalt,
+    metalPlate,
+    contactShadow,
+    taiChiSeal,
+    divineMandala,
+    cosmicHalo,
+    cuuNguSeal,
+    soTanShirt,
+    soHienVienPortrait,
+    truongSinhPortrait,
+    soTanPortrait,
+    dispose: () => {
+      groundTile.dispose();
+      roadAsphalt.dispose();
+      metalPlate.dispose();
+      contactShadow.dispose();
+      taiChiSeal.dispose();
+      divineMandala.dispose();
+      cosmicHalo.dispose();
+      cuuNguSeal.dispose();
+      soTanShirt.dispose();
+      soHienVienPortrait.dispose();
+      truongSinhPortrait.dispose();
+      soTanPortrait.dispose();
+    },
+  };
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Toilet Defense 3D",
+  "description": "Game thủ thành Toilet Tower Defense 3D với điều khiển nhân vật trực tiếp, triệu hồi gacha unit, trang bị đội hình và nâng cấp tháp tối đa cấp 5.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

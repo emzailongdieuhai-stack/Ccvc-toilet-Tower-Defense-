@@ -1,0 +1,4517 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { soundEngine } from './audio';
+import {
+  ENEMIES,
+  formatCompactDamage,
+  generateEndlessWaveConfig,
+  getEndlessDamageMultiplier,
+  getEndlessHpMultiplier,
+  getEndlessMilestoneForWave,
+  getUnitAllSkills,
+  getUnitMaxLevel,
+  getUnitSkillDamageAtLevel,
+  getUnitStatsAtLevel,
+  MAPS,
+  MAX_UNIT_LEVEL,
+  SO_TAN_FORM2_BONUS_PCT,
+  SO_TAN_FORM2_KILLS_REQUIRED,
+  SO_TAN_FORM2_MULTIPLIER,
+  SPELLS,
+  UNIT_SKILLS,
+  UNITS,
+  WAVES,
+} from './catalog';
+import { loadExternalModel } from './externalAssets';
+import {
+  AnimatedEnemyRig,
+  AnimatedUnitRig,
+  buildCommanderModel,
+  buildEnemyModel,
+  buildUnitModel,
+  CommanderRig,
+} from './models';
+import { createProceduralTextures, ProceduralTextures } from './textures';
+import {
+  BattleSnapshot,
+  EnemyType,
+  GameScreen,
+  LobbyZoneId,
+  MapConfig,
+  OnlinePlayerSummary,
+  PlacedUnitInfo,
+  PlayStatus,
+  RemoteUnitData,
+  SPEED_MULTIPLIERS,
+  SpeedMultiplier,
+  SpellId,
+  SkillCastBanner,
+  SkillEffectType,
+  TargetMode,
+  UnitBattleOverride,
+  UnitId,
+} from './types';
+
+interface PlacedUnitEntity {
+  uid: string;
+  unitId: UnitId;
+  ownerId: string;
+  ownerName: string;
+  x: number;
+  z: number;
+  level: number;
+  maxLevelCap: number;
+  customCooldownSec: number | null;
+  totalInvested: number;
+  totalDamageDealt: number;
+  kills: number;
+  cooldown: number;
+  skillCooldown: number;
+  skillCooldowns: number[];
+  autoSkillCycleIdx: number;
+  autoSkillStagger: number;
+  form2Active: boolean;
+  targetMode: TargetMode;
+  buffed: boolean;
+  recoil: number;
+  spawnAnim: number;
+  rig: AnimatedUnitRig;
+}
+
+interface EnemyEntity {
+  id: number;
+  type: EnemyType;
+  hp: number;
+  maxHp: number;
+  baseSpeed: number;
+  waypointIndex: number;
+  distanceTraveled: number;
+  slowTimer: number;
+  slowAmount: number;
+  hitFlashTimer: number;
+  bobPhase: number;
+  rig: AnimatedEnemyRig;
+}
+
+interface ProjectileEntity {
+  active: boolean;
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  targetEnemyId: number;
+  lastTargetPos: THREE.Vector3;
+  speed: number;
+  damage: number;
+  aoeRadius: number;
+  slowFactor: number;
+  slowDuration: number;
+  sourceUnitUid: string;
+}
+
+interface PooledRing {
+  active: boolean;
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  maxRadius: number;
+}
+
+interface PooledParticle {
+  active: boolean;
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  age: number;
+  maxAge: number;
+  delay: number;
+}
+
+interface PooledBeam {
+  active: boolean;
+  group: THREE.Group;
+  outerMesh: THREE.Mesh;
+  coreMesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  delay: number;
+  maxWidth: number;
+}
+
+interface PooledNova {
+  active: boolean;
+  group: THREE.Group;
+  outerMesh: THREE.Mesh;
+  coreMesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  delay: number;
+  maxRadius: number;
+}
+
+interface PooledSlash {
+  active: boolean;
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  delay: number;
+  maxRadius: number;
+  spinSpeed: number;
+}
+
+interface PooledTaiChi {
+  active: boolean;
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  maxRadius: number;
+}
+
+interface PooledDivineMandala {
+  active: boolean;
+  mesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  maxRadius: number;
+}
+
+interface PooledCosmicRod {
+  active: boolean;
+  group: THREE.Group;
+  rodGroup: THREE.Group;
+  portalMesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  targetX: number;
+  targetZ: number;
+}
+
+interface PooledAuspiciousCloudRod {
+  active: boolean;
+  group: THREE.Group;
+  cloudGroup: THREE.Group;
+  rodGroup: THREE.Group;
+  cloudMeshes: THREE.Mesh[];
+  rodMeshes: THREE.Mesh[];
+  age: number;
+  maxAge: number;
+  delay: number;
+  startY: number;
+  targetY: number;
+}
+
+interface PooledCuuNguSeal {
+  active: boolean;
+  group: THREE.Group;
+  discMesh: THREE.Mesh;
+  torusRings: THREE.Mesh[];
+  age: number;
+  maxAge: number;
+  maxRadius: number;
+}
+
+interface PooledBeastStrike {
+  active: boolean;
+  group: THREE.Group;
+  coreMesh: THREE.Mesh;
+  haloMesh: THREE.Mesh;
+  trailMesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  delay: number;
+  startX: number;
+  startY: number;
+  startZ: number;
+  endX: number;
+  endY: number;
+  endZ: number;
+  orbitSpin: number;
+}
+
+interface SpawnQueueItem {
+  enemyType: EnemyType;
+  waitTime: number;
+}
+
+interface RemotePlayerVisual {
+  id: string;
+  name: string;
+  color: string;
+  roomCode: string | null;
+  rig: CommanderRig;
+  targetPos: THREE.Vector3;
+  targetYaw: number;
+  walkCycle: number;
+  nameSprite: THREE.Sprite;
+}
+
+export interface EngineCallbacks {
+  onBattleSnapshot: (snap: BattleSnapshot) => void;
+  onWaveCleared?: (waveReached: number, waveCoins: number, endlessMode: boolean) => void;
+  onBattleEndReward: (coins: number, waveReached: number, won: boolean, gemsEarned: number) => void;
+  onLobbyZoneChange: (zone: LobbyZoneId) => void;
+  onLocalMove: (x: number, z: number, yaw: number) => void;
+  onOnlineAction?: {
+    unitPlace: (unit: {
+      uid: string;
+      unitId: UnitId;
+      x: number;
+      z: number;
+      level?: number;
+      totalInvested: number;
+      attackCooldownSec?: number | null;
+    }) => void;
+    unitUpgrade: (uid: string, level: number, totalInvested: number) => void;
+    unitTarget: (uid: string, targetMode: TargetMode) => void;
+    unitSell: (uid: string) => void;
+    waveStart: (wave: number) => void;
+    speedToggle: (speed: SpeedMultiplier) => void;
+    pulse: () => void;
+    unitSkill: (uid: string, targetX: number, targetZ: number, skillIndex?: number) => void;
+  };
+}
+
+// Pre-allocated scratch objects (Zero GC inside rAF)
+const _v3A = new THREE.Vector3();
+const _v3B = new THREE.Vector3();
+const _v3C = new THREE.Vector3();
+const _mouseNdc = new THREE.Vector2();
+const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+function distPointToSegment2D(
+  px: number,
+  pz: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): number {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const wx = px - ax;
+  const wz = pz - az;
+  const lenSq = vx * vx + vz * vz;
+  if (lenSq < 0.0001) return Math.hypot(px - ax, pz - az);
+  let t = (wx * vx + wz * vz) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (ax + t * vx), pz - (az + t * vz));
+}
+
+function makeNameTagSprite(name: string, colorHex: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect(12, 10, 232, 44, 14);
+  ctx.fill();
+  ctx.strokeStyle = colorHex;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = 'bold 24px "Be Vietnam Pro", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name.slice(0, 16), 128, 33);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(2.4, 0.6, 1);
+  sprite.position.set(0, 2.45, 0);
+  return sprite;
+}
+
+export class ThreeEngine {
+  private container: HTMLElement;
+  private renderer: THREE.WebGLRenderer;
+  private scene: THREE.Scene;
+  private camera: THREE.PerspectiveCamera;
+  private controls: OrbitControls;
+  private textures: ProceduralTextures;
+  private isSoftwareGl: boolean;
+
+  private frameId = 0;
+  private disposed = false;
+  private clock = new THREE.Clock();
+  private raycaster = new THREE.Raycaster();
+
+  // Scene groups
+  private lobbyGroup = new THREE.Group();
+  private lobbyPedestalGroup = new THREE.Group();
+  private lobbyExternalGroup = new THREE.Group();
+  private battleGroup = new THREE.Group();
+  private lobbyPortalRings: THREE.Mesh[] = [];
+  private lobbyPedestalUnits: THREE.Group[] = [];
+  private lobbyRelicAnchor: THREE.Group | null = null;
+  private externalMixers: THREE.AnimationMixer[] = [];
+  private battlePortalRings: THREE.Mesh[] = [];
+  private battleCoreCrystal: THREE.Mesh | null = null;
+
+  // Commander
+  private localPlayerId = 'local';
+  private localPlayerName = 'Chỉ Huy';
+  private commander: CommanderRig;
+  private commanderPos = new THREE.Vector3(0, 0, 5.5);
+  private commanderYaw = Math.PI;
+  private walkCycle = 0;
+  private keysHeld: Record<string, boolean> = {};
+  private virtualMove = new THREE.Vector2(0, 0);
+  private skillCooldown = 0;
+  private readonly skillMaxCooldown = 10;
+  private pulseAnimTimer = 0;
+  private activeLobbyZone: LobbyZoneId = null;
+
+  // Remote Players
+  private remotePlayers = new Map<string, RemotePlayerVisual>();
+
+  // Online Match State
+  private isOnlineMatch = false;
+  private activeRoomCode: string | null = null;
+  private teammatesCount = 1;
+
+  // Game mode & map
+  private screen: GameScreen = 'lobby';
+  private mapConfig: MapConfig = MAPS[0];
+  private endlessMode = false;
+  private unitOverrides: Partial<Record<UnitId, UnitBattleOverride>> = {};
+  private status: PlayStatus = 'idle';
+  private cash = 420;
+  private pendingAdminCashBonus = 0;
+  private baseHp = 100;
+  private readonly maxBaseHp = 100;
+  private wave = 0;
+  private waveActive = false;
+  private autoWave = false;
+  private autoWaveCountdown = 0;
+  private autoSkill = true;
+  private speedMultiplier: SpeedMultiplier = 1;
+  private earnedCoins = 0;
+  private bankedCoins = 0;
+  private earnedGems = 0;
+  private kills = 0;
+  private spellCooldowns: Record<SpellId, number> = {
+    meteor_strike: 0,
+    time_freeze: 0,
+    cash_boost: 0,
+    heal_citadel: 0,
+  };
+  private announcement: string | null = null;
+  private announcementTimer = 0;
+  private lastSkillBanner: SkillCastBanner | null = null;
+  private skillBannerTimer = 0;
+  private nextSkillBannerSeq = 1;
+  private cameraShakeTimer = 0;
+  private cameraShakeStrength = 0;
+
+  // Entities & Object Pools
+  private placedUnits: PlacedUnitEntity[] = [];
+  private enemies: EnemyEntity[] = [];
+  private nextEnemyId = 1;
+  private nextUnitNum = 1;
+  private spawnQueue: SpawnQueueItem[] = [];
+  private spawnTimer = 0;
+  private projectiles: ProjectileEntity[] = [];
+  private ringPool: PooledRing[] = [];
+  private particlePool: PooledParticle[] = [];
+  private beamPool: PooledBeam[] = [];
+  private novaPool: PooledNova[] = [];
+  private slashPool: PooledSlash[] = [];
+  private taiChiPool: PooledTaiChi[] = [];
+  private divineMandalaPool: PooledDivineMandala[] = [];
+  private cosmicRodPool: PooledCosmicRod[] = [];
+  private auspiciousCloudPool: PooledAuspiciousCloudRod[] = [];
+  private cuuNguSealPool: PooledCuuNguSeal[] = [];
+  private beastStrikePool: PooledBeastStrike[] = [];
+
+  // Placement & Selection visuals
+  private placingUnitId: UnitId | null = null;
+  private placementGhostGroup: THREE.Group | null = null;
+  private placementRangeRing: THREE.Mesh;
+  private placementRangeFill: THREE.Mesh;
+  private cursorGroundPos = new THREE.Vector3(0, 0, 0);
+  private cursorOnGround = false;
+  private placementValid = false;
+
+  private selectedUnitUid: string | null = null;
+  private selectedRangeGroup = new THREE.Group();
+  private selectedRangeOuter: THREE.Mesh;
+  private selectedRangeInner: THREE.Mesh;
+  private selectedRangeTicks: THREE.Mesh;
+
+  private callbacks: EngineCallbacks;
+  private lastSnapshotEmit = 0;
+  private pointerDownPos = { x: 0, y: 0 };
+
+  constructor(container: HTMLElement, callbacks: EngineCallbacks) {
+    this.container = container;
+    this.callbacks = callbacks;
+
+    this.isSoftwareGl = (() => {
+      try {
+        const probe = document.createElement('canvas').getContext('webgl2');
+        if (!probe) return true;
+        const ext = probe.getExtension('WEBGL_debug_renderer_info');
+        const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
+        const gpu = String(probe.getParameter(param));
+        probe.getExtension('WEBGL_lose_context')?.loseContext();
+        return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+      } catch {
+        return true;
+      }
+    })();
+
+    const isCompactDevice = window.innerWidth < 900 || window.innerHeight < 520;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl && !isCompactDevice,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+    // Cap pixel ratio to 1.5 for crisp visuals without mobile GPU lag
+    this.renderer.setPixelRatio(
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, isCompactDevice ? 1.25 : 1.5),
+    );
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.type = isCompactDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
+    this.renderer.setSize(
+      container.clientWidth || window.innerWidth,
+      container.clientHeight || window.innerHeight,
+    );
+    container.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x111a2e);
+    this.scene.fog = new THREE.FogExp2(0x111a2e, 0.0085);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    this.textures = createProceduralTextures(
+      Math.min(4, this.renderer.capabilities.getMaxAnisotropy()),
+    );
+
+    const aspect =
+      (container.clientWidth || window.innerWidth) / (container.clientHeight || window.innerHeight);
+    this.camera = new THREE.PerspectiveCamera(46, aspect, 0.5, 190);
+    this.camera.position.set(0, 12, 20);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = !this.isSoftwareGl;
+    this.controls.dampingFactor = 0.08;
+    this.controls.maxPolarAngle = Math.PI * 0.43;
+    this.controls.minPolarAngle = 0.28;
+    this.controls.minDistance = 8;
+    this.controls.maxDistance = 46;
+    this.controls.target.set(0, 1.0, 2.0);
+
+    // 3-Point Lighting Rig (1024 shadow map for zero lag)
+    const hemi = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.78);
+    this.scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfff1d6, 1.95);
+    keyLight.position.set(20, 30, 18);
+    keyLight.castShadow = !this.isSoftwareGl;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 80;
+    keyLight.shadow.camera.left = -28;
+    keyLight.shadow.camera.right = 28;
+    keyLight.shadow.camera.top = 28;
+    keyLight.shadow.camera.bottom = -28;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
+    this.scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x60a5fa, 0.72);
+    rimLight.position.set(-18, 14, -18);
+    this.scene.add(rimLight);
+
+    // Local Commander
+    this.commander = buildCommanderModel(this.textures, '#38bdf8', true);
+    this.commander.group.position.copy(this.commanderPos);
+    this.scene.add(this.commander.group);
+
+    // Placement indicators
+    this.placementRangeRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.94, 1.0, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      }),
+    );
+    this.placementRangeRing.rotation.x = -Math.PI / 2;
+    this.placementRangeRing.position.y = 0.06;
+    this.placementRangeRing.visible = false;
+    this.scene.add(this.placementRangeRing);
+
+    this.placementRangeFill = new THREE.Mesh(
+      new THREE.CircleGeometry(1.0, 40),
+      new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+      }),
+    );
+    this.placementRangeFill.rotation.x = -Math.PI / 2;
+    this.placementRangeFill.position.y = 0.05;
+    this.placementRangeFill.visible = false;
+    this.scene.add(this.placementRangeFill);
+
+    // Selected Unit Range Indicator
+    this.selectedRangeOuter = new THREE.Mesh(
+      new THREE.RingGeometry(0.96, 1.0, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      }),
+    );
+    this.selectedRangeOuter.rotation.x = -Math.PI / 2;
+    this.selectedRangeOuter.position.y = 0.065;
+
+    this.selectedRangeInner = new THREE.Mesh(
+      new THREE.CircleGeometry(1.0, 40),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+      }),
+    );
+    this.selectedRangeInner.rotation.x = -Math.PI / 2;
+    this.selectedRangeInner.position.y = 0.055;
+
+    this.selectedRangeTicks = new THREE.Mesh(
+      new THREE.RingGeometry(0.87, 0.91, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.5,
+        wireframe: true,
+        depthWrite: false,
+      }),
+    );
+    this.selectedRangeTicks.rotation.x = -Math.PI / 2;
+    this.selectedRangeTicks.position.y = 0.07;
+
+    this.selectedRangeGroup.add(
+      this.selectedRangeInner,
+      this.selectedRangeOuter,
+      this.selectedRangeTicks,
+    );
+    this.selectedRangeGroup.visible = false;
+    this.scene.add(this.selectedRangeGroup);
+
+    // Pre-allocate Projectile Pool (64)
+    const projGeo = new THREE.SphereGeometry(0.18, 8, 6);
+    for (let i = 0; i < 64; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      const mesh = new THREE.Mesh(projGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.projectiles.push({
+        active: false,
+        mesh,
+        pos: new THREE.Vector3(),
+        targetEnemyId: -1,
+        lastTargetPos: new THREE.Vector3(),
+        speed: 26,
+        damage: 10,
+        aoeRadius: 0,
+        slowFactor: 0,
+        slowDuration: 0,
+        sourceUnitUid: '',
+      });
+    }
+
+    // Pre-allocate Shock Ring Pool (36) — zero runtime allocation!
+    const ringGeo = new THREE.RingGeometry(0.68, 1.0, 28);
+    for (let i = 0; i < 36; i++) {
+      const mesh = new THREE.Mesh(
+        ringGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.ringPool.push({ active: false, mesh, age: 0, maxAge: 0.36, maxRadius: 2 });
+    }
+
+    // Pre-allocate Particle Pool (160) — zero runtime allocation!
+    const ptGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
+    for (let i = 0; i < 160; i++) {
+      const mesh = new THREE.Mesh(
+        ptGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 1,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.particlePool.push({
+        active: false,
+        mesh,
+        vel: new THREE.Vector3(),
+        age: 0,
+        maxAge: 0.45,
+        delay: 0,
+      });
+    }
+
+    // Pre-allocate Vertical Sky Beam Pool (16)
+    const beamOuterGeo = new THREE.CylinderGeometry(0.65, 1.05, 16, 18, 1, true);
+    const beamCoreGeo = new THREE.CylinderGeometry(0.24, 0.36, 16, 12, 1, true);
+    for (let i = 0; i < 16; i++) {
+      const group = new THREE.Group();
+      const outerMesh = new THREE.Mesh(
+        beamOuterGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.65,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      outerMesh.position.y = 8;
+      const coreMesh = new THREE.Mesh(
+        beamCoreGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      coreMesh.position.y = 8;
+      group.add(outerMesh, coreMesh);
+      group.visible = false;
+      this.scene.add(group);
+      this.beamPool.push({
+        active: false,
+        group,
+        outerMesh,
+        coreMesh,
+        age: 0,
+        maxAge: 0.55,
+        delay: 0,
+        maxWidth: 1.5,
+      });
+    }
+
+    // Pre-allocate Expanding Nova / Nuke Dome Pool (14)
+    const novaGeo = new THREE.SphereGeometry(1, 18, 14);
+    for (let i = 0; i < 14; i++) {
+      const group = new THREE.Group();
+      const outerMesh = new THREE.Mesh(
+        novaGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xd946ef,
+          transparent: true,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const coreMesh = new THREE.Mesh(
+        novaGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      coreMesh.scale.setScalar(0.55);
+      group.add(outerMesh, coreMesh);
+      group.visible = false;
+      this.scene.add(group);
+      this.novaPool.push({
+        active: false,
+        group,
+        outerMesh,
+        coreMesh,
+        age: 0,
+        maxAge: 0.6,
+        delay: 0,
+        maxRadius: 4,
+      });
+    }
+
+    // Pre-allocate Spinning Crescent Slash / Clockwork Arc Pool (20)
+    const slashGeo = new THREE.TorusGeometry(1, 0.085, 8, 28, Math.PI * 1.45);
+    for (let i = 0; i < 20; i++) {
+      const mesh = new THREE.Mesh(
+        slashGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfb7185,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.slashPool.push({
+        active: false,
+        mesh,
+        age: 0,
+        maxAge: 0.45,
+        delay: 0,
+        maxRadius: 4,
+        spinSpeed: 10,
+      });
+    }
+
+    // Pre-allocate Tai Chi Yin-Yang Ground Domain Pool (8)
+    const taiChiGeo = new THREE.PlaneGeometry(2, 2);
+    for (let i = 0; i < 8; i++) {
+      const mesh = new THREE.Mesh(
+        taiChiGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.textures.taiChiSeal,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.taiChiPool.push({
+        active: false,
+        mesh,
+        age: 0,
+        maxAge: 1.0,
+        maxRadius: 9,
+      });
+    }
+
+    // Pre-allocate Divine Lotus Mandala Ground Domain Pool (6)
+    for (let i = 0; i < 6; i++) {
+      const mesh = new THREE.Mesh(
+        taiChiGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.textures.divineMandala,
+          transparent: true,
+          opacity: 0.96,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.divineMandalaPool.push({
+        active: false,
+        mesh,
+        age: 0,
+        maxAge: 1.35,
+        maxRadius: 12,
+      });
+    }
+
+    // Pre-allocate Cosmic Descending Heavenly Mandate Fishing Rod Pool (4) for Sở Tân
+    const rodShaftGeo = new THREE.CylinderGeometry(0.18, 0.28, 12.0, 12);
+    const rodAuraGeo = new THREE.CylinderGeometry(0.55, 0.72, 12.2, 12, 1, true);
+    const rodReelGeo = new THREE.OctahedronGeometry(0.85, 1);
+    const rodHaloGeo = new THREE.TorusGeometry(1.15, 0.14, 8, 24);
+    const rodHookGeo = new THREE.ConeGeometry(0.5, 1.5, 8);
+    const rodLineGeo = new THREE.CylinderGeometry(0.055, 0.055, 16, 8);
+    const rodPortalGeo = new THREE.CircleGeometry(3.8, 32);
+
+    for (let i = 0; i < 4; i++) {
+      const group = new THREE.Group();
+      const portalMesh = new THREE.Mesh(
+        rodPortalGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.textures.cosmicHalo,
+          transparent: true,
+          opacity: 0.95,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      portalMesh.rotation.x = -Math.PI / 2;
+      portalMesh.position.y = 26;
+      group.add(portalMesh);
+
+      const rodGroup = new THREE.Group();
+      const shaftMesh = new THREE.Mesh(
+        rodShaftGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.98,
+        }),
+      );
+      const auraMesh = new THREE.Mesh(
+        rodAuraGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xf59e0b,
+          transparent: true,
+          opacity: 0.45,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const reelMesh = new THREE.Mesh(
+        rodReelGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xc084fc,
+          transparent: true,
+          opacity: 0.96,
+        }),
+      );
+      reelMesh.position.y = -2.0;
+      const reelRingMesh = new THREE.Mesh(
+        rodHaloGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.92,
+        }),
+      );
+      reelRingMesh.position.y = -2.0;
+      reelRingMesh.rotation.x = Math.PI / 2;
+      const hookMesh = new THREE.Mesh(
+        rodHookGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.98,
+        }),
+      );
+      hookMesh.rotation.x = Math.PI;
+      hookMesh.position.y = -6.5;
+      const lineMesh = new THREE.Mesh(
+        rodLineGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xe879f9,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      lineMesh.position.y = 12;
+      rodGroup.add(shaftMesh, auraMesh, reelMesh, reelRingMesh, hookMesh, lineMesh);
+      group.add(rodGroup);
+
+      group.visible = false;
+      this.scene.add(group);
+      this.cosmicRodPool.push({
+        active: false,
+        group,
+        rodGroup,
+        portalMesh,
+        age: 0,
+        maxAge: 1.65,
+        targetX: 0,
+        targetZ: 0,
+      });
+    }
+
+    // Pre-allocate Auspicious Cloud + 18 Golden Rods Pool (18) for Tường Vân Thập Bát Điếu
+    const cloudPuffGeo = new THREE.SphereGeometry(0.45, 10, 8);
+    const miniRodGeo = new THREE.CylinderGeometry(0.055, 0.085, 4.4, 8);
+    const miniAuraGeo = new THREE.CylinderGeometry(0.18, 0.24, 4.5, 8, 1, true);
+    const miniTipGeo = new THREE.ConeGeometry(0.18, 0.56, 6);
+    const miniRingGeo = new THREE.TorusGeometry(0.32, 0.045, 6, 16);
+
+    for (let i = 0; i < 18; i++) {
+      const group = new THREE.Group();
+      const cloudGroup = new THREE.Group();
+      const cloudMeshes: THREE.Mesh[] = [];
+      const puffOffsets: [number, number, number, number][] = [
+        [0, 0, 0, 1.15],
+        [-0.45, -0.08, 0.14, 0.85],
+        [0.45, -0.06, -0.14, 0.88],
+        [0.08, 0.14, 0.28, 0.72],
+      ];
+      for (let p = 0; p < puffOffsets.length; p++) {
+        const [px, py, pz, ps] = puffOffsets[p];
+        const m = new THREE.Mesh(
+          cloudPuffGeo,
+          new THREE.MeshBasicMaterial({
+            color: p % 2 === 0 ? 0xfef08a : 0xf9a8d4,
+            transparent: true,
+            opacity: 0.78,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        m.position.set(px, py, pz);
+        m.scale.set(ps * 1.25, ps * 0.72, ps);
+        cloudGroup.add(m);
+        cloudMeshes.push(m);
+      }
+      group.add(cloudGroup);
+
+      const rodGroup = new THREE.Group();
+      const rodMeshes: THREE.Mesh[] = [];
+      const mShaft = new THREE.Mesh(
+        miniRodGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.96,
+        }),
+      );
+      const mAura = new THREE.Mesh(
+        miniAuraGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfb923c,
+          transparent: true,
+          opacity: 0.55,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const mTip = new THREE.Mesh(
+        miniTipGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.98,
+        }),
+      );
+      mTip.rotation.x = Math.PI;
+      mTip.position.y = -2.42;
+      const mRing = new THREE.Mesh(
+        miniRingGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      mRing.rotation.x = Math.PI / 2;
+      mRing.position.y = 1.6;
+      rodGroup.add(mShaft, mAura, mTip, mRing);
+      rodMeshes.push(mShaft, mAura, mTip, mRing);
+      group.add(rodGroup);
+
+      group.visible = false;
+      this.scene.add(group);
+      this.auspiciousCloudPool.push({
+        active: false,
+        group,
+        cloudGroup,
+        rodGroup,
+        cloudMeshes,
+        rodMeshes,
+        age: 0,
+        maxAge: 1.15,
+        delay: 0,
+        startY: 11,
+        targetY: 2.3,
+      });
+    }
+
+    // Pre-allocate Cửu Ngũ Chí Tôn 3D Seal + Rotating Concentric Dragon Rings Pool (4)
+    const cnDiscGeo = new THREE.PlaneGeometry(2, 2);
+    const cnRingGeo1 = new THREE.TorusGeometry(0.95, 0.045, 8, 36);
+    const cnRingGeo2 = new THREE.TorusGeometry(0.72, 0.04, 8, 32);
+    const cnRingGeo3 = new THREE.TorusGeometry(0.5, 0.035, 8, 28);
+    for (let i = 0; i < 4; i++) {
+      const group = new THREE.Group();
+      const discMesh = new THREE.Mesh(
+        cnDiscGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.textures.cuuNguSeal,
+          transparent: true,
+          opacity: 0.98,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      discMesh.rotation.x = -Math.PI / 2;
+      group.add(discMesh);
+
+      const torusRings: THREE.Mesh[] = [];
+      const geos = [cnRingGeo1, cnRingGeo2, cnRingGeo3];
+      const cols = [0xfde047, 0xf97316, 0x38bdf8];
+      for (let t = 0; t < 3; t++) {
+        const tm = new THREE.Mesh(
+          geos[t],
+          new THREE.MeshBasicMaterial({
+            color: cols[t],
+            transparent: true,
+            opacity: 0.92,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        tm.position.y = 0.32 + t * 0.28;
+        tm.rotation.x = Math.PI / 2 + (t === 1 ? 0.38 : t === 2 ? -0.35 : 0);
+        group.add(tm);
+        torusRings.push(tm);
+      }
+
+      group.visible = false;
+      this.scene.add(group);
+      this.cuuNguSealPool.push({
+        active: false,
+        group,
+        discMesh,
+        torusRings,
+        age: 0,
+        maxAge: 1.45,
+        maxRadius: 11,
+      });
+    }
+
+    // Pre-allocate Tứ Thánh Thú Flying Spirit Strikes Pool (8)
+    const bsCoreGeo = new THREE.OctahedronGeometry(0.48, 1);
+    const bsHaloGeo = new THREE.TorusGeometry(0.75, 0.08, 8, 24);
+    const bsTrailGeo = new THREE.ConeGeometry(0.36, 2.2, 8);
+    for (let i = 0; i < 8; i++) {
+      const group = new THREE.Group();
+      const coreMesh = new THREE.Mesh(
+        bsCoreGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.96,
+        }),
+      );
+      const haloMesh = new THREE.Mesh(
+        bsHaloGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.9,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      const trailMesh = new THREE.Mesh(
+        bsTrailGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.75,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      trailMesh.rotation.x = -Math.PI / 2;
+      trailMesh.position.z = -1.0;
+      group.add(coreMesh, haloMesh, trailMesh);
+      group.visible = false;
+      this.scene.add(group);
+      this.beastStrikePool.push({
+        active: false,
+        group,
+        coreMesh,
+        haloMesh,
+        trailMesh,
+        age: 0,
+        maxAge: 0.68,
+        delay: 0,
+        startX: 0,
+        startY: 2,
+        startZ: 0,
+        endX: 0,
+        endY: 1,
+        endZ: 0,
+        orbitSpin: 0,
+      });
+    }
+
+    this.scene.add(this.lobbyGroup);
+    this.lobbyGroup.add(this.lobbyPedestalGroup);
+    this.lobbyGroup.add(this.lobbyExternalGroup);
+    this.scene.add(this.battleGroup);
+
+    this.buildWideLobbyStatic();
+    this.loadLobbyExternalModels();
+    this.setScreen('lobby', ['cameraman_basic', 'speakerman_mini'], MAPS[0].id, false, null, 1);
+
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+
+    this.bindEvents();
+    this.startLoop();
+  }
+
+  private bindEvents() {
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onWindowBlur);
+
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointermove', this.onPointerMove);
+    dom.addEventListener('pointerdown', this.onPointerDown);
+    dom.addEventListener('pointerup', this.onPointerUp);
+    dom.addEventListener('contextmenu', this.onContextMenu);
+  }
+
+  private onResize = () => {
+    if (this.disposed) return;
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  };
+
+  private onWindowBlur = () => {
+    this.keysHeld = {};
+    this.virtualMove.set(0, 0);
+  };
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    // Ignore typing in chat/name inputs
+    const tag = (e.target as HTMLElement)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    this.keysHeld[e.code] = true;
+    if (this.screen === 'playing') {
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.triggerCommanderPulse();
+      } else if (e.code === 'Escape') {
+        if (this.placingUnitId) {
+          this.setPlacingUnit(null);
+        } else if (this.selectedUnitUid) {
+          this.selectPlacedUnit(null);
+        } else if (this.status === 'active' || this.status === 'idle' || this.status === 'paused') {
+          this.togglePause();
+        }
+      }
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keysHeld[e.code] = false;
+  };
+
+  private onContextMenu = (e: MouseEvent) => {
+    if (this.placingUnitId) {
+      e.preventDefault();
+      this.setPlacingUnit(null);
+    }
+  };
+
+  private updateRayFromEvent(e: PointerEvent) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    _mouseNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    _mouseNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(_mouseNdc, this.camera);
+  }
+
+  private onPointerMove = (e: PointerEvent) => {
+    if (this.screen !== 'playing' || !this.placingUnitId) return;
+    this.updateRayFromEvent(e);
+    const hit = this.raycaster.ray.intersectPlane(_groundPlane, _v3A);
+    if (hit) {
+      this.cursorGroundPos.copy(hit);
+      this.cursorOnGround = true;
+      this.updatePlacementPreview();
+    }
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    if (this.screen !== 'playing') return;
+    if (e.button === 2) {
+      if (this.placingUnitId) this.setPlacingUnit(null);
+      return;
+    }
+    const moveDist = Math.hypot(
+      e.clientX - this.pointerDownPos.x,
+      e.clientY - this.pointerDownPos.y,
+    );
+    if (moveDist > 10) return;
+
+    this.updateRayFromEvent(e);
+    const hit = this.raycaster.ray.intersectPlane(_groundPlane, _v3A);
+    if (!hit) return;
+
+    if (this.placingUnitId) {
+      this.cursorGroundPos.copy(hit);
+      this.cursorOnGround = true;
+      this.updatePlacementPreview();
+      if (this.placementValid) {
+        this.placeUnitAt(this.placingUnitId, hit.x, hit.z);
+      }
+      return;
+    }
+
+    // Select placed unit on click
+    let clickedUnit: PlacedUnitEntity | null = null;
+    let bestDist = 1.35;
+    for (const u of this.placedUnits) {
+      const d = Math.hypot(hit.x - u.x, hit.z - u.z);
+      if (d < bestDist) {
+        bestDist = d;
+        clickedUnit = u;
+      }
+    }
+    this.selectPlacedUnit(clickedUnit ? clickedUnit.uid : null);
+  };
+
+  // --- Public API ---
+
+  public setLocalIdentity(id: string, name: string) {
+    this.localPlayerId = id;
+    this.localPlayerName = name;
+  }
+
+  public setVirtualMove(x: number, z: number) {
+    this.virtualMove.set(x, z);
+  }
+
+  public syncRemotePlayers(players: OnlinePlayerSummary[], localId: string | null) {
+    const incomingIds = new Set<string>();
+    for (const p of players) {
+      if (p.id === localId) continue;
+      // Show players in lobby when we are in lobby, or in the same room when in battle
+      const visibleInCurrentContext =
+        this.screen === 'lobby'
+          ? !p.roomCode || p.roomCode === this.activeRoomCode
+          : Boolean(this.activeRoomCode && p.roomCode === this.activeRoomCode);
+
+      if (!visibleInCurrentContext) continue;
+      incomingIds.add(p.id);
+
+      let vis = this.remotePlayers.get(p.id);
+      if (!vis) {
+        const rig = buildCommanderModel(this.textures, p.color, false);
+        rig.auraRing.visible = false;
+        const nameSprite = makeNameTagSprite(p.name, p.color);
+        rig.group.add(nameSprite);
+        rig.group.position.set(p.x, 0, p.z);
+        this.scene.add(rig.group);
+        vis = {
+          id: p.id,
+          name: p.name,
+          color: p.color,
+          roomCode: p.roomCode,
+          rig,
+          targetPos: new THREE.Vector3(p.x, 0, p.z),
+          targetYaw: p.yaw,
+          walkCycle: 0,
+          nameSprite,
+        };
+        this.remotePlayers.set(p.id, vis);
+      } else {
+        vis.targetPos.set(p.x, 0, p.z);
+        vis.targetYaw = p.yaw;
+        vis.roomCode = p.roomCode;
+      }
+    }
+
+    for (const [id, vis] of this.remotePlayers) {
+      if (!incomingIds.has(id)) {
+        this.scene.remove(vis.rig.group);
+        vis.nameSprite.material.map?.dispose();
+        vis.nameSprite.material.dispose();
+        this.remotePlayers.delete(id);
+      }
+    }
+  }
+
+  public moveRemotePlayer(id: string, x: number, z: number, yaw: number) {
+    const vis = this.remotePlayers.get(id);
+    if (vis) {
+      vis.targetPos.set(x, 0, z);
+      vis.targetYaw = yaw;
+    }
+  }
+
+  public setScreen(
+    screen: GameScreen,
+    equippedUnits: UnitId[],
+    mapId: MapConfig['id'],
+    isOnlineMatch = false,
+    roomCode: string | null = null,
+    teammatesCount = 1,
+    endlessMode = false,
+    unitOverrides: Partial<Record<UnitId, UnitBattleOverride>> = {},
+  ) {
+    this.screen = screen;
+    this.mapConfig = MAPS.find((m) => m.id === mapId) || MAPS[0];
+    this.isOnlineMatch = isOnlineMatch;
+    this.activeRoomCode = roomCode;
+    this.teammatesCount = teammatesCount;
+    this.endlessMode = endlessMode;
+    this.unitOverrides = unitOverrides;
+
+    if (screen === 'lobby') {
+      this.clearBattleEntities();
+      this.lobbyGroup.visible = true;
+      this.battleGroup.visible = false;
+      this.setPlacingUnit(null);
+      this.selectPlacedUnit(null);
+      this.scene.background = new THREE.Color(0x0f172a);
+      this.scene.fog = new THREE.FogExp2(0x0f172a, 0.0082);
+      this.updateLobbyLoadout(equippedUnits);
+
+      this.commanderPos.set(0, 0, 5.5);
+      this.commanderYaw = Math.PI;
+      this.commander.group.position.copy(this.commanderPos);
+      this.commander.group.rotation.y = this.commanderYaw;
+      this.commander.auraRing.visible = false;
+
+      this.controls.target.set(0, 1.3, 2.5);
+      this.camera.position.set(0, 9.5, 19.5);
+      this.controls.update();
+    } else {
+      this.lobbyGroup.visible = false;
+      this.battleGroup.visible = true;
+      this.buildBattleMap(this.mapConfig);
+      this.resetBattleState();
+
+      this.commander.auraRing.visible = true;
+      this.commanderPos.set(0, 0, 2.5);
+      this.commanderYaw = Math.PI;
+      this.commander.group.position.copy(this.commanderPos);
+      this.commander.group.rotation.y = this.commanderYaw;
+
+      this.controls.target.set(0, 0.5, 1.5);
+      this.camera.position.set(0, 21, 21);
+      this.controls.update();
+      this.emitBattleSnapshot(true);
+    }
+  }
+
+  public updateLobbyLoadout(equippedUnits: UnitId[]) {
+    this.clearGroupChildren(this.lobbyPedestalGroup);
+    this.lobbyPedestalUnits = [];
+
+    // 5 Grand Pedestals in West Armory Zone (-15, 0) facing East (+X)
+    const pedMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.4,
+      metalness: 0.7,
+    });
+    const pedGeo = new THREE.CylinderGeometry(0.9, 1.05, 0.28, 18);
+
+    for (let i = 0; i < 5; i++) {
+      const px = -15.5 + (i % 2 === 0 ? 0 : -1.5);
+      const pz = (i - 2) * 3.1;
+      const ped = new THREE.Mesh(pedGeo, pedMat);
+      ped.position.set(px, 0.14, pz);
+      ped.receiveShadow = true;
+      this.lobbyPedestalGroup.add(ped);
+
+      const unitId = equippedUnits[i];
+      if (unitId) {
+        const rig = buildUnitModel(unitId, this.textures);
+        rig.group.position.set(px, 0.28, pz);
+        rig.group.lookAt(0, 0.28, pz);
+        this.lobbyPedestalGroup.add(rig.group);
+        this.lobbyPedestalUnits.push(rig.group);
+      }
+    }
+  }
+
+  public resetCameraToCommander() {
+    if (this.screen === 'playing') {
+      this.controls.target.set(this.commanderPos.x, 0.6, this.commanderPos.z);
+      this.camera.position.set(this.commanderPos.x, 20, this.commanderPos.z + 19);
+    } else {
+      this.controls.target.set(this.commanderPos.x, 1.3, this.commanderPos.z);
+      this.camera.position.set(this.commanderPos.x, 9.5, this.commanderPos.z + 14);
+    }
+  }
+
+  public getUnbankedCoins(): number {
+    return Math.max(0, this.earnedCoins - this.bankedCoins);
+  }
+
+  public startNextWave(fromRemote = false, forcedWave?: number) {
+    if (this.screen !== 'playing' || this.waveActive) return;
+    if (this.status === 'victory' || this.status === 'gameover') return;
+    if (!this.endlessMode && this.wave >= WAVES.length) return;
+
+    this.status = 'active';
+    this.wave = forcedWave ?? this.wave + 1;
+    this.waveActive = true;
+    this.autoWaveCountdown = 0;
+
+    if (!fromRemote && this.isOnlineMatch) {
+      this.callbacks.onOnlineAction?.waveStart(this.wave);
+    }
+
+    const waveCfg = generateEndlessWaveConfig(this.wave);
+    this.spawnQueue = [];
+    for (const grp of waveCfg.groups) {
+      for (let i = 0; i < grp.count; i++) {
+        this.spawnQueue.push({
+          enemyType: grp.enemyType,
+          waitTime: i === 0 ? grp.delayBefore : grp.interval,
+        });
+      }
+    }
+    this.spawnTimer = this.spawnQueue.length > 0 ? this.spawnQueue[0].waitTime : 0;
+    this.showAnnouncement(`WAVE ${waveCfg.waveNumber}: ${waveCfg.title}`, 2.4);
+    soundEngine.playWaveStart();
+    this.emitBattleSnapshot(true);
+  }
+
+  public toggleAutoWave() {
+    this.autoWave = !this.autoWave;
+    this.emitBattleSnapshot(true);
+  }
+
+  public toggleAutoSkill() {
+    this.autoSkill = !this.autoSkill;
+    this.emitBattleSnapshot(true);
+  }
+
+  public triggerSelectedUnitSkill(skillIndex = 0) {
+    if (this.screen !== 'playing' || !this.selectedUnitUid) return;
+    if (this.status === 'paused' || this.status === 'victory' || this.status === 'gameover') return;
+    const unit = this.placedUnits.find((u) => u.uid === this.selectedUnitUid);
+    if (!unit) return;
+
+    const allSkills = getUnitAllSkills(unit.unitId);
+    const safeIdx =
+      skillIndex >= 0 && skillIndex < allSkills.length ? skillIndex : 0;
+    const chosenVariant = allSkills[safeIdx];
+    if (chosenVariant?.requiresForm2 && !unit.form2Active) {
+      this.showAnnouncement(
+        `${UNITS[unit.unitId].name}: Cần hạ đủ ${SO_TAN_FORM2_KILLS_REQUIRED} Skibidi để mở Form 2 (${unit.kills}/${SO_TAN_FORM2_KILLS_REQUIRED})!`,
+        1.8,
+      );
+      return;
+    }
+
+    const slotCd = unit.skillCooldowns[safeIdx] ?? unit.skillCooldown;
+    if (slotCd > 0) {
+      this.showAnnouncement(
+        `${chosenVariant?.name || UNITS[unit.unitId].name}: Chờ hồi chiêu ${slotCd.toFixed(1)}s`,
+        1.2,
+      );
+      return;
+    }
+
+    const stats = getUnitStatsAtLevel(unit.unitId, unit.level, unit.maxLevelCap);
+    let target: EnemyEntity | null = null;
+    let bestScore = -Infinity;
+    for (const enemy of this.enemies) {
+      if (enemy.hp <= 0) continue;
+      const d = Math.hypot(
+        enemy.rig.group.position.x - unit.x,
+        enemy.rig.group.position.z - unit.z,
+      );
+      if (d <= stats.range + 2.5) {
+        const score = enemy.hp * 0.5 + enemy.distanceTraveled * 10;
+        if (score > bestScore) {
+          bestScore = score;
+          target = enemy;
+        }
+      }
+    }
+
+    if (!target) {
+      this.showAnnouncement(`${UNITS[unit.unitId].name}: Chưa có mục tiêu trong tầm Skill!`, 1.3);
+      return;
+    }
+
+    this.castUnitSkill(
+      unit,
+      target.rig.group.position.x,
+      target.rig.group.position.z,
+      false,
+      safeIdx,
+    );
+    this.emitBattleSnapshot(true);
+  }
+
+  public toggleSpeed(fromRemote = false, forcedSpeed?: SpeedMultiplier) {
+    if (forcedSpeed !== undefined && SPEED_MULTIPLIERS.includes(forcedSpeed)) {
+      this.speedMultiplier = forcedSpeed;
+    } else {
+      const idx = SPEED_MULTIPLIERS.indexOf(this.speedMultiplier);
+      this.speedMultiplier = SPEED_MULTIPLIERS[(idx + 1) % SPEED_MULTIPLIERS.length];
+    }
+    if (!fromRemote && this.isOnlineMatch) {
+      this.callbacks.onOnlineAction?.speedToggle(this.speedMultiplier);
+    }
+    this.emitBattleSnapshot(true);
+  }
+
+  public togglePause() {
+    if (this.status === 'victory' || this.status === 'gameover') return;
+    this.status = this.status === 'paused' ? (this.waveActive ? 'active' : 'idle') : 'paused';
+    this.emitBattleSnapshot(true);
+  }
+
+  public restartBattle() {
+    if (this.screen !== 'playing') return;
+    this.clearBattleEntities();
+    this.resetBattleState();
+    this.emitBattleSnapshot(true);
+  }
+
+  public setPlacingUnit(unitId: UnitId | null) {
+    this.placingUnitId = unitId;
+    if (this.placementGhostGroup) {
+      this.scene.remove(this.placementGhostGroup);
+      this.placementGhostGroup = null;
+    }
+
+    if (unitId) {
+      this.selectPlacedUnit(null);
+      const rig = buildUnitModel(unitId, this.textures);
+      rig.group.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = false;
+          m.receiveShadow = false;
+          const mat = (m.material as THREE.Material).clone();
+          mat.transparent = true;
+          mat.opacity = 0.56;
+          m.material = mat;
+        }
+      });
+      this.placementGhostGroup = rig.group;
+      this.placementGhostGroup.position.copy(this.commanderPos);
+      this.scene.add(this.placementGhostGroup);
+      this.cursorGroundPos.copy(this.commanderPos);
+      this.cursorOnGround = true;
+      this.updatePlacementPreview();
+    } else {
+      this.placementRangeRing.visible = false;
+      this.placementRangeFill.visible = false;
+    }
+    this.emitBattleSnapshot(true);
+  }
+
+  public selectPlacedUnit(uid: string | null) {
+    this.selectedUnitUid = uid;
+    if (!uid) {
+      this.selectedRangeGroup.visible = false;
+    } else {
+      const unit = this.placedUnits.find((u) => u.uid === uid);
+      if (unit) {
+        this.syncSelectedRangeVisual(unit);
+      } else {
+        this.selectedUnitUid = null;
+        this.selectedRangeGroup.visible = false;
+      }
+    }
+    this.emitBattleSnapshot(true);
+  }
+
+  public addBattleCash(amount: number, reason?: string) {
+    if (!Number.isFinite(amount) || amount === 0) return;
+    if (this.screen !== 'playing') {
+      this.pendingAdminCashBonus = Math.max(0, this.pendingAdminCashBonus + amount);
+      return;
+    }
+    this.cash = Math.max(0, this.cash + amount);
+    this.spawnBurst(this.commanderPos.x, 1.2, this.commanderPos.z, 0xfacc15, 14);
+    soundEngine.playCoin();
+    const label = amount > 0 ? `+$${formatCompactDamage(amount)}` : `-$${formatCompactDamage(Math.abs(amount))}`;
+    this.showAnnouncement(
+      reason ? `Admin ${label} Tiền Trận (${reason})` : `Admin cấp ${label} Tiền Trận!`,
+      2.4,
+    );
+    this.emitBattleSnapshot(true);
+  }
+
+  public upgradeSelectedUnit(levelsToAdd = 1) {
+    if (!this.selectedUnitUid) return;
+    const unit = this.placedUnits.find((u) => u.uid === this.selectedUnitUid);
+    if (!unit) return;
+
+    const maxLv = Math.max(unit.maxLevelCap, getUnitMaxLevel(unit.unitId));
+    if (unit.level >= maxLv) return;
+
+    const targetSteps = Math.max(1, Math.floor(levelsToAdd));
+    let upgradedSteps = 0;
+    for (let step = 0; step < targetSteps; step++) {
+      if (unit.level >= maxLv) break;
+      const stats = getUnitStatsAtLevel(unit.unitId, unit.level, maxLv);
+      if (stats.upgradeCost === null || this.cash < stats.upgradeCost) break;
+      this.cash -= stats.upgradeCost;
+      unit.totalInvested += stats.upgradeCost;
+      unit.level += 1;
+      upgradedSteps += 1;
+    }
+    if (upgradedSteps === 0) return;
+
+    unit.maxLevelCap = maxLv;
+    unit.spawnAnim = 1.0;
+    this.refreshUnitLevelVisuals(unit);
+
+    if (this.isOnlineMatch) {
+      this.callbacks.onOnlineAction?.unitUpgrade(unit.uid, unit.level, unit.totalInvested);
+    }
+
+    const newStats = getUnitStatsAtLevel(unit.unitId, unit.level, maxLv);
+    this.spawnBurst(unit.x, 0.8, unit.z, 0xfacc15, 10);
+    this.syncSelectedRangeVisual(unit);
+    soundEngine.playUpgrade();
+
+    if (unit.level >= maxLv) {
+      this.showAnnouncement(`${UNITS[unit.unitId].name} Đạt Cấp Tối Đa (LV ${maxLv})!`, 2.0);
+    } else {
+      this.showAnnouncement(
+        `Nâng cấp ${UNITS[unit.unitId].name} -> LV ${unit.level} (DMG ${formatCompactDamage(newStats.damage)})`,
+        1.5,
+      );
+    }
+    this.emitBattleSnapshot(true);
+  }
+
+  public cycleSelectedTargetMode() {
+    if (!this.selectedUnitUid) return;
+    const unit = this.placedUnits.find((u) => u.uid === this.selectedUnitUid);
+    if (!unit) return;
+    const order: TargetMode[] = ['first', 'strongest', 'closest'];
+    unit.targetMode = order[(order.indexOf(unit.targetMode) + 1) % order.length];
+    if (this.isOnlineMatch) {
+      this.callbacks.onOnlineAction?.unitTarget(unit.uid, unit.targetMode);
+    }
+    this.emitBattleSnapshot(true);
+  }
+
+  public sellSelectedUnit() {
+    if (!this.selectedUnitUid) return;
+    const idx = this.placedUnits.findIndex((u) => u.uid === this.selectedUnitUid);
+    if (idx === -1) return;
+    const unit = this.placedUnits[idx];
+    const refund = Math.round(unit.totalInvested * 0.7);
+    this.cash += refund;
+    this.battleGroup.remove(unit.rig.group);
+    this.placedUnits.splice(idx, 1);
+
+    if (this.isOnlineMatch) {
+      this.callbacks.onOnlineAction?.unitSell(unit.uid);
+    }
+
+    this.selectPlacedUnit(null);
+    soundEngine.playCoin();
+    this.emitBattleSnapshot(true);
+  }
+
+  public triggerCommanderPulse() {
+    if (this.screen !== 'playing' || this.status === 'paused') return;
+    if (this.skillCooldown > 0) return;
+
+    this.skillCooldown = this.skillMaxCooldown;
+    this.pulseAnimTimer = 0.55;
+    this.commander.pulseWaveMesh.visible = true;
+    this.commander.pulseWaveMesh.scale.setScalar(0.5);
+
+    if (this.isOnlineMatch) {
+      this.callbacks.onOnlineAction?.pulse();
+    }
+
+    const pulseRadius = 6.5;
+    const pulseDmg = 55;
+    let hits = 0;
+    for (const enemy of this.enemies) {
+      const d = Math.hypot(
+        enemy.rig.group.position.x - this.commanderPos.x,
+        enemy.rig.group.position.z - this.commanderPos.z,
+      );
+      if (d <= pulseRadius) {
+        this.damageEnemy(enemy, pulseDmg, '');
+        enemy.slowTimer = Math.max(enemy.slowTimer, 2.5);
+        enemy.slowAmount = Math.max(enemy.slowAmount, 0.45);
+        hits++;
+      }
+    }
+
+    this.spawnBurst(this.commanderPos.x, 0.8, this.commanderPos.z, 0x22d3ee, 12);
+    soundEngine.playPulseSkill();
+    if (hits > 0) {
+      this.showAnnouncement(`Sóng Xung Kích trúng ${hits} Skibidi Toilet!`, 1.4);
+    }
+    this.emitBattleSnapshot(true);
+  }
+
+  public castSpell(spellId: SpellId): boolean {
+    if (this.screen !== 'playing' || this.status === 'paused' || this.status === 'victory' || this.status === 'gameover') {
+      return false;
+    }
+    if ((this.spellCooldowns[spellId] || 0) > 0) return false;
+    const def = SPELLS[spellId];
+    if (!def) return false;
+
+    this.spellCooldowns[spellId] = def.cooldownSec;
+
+    if (spellId === 'meteor_strike') {
+      // Strike at densest / furthest enemy, or in front of commander if no enemies
+      let tx = this.commanderPos.x;
+      let tz = this.commanderPos.z;
+      if (this.enemies.length > 0) {
+        let lead = this.enemies[0];
+        for (const e of this.enemies) {
+          if (e.distanceTraveled > lead.distanceTraveled) lead = e;
+        }
+        tx = lead.rig.group.position.x;
+        tz = lead.rig.group.position.z;
+      }
+      const radius = 6.5;
+      let hitCount = 0;
+      for (const e of this.enemies) {
+        const d = Math.hypot(e.rig.group.position.x - tx, e.rig.group.position.z - tz);
+        if (d <= radius) {
+          this.damageEnemy(e, 320, '');
+          hitCount++;
+        }
+      }
+      this.spawnShockRing(tx, tz, radius, 0xf97316);
+      this.spawnBurst(tx, 1.2, tz, 0xf97316, 18);
+      soundEngine.playShot('heavy');
+      this.showAnnouncement(`Thiên Thạch giáng xuống! Đốt cháy ${hitCount} quái`, 2.0);
+    } else if (spellId === 'time_freeze') {
+      for (const e of this.enemies) {
+        e.slowAmount = 1.0;
+        e.slowTimer = Math.max(e.slowTimer, 4.0);
+      }
+      this.spawnShockRing(0, 0, 18, 0x38bdf8);
+      soundEngine.playPulseSkill();
+      this.showAnnouncement('Đóng Băng Thời Gian! Toàn bộ quái đứng yên 4 giây!', 2.2);
+    } else if (spellId === 'cash_boost') {
+      this.cash += 350;
+      this.spawnBurst(this.commanderPos.x, 1.1, this.commanderPos.z, 0x22c55e, 14);
+      soundEngine.playCoin();
+      this.showAnnouncement('Kho Báu Chiến Trường: +$350 tiền mặt!', 2.0);
+    } else if (spellId === 'heal_citadel') {
+      this.baseHp = Math.min(this.maxBaseHp, this.baseHp + 45);
+      const wps = this.mapConfig.waypoints;
+      const [ex, ez] = wps[wps.length - 1];
+      this.spawnShockRing(ex, ez, 4.5, 0xec4899);
+      this.spawnBurst(ex, 1.4, ez, 0xec4899, 14);
+      soundEngine.playUpgrade();
+      this.showAnnouncement('Khiên Hồi Phục: +45 HP cho Trụ Chính!', 2.0);
+    }
+
+    this.emitBattleSnapshot(true);
+    return true;
+  }
+
+  // --- Remote Match Synchronization Handlers ---
+
+  public applyRemoteUnitPlace(data: RemoteUnitData) {
+    if (this.screen !== 'playing') return;
+    if (this.placedUnits.some((u) => u.uid === data.uid)) return; // idempotent
+
+    const rig = buildUnitModel(data.unitId, this.textures);
+    rig.group.position.set(data.x, 0, data.z);
+    this.battleGroup.add(rig.group);
+
+    const unitMax = getUnitMaxLevel(data.unitId);
+    const maxAllowed = Math.max(100, unitMax);
+    const lvl = Math.max(1, Math.min(maxAllowed, data.level || 1));
+    const customCd =
+      data.attackCooldownSec && data.attackCooldownSec > 0 ? data.attackCooldownSec : null;
+
+    const allSkills = getUnitAllSkills(data.unitId);
+    const entity: PlacedUnitEntity = {
+      uid: data.uid,
+      unitId: data.unitId,
+      ownerId: data.ownerId,
+      ownerName: data.ownerName,
+      x: data.x,
+      z: data.z,
+      level: lvl,
+      maxLevelCap: Math.max(unitMax, lvl),
+      customCooldownSec: customCd,
+      totalInvested: data.totalInvested,
+      totalDamageDealt: 0,
+      kills: 0,
+      cooldown: customCd ? Math.min(0.2, customCd) : 0.2,
+      skillCooldown: Math.min(2.5, UNIT_SKILLS[data.unitId].cooldownSec * 0.25),
+      skillCooldowns: allSkills.map((s) => Math.min(2.2, s.cooldownSec * 0.2)),
+      autoSkillCycleIdx: 0,
+      autoSkillStagger: 0,
+      form2Active: false,
+      targetMode: data.targetMode || 'first',
+      buffed: false,
+      recoil: 0,
+      spawnAnim: 1.0,
+      rig,
+    };
+    this.refreshUnitLevelVisuals(entity);
+    this.placedUnits.push(entity);
+    this.spawnBurst(data.x, 0.5, data.z, 0x38bdf8, 8);
+  }
+
+  public applyRemoteUnitSkill(uid: string, targetX: number, targetZ: number, skillIndex = 0) {
+    if (this.screen !== 'playing') return;
+    const unit = this.placedUnits.find((u) => u.uid === uid);
+    if (!unit) return;
+    const allSkills = getUnitAllSkills(unit.unitId);
+    const variant = allSkills[skillIndex] || allSkills[0];
+    if (variant?.requiresForm2 && !unit.form2Active) {
+      this.activateSoTanForm2(unit);
+    }
+    this.castUnitSkill(unit, targetX, targetZ, true, skillIndex);
+  }
+
+  public applyRemoteUnitUpgrade(uid: string, level: number, totalInvested: number) {
+    const unit = this.placedUnits.find((u) => u.uid === uid);
+    if (!unit) return;
+    const maxLv = Math.max(unit.maxLevelCap, getUnitMaxLevel(unit.unitId));
+    unit.maxLevelCap = maxLv;
+    unit.level = Math.max(1, Math.min(maxLv, level));
+    unit.totalInvested = totalInvested;
+    unit.spawnAnim = 1.0;
+    this.refreshUnitLevelVisuals(unit);
+    if (this.selectedUnitUid === uid) {
+      this.syncSelectedRangeVisual(unit);
+      this.emitBattleSnapshot(true);
+    }
+  }
+
+  public applyRemoteUnitTarget(uid: string, targetMode: TargetMode) {
+    const unit = this.placedUnits.find((u) => u.uid === uid);
+    if (!unit) return;
+    unit.targetMode = targetMode;
+    if (this.selectedUnitUid === uid) this.emitBattleSnapshot(true);
+  }
+
+  public applyRemoteUnitSell(uid: string) {
+    const idx = this.placedUnits.findIndex((u) => u.uid === uid);
+    if (idx === -1) return;
+    this.battleGroup.remove(this.placedUnits[idx].rig.group);
+    this.placedUnits.splice(idx, 1);
+    if (this.selectedUnitUid === uid) {
+      this.selectPlacedUnit(null);
+    }
+  }
+
+  public applyRemotePulse(x: number, z: number) {
+    this.spawnShockRing(x, z, 6.5, 0x22d3ee);
+    for (const enemy of this.enemies) {
+      const d = Math.hypot(enemy.rig.group.position.x - x, enemy.rig.group.position.z - z);
+      if (d <= 6.5) {
+        this.damageEnemy(enemy, 55, '');
+        enemy.slowTimer = Math.max(enemy.slowTimer, 2.5);
+        enemy.slowAmount = Math.max(enemy.slowAmount, 0.45);
+      }
+    }
+  }
+
+  private refreshUnitLevelVisuals(unit: PlacedUnitEntity) {
+    const maxLv = Math.max(unit.maxLevelCap, getUnitMaxLevel(unit.unitId));
+    const litStars =
+      maxLv > MAX_UNIT_LEVEL
+        ? Math.min(5, Math.max(1, Math.ceil((unit.level / maxLv) * 5)))
+        : unit.level;
+    unit.rig.starPips.forEach((pip, idx) => {
+      pip.visible = idx < litStars;
+    });
+    unit.rig.upgradeRings.forEach((ring) => {
+      ring.visible = maxLv > MAX_UNIT_LEVEL ? unit.level >= 25 : unit.level >= 3;
+    });
+  }
+
+  // --- Wide 3D Lobby & External Models ---
+
+  private clearGroupChildren(group: THREE.Group) {
+    while (group.children.length > 0) {
+      group.remove(group.children[0]);
+    }
+  }
+
+  private buildWideLobbyStatic() {
+    // 1. Expansive 180m ground plane fading into fog
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      map: this.textures.groundTile,
+      roughness: 0.78,
+      metalness: 0.16,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.lobbyGroup.add(floor);
+
+    // 2. Central Hub Circle & Cross Walkways connecting 4 Zones (North Gacha, West Armory, East Online, South Battle Gate)
+    const walkwayMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.48,
+      metalness: 0.55,
+    });
+    const hubDisk = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.6, 0.18, 36), walkwayMat);
+    hubDisk.position.y = 0.02;
+    hubDisk.receiveShadow = true;
+    this.lobbyGroup.add(hubDisk);
+
+    const hubRing = new THREE.Mesh(
+      new THREE.RingGeometry(7.0, 7.35, 48),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+    );
+    hubRing.rotation.x = -Math.PI / 2;
+    hubRing.position.y = 0.12;
+    this.lobbyGroup.add(hubRing);
+
+    // Cross avenues (44m long)
+    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 36), walkwayMat);
+    roadNS.position.set(0, 0.03, 0);
+    roadNS.receiveShadow = true;
+    this.lobbyGroup.add(roadNS);
+
+    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(36, 0.06, 4.2), walkwayMat);
+    roadEW.position.set(0, 0.03, 0);
+    roadEW.receiveShadow = true;
+    this.lobbyGroup.add(roadEW);
+
+    // Central Cyber Relic Pedestal (at 0, 0)
+    const relicBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.6, 1.9, 1.1, 12),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.8 }),
+    );
+    relicBase.position.set(0, 0.55, 0);
+    relicBase.castShadow = true;
+    this.lobbyGroup.add(relicBase);
+
+    this.lobbyRelicAnchor = new THREE.Group();
+    this.lobbyRelicAnchor.position.set(0, 1.35, 0);
+    this.lobbyGroup.add(this.lobbyRelicAnchor);
+
+    // Procedural fallback orb inside relic anchor until external helmet loads
+    const fallbackRelic = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.75, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.9,
+        roughness: 0.2,
+        metalness: 0.8,
+      }),
+    );
+    fallbackRelic.position.y = 0.75;
+    this.lobbyRelicAnchor.add(fallbackRelic);
+
+    // 3. NORTH ZONE (0, -14): Gacha Summon Portal Monument
+    const gachaGroup = new THREE.Group();
+    gachaGroup.position.set(0, 0, -14.5);
+    this.lobbyGroup.add(gachaGroup);
+
+    const gachaPad = new THREE.Mesh(
+      new THREE.RingGeometry(3.2, 3.6, 32),
+      new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide }),
+    );
+    gachaPad.rotation.x = -Math.PI / 2;
+    gachaPad.position.y = 0.07;
+    gachaGroup.add(gachaPad);
+
+    const pillarMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      map: this.textures.metalPlate,
+      roughness: 0.3,
+      metalness: 0.8,
+    });
+    const archGeo = new THREE.BoxGeometry(0.65, 4.8, 0.8);
+    const gL = new THREE.Mesh(archGeo, pillarMat);
+    gL.position.set(-2.3, 2.4, 0);
+    gL.castShadow = true;
+    gachaGroup.add(gL);
+    const gR = new THREE.Mesh(archGeo, pillarMat);
+    gR.position.set(2.3, 2.4, 0);
+    gR.castShadow = true;
+    gachaGroup.add(gR);
+
+    [0x38bdf8, 0xa855f7, 0xf59e0b].forEach((col, i) => {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.85 - i * 0.32, 0.07, 8, 28),
+        new THREE.MeshBasicMaterial({ color: col }),
+      );
+      ring.position.set(0, 2.6, 0);
+      gachaGroup.add(ring);
+      this.lobbyPortalRings.push(ring);
+    });
+
+    // 4. EAST ZONE (+14.5, 0): Online Multiplayer Co-op Warp Gate
+    const onlineGroup = new THREE.Group();
+    onlineGroup.position.set(14.5, 0, 0);
+    onlineGroup.rotation.y = -Math.PI / 2;
+    this.lobbyGroup.add(onlineGroup);
+
+    const onlinePad = new THREE.Mesh(
+      new THREE.RingGeometry(3.0, 3.4, 32),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide }),
+    );
+    onlinePad.rotation.x = -Math.PI / 2;
+    onlinePad.position.y = 0.07;
+    onlineGroup.add(onlinePad);
+
+    const oL = new THREE.Mesh(archGeo, pillarMat);
+    oL.position.set(-2.0, 2.4, 0);
+    onlineGroup.add(oL);
+    const oR = new THREE.Mesh(archGeo, pillarMat);
+    oR.position.set(2.0, 2.4, 0);
+    onlineGroup.add(oR);
+
+    const onlineRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.5, 0.08, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e }),
+    );
+    onlineRing.position.set(0, 2.5, 0);
+    onlineGroup.add(onlineRing);
+    this.lobbyPortalRings.push(onlineRing);
+
+    // 5. WEST ZONE (-14.5, 0): Armory & Loadout Pad Marker
+    const armoryPad = new THREE.Mesh(
+      new THREE.RingGeometry(4.8, 5.2, 36),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+    );
+    armoryPad.rotation.x = -Math.PI / 2;
+    armoryPad.position.set(-15.0, 0.06, 0);
+    this.lobbyGroup.add(armoryPad);
+
+    // 6. SOUTH ZONE (0, +14.5): Battle Launch Gate
+    const battleGate = new THREE.Group();
+    battleGate.position.set(0, 0, 14.5);
+    this.lobbyGroup.add(battleGate);
+
+    const gatePad = new THREE.Mesh(
+      new THREE.RingGeometry(3.0, 3.4, 32),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide }),
+    );
+    gatePad.rotation.x = -Math.PI / 2;
+    gatePad.position.y = 0.07;
+    battleGate.add(gatePad);
+
+    const bL = new THREE.Mesh(archGeo, pillarMat);
+    bL.position.set(-2.1, 2.4, 0);
+    battleGate.add(bL);
+    const bR = new THREE.Mesh(archGeo, pillarMat);
+    bR.position.set(2.1, 2.4, 0);
+    battleGate.add(bR);
+    const bTop = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.65, 0.9), pillarMat);
+    bTop.position.set(0, 4.9, 0);
+    battleGate.add(bTop);
+
+    // 7. Instanced Trees & Perimeter City Skyline (Zero draw-call overhead!)
+    const treeCount = 24;
+    const trunkMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.18, 0.25, 1.4, 8),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 }),
+      treeCount,
+    );
+    const crownMesh = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1.15, 2.6, 8),
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 }),
+      treeCount,
+    );
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < treeCount; i++) {
+      const a = (i / treeCount) * Math.PI * 2 + 0.14;
+      const r = 24 + (i % 3) * 3.5;
+      const tx = Math.cos(a) * r;
+      const tz = Math.sin(a) * r;
+      const sc = 0.85 + (i % 4) * 0.15;
+
+      dummy.position.set(tx, 0.7 * sc, tz);
+      dummy.scale.setScalar(sc);
+      dummy.updateMatrix();
+      trunkMesh.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(tx, 2.2 * sc, tz);
+      dummy.updateMatrix();
+      crownMesh.setMatrixAt(i, dummy.matrix);
+    }
+    trunkMesh.computeBoundingSphere();
+    crownMesh.computeBoundingSphere();
+    this.lobbyGroup.add(trunkMesh, crownMesh);
+
+    const bldgCount = 24;
+    const bldgMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(4.2, 1, 4.2),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85, metalness: 0.2 }),
+      bldgCount,
+    );
+    for (let i = 0; i < bldgCount; i++) {
+      const a = (i / bldgCount) * Math.PI * 2;
+      const r = 36 + (i % 3) * 6;
+      const h = 10 + (i % 5) * 4.5;
+      dummy.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r);
+      dummy.scale.set(1, h, 1);
+      dummy.updateMatrix();
+      bldgMesh.setMatrixAt(i, dummy.matrix);
+    }
+    bldgMesh.computeBoundingSphere();
+    this.lobbyGroup.add(bldgMesh);
+  }
+
+  private loadLobbyExternalModels() {
+    // Load real 3D GLB models from CDN asynchronously with graceful fallback
+    loadExternalModel('cyber_helmet', 1.45, !this.isSoftwareGl).then((res) => {
+      if (this.disposed || !res || !this.lobbyRelicAnchor) return;
+      this.clearGroupChildren(this.lobbyRelicAnchor);
+      res.group.position.y = 0.25;
+      this.lobbyRelicAnchor.add(res.group);
+    });
+
+    loadExternalModel('robot_guard', 2.4, !this.isSoftwareGl).then((res) => {
+      if (this.disposed || !res) return;
+      res.group.position.set(3.4, 0, -13.2);
+      res.group.rotation.y = -0.35;
+      this.lobbyExternalGroup.add(res.group);
+      if (res.mixer) this.externalMixers.push(res.mixer);
+    });
+
+    loadExternalModel('soldier_guard', 2.0, !this.isSoftwareGl).then((res) => {
+      if (this.disposed || !res) return;
+      res.group.position.set(-3.2, 0, 13.2);
+      res.group.rotation.y = Math.PI - 0.35;
+      this.lobbyExternalGroup.add(res.group);
+      if (res.mixer) this.externalMixers.push(res.mixer);
+    });
+  }
+
+  // --- Battle Map Builder ---
+
+  private buildBattleMap(mapCfg: MapConfig) {
+    this.clearGroupChildren(this.battleGroup);
+    this.battlePortalRings = [];
+    this.battleCoreCrystal = null;
+
+    this.scene.background = new THREE.Color(mapCfg.skyColor);
+    this.scene.fog = new THREE.FogExp2(mapCfg.fogColor, 0.0105);
+
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: mapCfg.groundColor,
+      map: this.textures.groundTile,
+      roughness: 0.82,
+      metalness: 0.12,
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    this.battleGroup.add(ground);
+
+    const borderMat = new THREE.MeshStandardMaterial({
+      color: mapCfg.id === 'hell_abyss' ? 0x991b1b : 0x334155,
+      roughness: 0.45,
+      metalness: 0.65,
+    });
+    const borderPositions: [number, number, number, number][] = [
+      [0, -16.5, 42, 0.7],
+      [0, 16.5, 42, 0.7],
+      [-20.5, 0, 0.7, 33],
+      [20.5, 0, 0.7, 33],
+    ];
+    for (const [bx, bz, bw, bd] of borderPositions) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.45, bd), borderMat);
+      bar.position.set(bx, 0.22, bz);
+      bar.receiveShadow = true;
+      this.battleGroup.add(bar);
+    }
+
+    // Winding Road (Zero texture cloning — shared road material!)
+    const wps = mapCfg.waypoints;
+    const roadMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.textures.roadAsphalt,
+      roughness: 0.78,
+      metalness: 0.1,
+    });
+    const jointMat = new THREE.MeshStandardMaterial({
+      color: 0x182130,
+      roughness: 0.8,
+      metalness: 0.1,
+    });
+    const jointGeo = new THREE.CylinderGeometry(1.26, 1.26, 0.065, 16);
+
+    for (let i = 0; i < wps.length - 1; i++) {
+      const [x1, z1] = wps[i];
+      const [x2, z2] = wps[i + 1];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const angle = Math.atan2(x2 - x1, z2 - z1);
+
+      const segGeo = new THREE.BoxGeometry(len, 0.06, 2.5);
+      // Scale UVs cleanly without cloning textures
+      const uv = segGeo.attributes.uv;
+      const rep = Math.max(1, Math.round(len / 3.2));
+      for (let k = 0; k < uv.count; k++) {
+        uv.setX(k, uv.getX(k) * rep);
+      }
+      const roadSeg = new THREE.Mesh(segGeo, roadMat);
+      roadSeg.position.set((x1 + x2) / 2, 0.03, (z1 + z2) / 2);
+      roadSeg.rotation.y = angle - Math.PI / 2;
+      roadSeg.receiveShadow = true;
+      this.battleGroup.add(roadSeg);
+
+      const joint = new THREE.Mesh(jointGeo, jointMat);
+      joint.position.set(x1, 0.032, z1);
+      joint.receiveShadow = true;
+      this.battleGroup.add(joint);
+    }
+
+    // Spawn Portal
+    const [sx, sz] = wps[0];
+    const spawnGroup = new THREE.Group();
+    spawnGroup.position.set(sx, 0, sz);
+    this.battleGroup.add(spawnGroup);
+
+    const archMat = new THREE.MeshStandardMaterial({
+      color: 0x7f1d1d,
+      roughness: 0.35,
+      metalness: 0.7,
+    });
+    const pillarGeo = new THREE.BoxGeometry(0.45, 3.1, 0.45);
+    const spL = new THREE.Mesh(pillarGeo, archMat);
+    spL.position.set(-1.3, 1.55, 0);
+    spawnGroup.add(spL);
+    const spR = new THREE.Mesh(pillarGeo, archMat);
+    spR.position.set(1.3, 1.55, 0);
+    spawnGroup.add(spR);
+    const spTop = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.45, 0.6), archMat);
+    spTop.position.set(0, 3.1, 0);
+    spawnGroup.add(spTop);
+
+    const vortexRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.05, 0.08, 8, 22),
+      new THREE.MeshBasicMaterial({ color: 0xf43f5e }),
+    );
+    vortexRing.position.set(0, 1.6, 0);
+    spawnGroup.add(vortexRing);
+    this.battlePortalRings.push(vortexRing);
+
+    // Camera Core Base
+    const [ex, ez] = wps[wps.length - 1];
+    const baseGroup = new THREE.Group();
+    baseGroup.position.set(ex, 0, ez);
+    this.battleGroup.add(baseGroup);
+
+    const citadelBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.6, 2.0, 0.85, 8),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.78 }),
+    );
+    citadelBase.position.y = 0.425;
+    citadelBase.receiveShadow = true;
+    baseGroup.add(citadelBase);
+
+    const crystal = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.85, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 1.0,
+        roughness: 0.15,
+        metalness: 0.6,
+      }),
+    );
+    crystal.position.y = 2.05;
+    baseGroup.add(crystal);
+    this.battleCoreCrystal = crystal;
+
+    // Instanced Perimeter Skyline (Single Draw Call!)
+    const bldgCount = 20;
+    const bldgMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(3.4, 1, 3.4),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.82, metalness: 0.25 }),
+      bldgCount,
+    );
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < bldgCount; i++) {
+      const a = (i / bldgCount) * Math.PI * 2;
+      const dist = 27 + (i % 3) * 5;
+      const h = 6 + (i % 5) * 3.5;
+      dummy.position.set(Math.cos(a) * dist, h / 2, Math.sin(a) * dist * 0.82);
+      dummy.scale.set(1, h, 1);
+      dummy.updateMatrix();
+      bldgMesh.setMatrixAt(i, dummy.matrix);
+    }
+    bldgMesh.computeBoundingSphere();
+    this.battleGroup.add(bldgMesh);
+  }
+
+  private resetBattleState() {
+    this.status = 'idle';
+    this.cash = 420 + this.pendingAdminCashBonus;
+    this.pendingAdminCashBonus = 0;
+    this.baseHp = this.maxBaseHp;
+    this.wave = 0;
+    this.waveActive = false;
+    this.autoWaveCountdown = 0;
+    this.speedMultiplier = 1;
+    this.earnedCoins = 0;
+    this.bankedCoins = 0;
+    this.earnedGems = 0;
+    this.kills = 0;
+    this.skillCooldown = 0;
+    this.spellCooldowns = {
+      meteor_strike: 0,
+      time_freeze: 0,
+      cash_boost: 0,
+      heal_citadel: 0,
+    };
+    const modeLabel = this.endlessMode ? ' · ENDLESS VÔ TẬN' : '';
+    this.announcement = this.isOnlineMatch
+      ? `Phòng ${this.activeRoomCode} (${this.mapConfig.name}${modeLabel}) — Cùng đồng đội thủ thành!`
+      : `${this.mapConfig.name} (${this.mapConfig.difficulty}${modeLabel}) — Đặt Unit rồi nhấn Bắt Đầu Wave`;
+    this.announcementTimer = 3.5;
+    this.lastSkillBanner = null;
+    this.skillBannerTimer = 0;
+    this.cameraShakeTimer = 0;
+    this.cameraShakeStrength = 0;
+    this.setPlacingUnit(null);
+    this.selectPlacedUnit(null);
+  }
+
+  private clearBattleEntities() {
+    for (const u of this.placedUnits) {
+      this.battleGroup.remove(u.rig.group);
+    }
+    this.placedUnits = [];
+
+    for (const e of this.enemies) {
+      this.battleGroup.remove(e.rig.group);
+    }
+    this.enemies = [];
+    this.spawnQueue = [];
+
+    for (const p of this.projectiles) {
+      p.active = false;
+      p.mesh.visible = false;
+    }
+    for (const r of this.ringPool) {
+      r.active = false;
+      r.mesh.visible = false;
+    }
+    for (const pt of this.particlePool) {
+      pt.active = false;
+      pt.mesh.visible = false;
+    }
+    for (const b of this.beamPool) {
+      b.active = false;
+      b.group.visible = false;
+    }
+    for (const n of this.novaPool) {
+      n.active = false;
+      n.group.visible = false;
+    }
+    for (const s of this.slashPool) {
+      s.active = false;
+      s.mesh.visible = false;
+    }
+    for (const tc of this.taiChiPool) {
+      tc.active = false;
+      tc.mesh.visible = false;
+    }
+    for (const dm of this.divineMandalaPool) {
+      dm.active = false;
+      dm.mesh.visible = false;
+    }
+    for (const cr of this.cosmicRodPool) {
+      cr.active = false;
+      cr.group.visible = false;
+    }
+    for (const ac of this.auspiciousCloudPool) {
+      ac.active = false;
+      ac.group.visible = false;
+    }
+    for (const cn of this.cuuNguSealPool) {
+      cn.active = false;
+      cn.group.visible = false;
+    }
+    for (const bs of this.beastStrikePool) {
+      bs.active = false;
+      bs.group.visible = false;
+    }
+  }
+
+  // --- Placement & Selection ---
+
+  private isPlacementPositionValid(unitId: UnitId, x: number, z: number): boolean {
+    const def = UNITS[unitId];
+    if (this.cash < def.deployCost) return false;
+    if (Math.abs(x) > 19 || Math.abs(z) > 15) return false;
+
+    const wps = this.mapConfig.waypoints;
+    for (let i = 0; i < wps.length - 1; i++) {
+      if (distPointToSegment2D(x, z, wps[i][0], wps[i][1], wps[i + 1][0], wps[i + 1][1]) < 1.95) {
+        return false;
+      }
+    }
+
+    for (const u of this.placedUnits) {
+      if (Math.hypot(x - u.x, z - u.z) < 1.85) return false;
+    }
+
+    return true;
+  }
+
+  private updatePlacementPreview() {
+    if (!this.placingUnitId || !this.placementGhostGroup || !this.cursorOnGround) return;
+    const ov = this.unitOverrides[this.placingUnitId];
+    const unitMax = getUnitMaxLevel(this.placingUnitId);
+    const previewLv = Math.max(1, Math.min(Math.max(100, unitMax), Math.floor(ov?.levelBonus ?? 1)));
+    const stats = getUnitStatsAtLevel(
+      this.placingUnitId,
+      previewLv,
+      Math.max(unitMax, previewLv),
+    );
+    const valid = this.isPlacementPositionValid(
+      this.placingUnitId,
+      this.cursorGroundPos.x,
+      this.cursorGroundPos.z,
+    );
+    this.placementValid = valid;
+
+    this.placementGhostGroup.position.set(this.cursorGroundPos.x, 0, this.cursorGroundPos.z);
+
+    this.placementRangeRing.visible = true;
+    this.placementRangeFill.visible = true;
+    this.placementRangeRing.position.set(this.cursorGroundPos.x, 0.06, this.cursorGroundPos.z);
+    this.placementRangeFill.position.set(this.cursorGroundPos.x, 0.05, this.cursorGroundPos.z);
+    this.placementRangeRing.scale.setScalar(stats.range);
+    this.placementRangeFill.scale.setScalar(stats.range);
+
+    const color = valid ? 0x22c55e : 0xef4444;
+    (this.placementRangeRing.material as THREE.MeshBasicMaterial).color.setHex(color);
+    (this.placementRangeFill.material as THREE.MeshBasicMaterial).color.setHex(color);
+  }
+
+  private placeUnitAt(unitId: UnitId, x: number, z: number) {
+    const def = UNITS[unitId];
+    if (!this.isPlacementPositionValid(unitId, x, z)) return;
+
+    this.cash -= def.deployCost;
+    const rig = buildUnitModel(unitId, this.textures);
+    rig.group.position.set(x, 0, z);
+    this.battleGroup.add(rig.group);
+
+    const ov = this.unitOverrides[unitId];
+    const unitMax = getUnitMaxLevel(unitId);
+    const initialLevel = Math.max(1, Math.min(Math.max(100, unitMax), Math.floor(ov?.levelBonus ?? 1)));
+    const customCooldownSec =
+      ov?.attackCooldownSec && ov.attackCooldownSec > 0 ? ov.attackCooldownSec : null;
+
+    const uid = `${this.localPlayerId}_u_${this.nextUnitNum++}_${Date.now().toString(36).slice(-3)}`;
+    const allSkills = getUnitAllSkills(unitId);
+    const entity: PlacedUnitEntity = {
+      uid,
+      unitId,
+      ownerId: this.localPlayerId,
+      ownerName: this.localPlayerName,
+      x,
+      z,
+      level: initialLevel,
+      maxLevelCap: Math.max(unitMax, initialLevel),
+      customCooldownSec,
+      totalInvested: def.deployCost,
+      totalDamageDealt: 0,
+      kills: 0,
+      cooldown: customCooldownSec ? Math.min(0.2, customCooldownSec) : 0.2,
+      skillCooldown: Math.min(2.5, UNIT_SKILLS[unitId].cooldownSec * 0.25),
+      skillCooldowns: allSkills.map((s) => Math.min(2.0, s.cooldownSec * 0.2)),
+      autoSkillCycleIdx: 0,
+      autoSkillStagger: 0,
+      form2Active: false,
+      targetMode: 'first',
+      buffed: false,
+      recoil: 0,
+      spawnAnim: 1.0,
+      rig,
+    };
+    this.refreshUnitLevelVisuals(entity);
+
+    this.placedUnits.push(entity);
+    if (this.isOnlineMatch) {
+      this.callbacks.onOnlineAction?.unitPlace({
+        uid,
+        unitId,
+        x: Number(x.toFixed(2)),
+        z: Number(z.toFixed(2)),
+        level: initialLevel,
+        totalInvested: def.deployCost,
+        attackCooldownSec: customCooldownSec,
+      });
+    }
+
+    this.spawnBurst(x, 0.5, z, new THREE.Color(def.accentColor).getHex(), 8);
+    soundEngine.playPlaceUnit();
+
+    this.setPlacingUnit(null);
+    this.selectPlacedUnit(uid);
+  }
+
+  private syncSelectedRangeVisual(unit: PlacedUnitEntity) {
+    const stats = getUnitStatsAtLevel(unit.unitId, unit.level, unit.maxLevelCap);
+    const accent = new THREE.Color(UNITS[unit.unitId].accentColor);
+    this.selectedRangeGroup.visible = true;
+    this.selectedRangeGroup.position.set(unit.x, 0, unit.z);
+    this.selectedRangeOuter.scale.setScalar(stats.range);
+    this.selectedRangeInner.scale.setScalar(stats.range);
+    this.selectedRangeTicks.scale.setScalar(stats.range);
+    (this.selectedRangeOuter.material as THREE.MeshBasicMaterial).color.copy(accent);
+    (this.selectedRangeInner.material as THREE.MeshBasicMaterial).color.copy(accent);
+  }
+
+  // --- Combat & Simulation ---
+
+  private showAnnouncement(text: string, duration = 2.2) {
+    this.announcement = text;
+    this.announcementTimer = duration;
+  }
+
+  private spawnEnemy(type: EnemyType) {
+    const rig = buildEnemyModel(type, this.textures);
+    const [sx, sz] = this.mapConfig.waypoints[0];
+    rig.group.position.set(sx, 0, sz);
+    this.battleGroup.add(rig.group);
+
+    const def = ENEMIES[type];
+    const waveScale = getEndlessHpMultiplier(this.wave);
+    const coopHpScale = this.isOnlineMatch && this.teammatesCount > 1 ? 1 + (this.teammatesCount - 1) * 0.35 : 1;
+    const maxHp = Math.round(def.maxHp * waveScale * coopHpScale * this.mapConfig.hpMultiplier);
+
+    this.enemies.push({
+      id: this.nextEnemyId++,
+      type,
+      hp: maxHp,
+      maxHp,
+      baseSpeed: def.speed * this.mapConfig.speedMultiplier,
+      waypointIndex: 1,
+      distanceTraveled: 0,
+      slowTimer: 0,
+      slowAmount: 0,
+      hitFlashTimer: 0,
+      bobPhase: Math.random() * Math.PI * 2,
+      rig,
+    });
+  }
+
+  private fireProjectile(
+    unit: PlacedUnitEntity,
+    target: EnemyEntity,
+    stats: ReturnType<typeof getUnitStatsAtLevel>,
+  ) {
+    const slot = this.projectiles.find((p) => !p.active);
+    if (!slot) return;
+
+    const def = UNITS[unit.unitId];
+    const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
+    slot.active = true;
+    slot.targetEnemyId = target.id;
+    slot.lastTargetPos.copy(target.rig.group.position);
+    slot.lastTargetPos.y += 0.7;
+    slot.pos.set(unit.x, 1.25, unit.z);
+    slot.speed = 26;
+    slot.damage = stats.damage * form2Mult;
+    slot.aoeRadius = stats.aoeRadius;
+    slot.slowFactor = stats.slowFactor;
+    slot.slowDuration = def.slowDuration ?? 0;
+    slot.sourceUnitUid = unit.uid;
+
+    slot.mesh.position.copy(slot.pos);
+    (slot.mesh.material as THREE.MeshBasicMaterial).color.setHex(
+      unit.form2Active ? 0xf8fafc : def.projectileColor,
+    );
+    slot.mesh.scale.setScalar(
+      unit.form2Active ? 1.85 : stats.aoeRadius > 0 ? 1.45 : 1.0,
+    );
+    slot.mesh.visible = true;
+
+    unit.recoil = 1.0;
+
+    if (unit.unitId.includes('speakerman')) soundEngine.playShot('sonic');
+    else if (unit.unitId.startsWith('titan_')) soundEngine.playShot('heavy');
+    else soundEngine.playShot('laser');
+  }
+
+  private damageEnemy(enemy: EnemyEntity, dmg: number, sourceUnitUid: string) {
+    if (enemy.hp <= 0) return;
+    enemy.hp -= dmg;
+    enemy.hitFlashTimer = 0.09;
+
+    const source = this.placedUnits.find((u) => u.uid === sourceUnitUid);
+    if (source) {
+      source.totalDamageDealt += dmg;
+    }
+
+    if (enemy.hp <= 0) {
+      if (source) {
+        source.kills += 1;
+        if (
+          source.unitId === 'so_tan' &&
+          !source.form2Active &&
+          source.kills >= SO_TAN_FORM2_KILLS_REQUIRED
+        ) {
+          this.activateSoTanForm2(source);
+        }
+      }
+      const def = ENEMIES[enemy.type];
+      this.cash += def.rewardCash;
+      this.earnedCoins += def.rewardCoins;
+      this.kills += 1;
+      this.spawnBurst(
+        enemy.rig.group.position.x,
+        0.7,
+        enemy.rig.group.position.z,
+        enemy.type === 'boss' ? 0xfacc15 : 0xf8fafc,
+        enemy.type === 'boss' ? 14 : 6,
+      );
+      soundEngine.playFlushDefeat();
+    }
+  }
+
+  private spawnBeam(
+    x: number,
+    z: number,
+    maxWidth: number,
+    primaryColor: number,
+    secondaryColor: number,
+    maxAge = 0.55,
+    delay = 0,
+  ) {
+    const slot = this.beamPool.find((b) => !b.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = maxAge;
+    slot.delay = delay;
+    slot.maxWidth = maxWidth;
+    slot.group.position.set(x, 0, z);
+    slot.group.scale.set(0.15, 1, 0.15);
+    (slot.outerMesh.material as THREE.MeshBasicMaterial).color.setHex(primaryColor);
+    (slot.outerMesh.material as THREE.MeshBasicMaterial).opacity = 0.72;
+    (slot.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(secondaryColor);
+    (slot.coreMesh.material as THREE.MeshBasicMaterial).opacity = 0.95;
+    slot.group.visible = delay <= 0;
+  }
+
+  private spawnNova(
+    x: number,
+    y: number,
+    z: number,
+    maxRadius: number,
+    primaryColor: number,
+    secondaryColor: number,
+    maxAge = 0.62,
+    delay = 0,
+  ) {
+    const slot = this.novaPool.find((n) => !n.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = maxAge;
+    slot.delay = delay;
+    slot.maxRadius = maxRadius;
+    slot.group.position.set(x, y, z);
+    slot.group.scale.setScalar(0.2);
+    (slot.outerMesh.material as THREE.MeshBasicMaterial).color.setHex(primaryColor);
+    (slot.outerMesh.material as THREE.MeshBasicMaterial).opacity = 0.75;
+    (slot.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(secondaryColor);
+    (slot.coreMesh.material as THREE.MeshBasicMaterial).opacity = 0.92;
+    slot.group.visible = delay <= 0;
+  }
+
+  private spawnSlashArc(
+    x: number,
+    y: number,
+    z: number,
+    maxRadius: number,
+    color: number,
+    tiltX: number,
+    tiltZ: number,
+    spinSpeed = 12,
+    delay = 0,
+  ) {
+    const slot = this.slashPool.find((s) => !s.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 0.48;
+    slot.delay = delay;
+    slot.maxRadius = maxRadius;
+    slot.spinSpeed = spinSpeed;
+    slot.mesh.position.set(x, y, z);
+    slot.mesh.rotation.set(tiltX, Math.random() * Math.PI * 2, tiltZ);
+    slot.mesh.scale.setScalar(0.4);
+    (slot.mesh.material as THREE.MeshBasicMaterial).color.setHex(color);
+    (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.95;
+    slot.mesh.visible = delay <= 0;
+  }
+
+  private spawnTaiChiDomain(x: number, z: number, maxRadius: number, maxAge = 1.05) {
+    const slot = this.taiChiPool.find((t) => !t.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = maxAge;
+    slot.maxRadius = maxRadius;
+    slot.mesh.position.set(x, 0.08, z);
+    slot.mesh.rotation.z = 0;
+    slot.mesh.scale.setScalar(0.3);
+    (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.96;
+    slot.mesh.visible = true;
+  }
+
+  private spawnDivineMandala(x: number, z: number, maxRadius: number, maxAge = 1.4) {
+    const slot = this.divineMandalaPool.find((d) => !d.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = maxAge;
+    slot.maxRadius = maxRadius;
+    slot.mesh.position.set(x, 0.11, z);
+    slot.mesh.rotation.z = 0;
+    slot.mesh.scale.setScalar(0.35);
+    (slot.mesh.material as THREE.MeshBasicMaterial).opacity = 0.98;
+    slot.mesh.visible = true;
+  }
+
+  private spawnCosmicRod(x: number, z: number) {
+    const slot = this.cosmicRodPool.find((r) => !r.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 1.65;
+    slot.targetX = x;
+    slot.targetZ = z;
+    slot.group.position.set(x, 0, z);
+    slot.rodGroup.position.set(0, 32, 0);
+    slot.rodGroup.rotation.set(0, 0, 0);
+    slot.portalMesh.scale.setScalar(0.35);
+    (slot.portalMesh.material as THREE.MeshBasicMaterial).opacity = 0.96;
+    slot.rodGroup.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const m = obj as THREE.Mesh;
+        (m.material as THREE.MeshBasicMaterial).opacity = 0.96;
+      }
+    });
+    slot.group.visible = true;
+  }
+
+  private spawnAuspiciousCloudRod(
+    x: number,
+    z: number,
+    startY = 10.5,
+    cloudColor = 0xf9a8d4,
+    rodColor = 0xfde047,
+    delay = 0,
+  ) {
+    const slot = this.auspiciousCloudPool.find((c) => !c.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 1.08;
+    slot.delay = delay;
+    slot.startY = startY;
+    slot.targetY = 2.1;
+    slot.group.position.set(x, 0, z);
+    slot.cloudGroup.position.set(0, startY + 2.4, 0);
+    slot.cloudGroup.scale.setScalar(0.45);
+    slot.rodGroup.position.set(0, startY, 0);
+    slot.rodGroup.rotation.y = Math.random() * Math.PI * 2;
+    for (let i = 0; i < slot.cloudMeshes.length; i++) {
+      const mat = slot.cloudMeshes[i].material as THREE.MeshBasicMaterial;
+      mat.color.setHex(i % 2 === 0 ? 0xfef08a : cloudColor);
+      mat.opacity = 0.85;
+    }
+    for (let i = 0; i < slot.rodMeshes.length; i++) {
+      const mat = slot.rodMeshes[i].material as THREE.MeshBasicMaterial;
+      if (i === 0 || i === 3) mat.color.setHex(rodColor);
+      mat.opacity = 0.96;
+    }
+    slot.group.visible = delay <= 0;
+  }
+
+  private spawnCuuNguSeal(x: number, z: number, maxRadius: number, maxAge = 1.48) {
+    const slot = this.cuuNguSealPool.find((c) => !c.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = maxAge;
+    slot.maxRadius = maxRadius;
+    slot.group.position.set(x, 0.14, z);
+    slot.group.scale.setScalar(0.32);
+    (slot.discMesh.material as THREE.MeshBasicMaterial).opacity = 0.98;
+    for (const tm of slot.torusRings) {
+      (tm.material as THREE.MeshBasicMaterial).opacity = 0.92;
+    }
+    slot.group.visible = true;
+  }
+
+  private spawnBeastStrike(
+    sx: number,
+    sy: number,
+    sz: number,
+    ex: number,
+    ey: number,
+    ez: number,
+    coreColor: number,
+    haloColor: number,
+    delay = 0,
+    orbitSpin = 1.2,
+  ) {
+    const slot = this.beastStrikePool.find((b) => !b.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 0.68;
+    slot.delay = delay;
+    slot.startX = sx;
+    slot.startY = sy;
+    slot.startZ = sz;
+    slot.endX = ex;
+    slot.endY = ey;
+    slot.endZ = ez;
+    slot.orbitSpin = orbitSpin;
+    slot.group.position.set(sx, sy, sz);
+    slot.group.scale.setScalar(0.7);
+    (slot.coreMesh.material as THREE.MeshBasicMaterial).color.setHex(coreColor);
+    (slot.coreMesh.material as THREE.MeshBasicMaterial).opacity = 0.98;
+    (slot.haloMesh.material as THREE.MeshBasicMaterial).color.setHex(haloColor);
+    (slot.haloMesh.material as THREE.MeshBasicMaterial).opacity = 0.92;
+    (slot.trailMesh.material as THREE.MeshBasicMaterial).color.setHex(coreColor);
+    (slot.trailMesh.material as THREE.MeshBasicMaterial).opacity = 0.78;
+    slot.group.visible = delay <= 0;
+  }
+
+  private activateSoTanForm2(unit: PlacedUnitEntity) {
+    if (unit.form2Active) return;
+    unit.form2Active = true;
+    if (unit.rig.form2Group) {
+      unit.rig.form2Group.visible = true;
+    }
+    unit.rig.auraBase.scale.setScalar(1.55);
+    (unit.rig.auraBase.material as THREE.MeshBasicMaterial).color.setHex(0xffffff);
+    unit.spawnAnim = 1.0;
+
+    // Reset Form 2 skill cooldowns immediately so players can unleash the 3 new skills right away!
+    const allSkills = getUnitAllSkills(unit.unitId);
+    for (let i = 0; i < allSkills.length; i++) {
+      if (allSkills[i].requiresForm2) {
+        unit.skillCooldowns[i] = 0;
+      }
+    }
+
+    // Epic Awakening VFX
+    this.spawnCuuNguSeal(unit.x, unit.z, 7.6, 1.7);
+    this.spawnDivineMandala(unit.x, unit.z, 8.8, 1.8);
+    this.spawnBeam(unit.x, unit.z, 2.3, 0xffffff, 0xfacc15, 1.15, 0);
+    this.spawnNova(unit.x, 1.5, unit.z, 5.2, 0xffffff, 0xfde047, 0.9, 0);
+    const beastColors = [0x38bdf8, 0xf8fafc, 0xfb7185, 0x4ade80];
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const bx = unit.x + Math.cos(a) * 2.2;
+      const bz = unit.z + Math.sin(a) * 2.2;
+      this.spawnBeam(bx, bz, 1.1, beastColors[i], 0xffffff, 0.9, i * 0.05);
+      this.spawnShockRing(bx, bz, 3.8, beastColors[i]);
+    }
+    this.spawnShockRing(unit.x, unit.z, 8.5, 0xffffff);
+    this.spawnShockRing(unit.x, unit.z, 6.2, 0xfde047);
+    this.spawnBurst(unit.x, 1.8, unit.z, 0xffffff, 18);
+    this.spawnBurst(unit.x, 1.8, unit.z, 0xfacc15, 14);
+
+    this.cameraShakeTimer = 0.55;
+    this.cameraShakeStrength = 0.45;
+    soundEngine.playUnitSkill('so_tan_form2_supreme');
+    this.showAnnouncement(
+      `SỞ TÂN ĐẠT ${SO_TAN_FORM2_KILLS_REQUIRED} MẠNG — THỨC TỈNH FORM 2 (+${SO_TAN_FORM2_BONUS_PCT}% ST · ĐÔI CÁNH TRẮNG · TỨ THÁNH THÚ)!`,
+      4.2,
+    );
+    if (this.selectedUnitUid === unit.uid) {
+      this.emitBattleSnapshot(true);
+    }
+  }
+
+  private playSkillVfx(
+    effectType: SkillEffectType,
+    unit: PlacedUnitEntity,
+    tx: number,
+    tz: number,
+    aoeRadius: number,
+    primaryColor: number,
+    secondaryColor: number,
+    damage: number,
+  ) {
+    const r = Math.max(2.6, aoeRadius);
+    if (damage >= 5_000_000) {
+      this.cameraShakeTimer =
+        damage >= 1e30 ? 0.68 : damage >= 1_000_000_000_000 ? 0.56 : 0.32;
+      this.cameraShakeStrength =
+        damage >= 1e30
+          ? 0.68
+          : damage >= 1_000_000_000_000
+            ? 0.56
+            : damage >= 100_000_000
+              ? 0.44
+              : damage >= 30_000_000
+                ? 0.32
+                : 0.18;
+    }
+
+    if (effectType === 'so_tan_cosmic_rod') {
+      // Cosmic Heavenly Mandate Golden Fishing Rod descending directly from outer space!
+      this.spawnCosmicRod(tx, tz);
+      this.spawnBeam(tx, tz, r * 0.58, 0xfacc15, 0xffffff, 1.32, 0.22);
+      this.spawnTaiChiDomain(tx, tz, r * 1.35, 1.58);
+      this.spawnDivineMandala(tx, tz, r * 1.5, 1.65);
+      this.spawnDivineMandala(unit.x, unit.z, 4.6, 1.25);
+
+      const tuThanhColors = [0x38bdf8, 0xf8fafc, 0xfb7185, 0x4ade80];
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const dist = r * 0.54;
+        const bx = tx + Math.cos(ang) * dist;
+        const bz = tz + Math.sin(ang) * dist;
+        const col = tuThanhColors[i];
+        const delay = 0.24 + i * 0.06;
+        this.spawnBeam(bx, bz, r * 0.34, col, 0xfde047, 0.92, delay);
+        this.spawnNova(bx, 0.95, bz, r * 0.52, col, 0xffffff, 0.72, delay + 0.03);
+        this.spawnShockRing(bx, bz, r * 0.75, col);
+      }
+
+      this.spawnNova(tx, 1.35, tz, r * 0.95, 0xfacc15, 0xffffff, 0.96, 0.28);
+      this.spawnNova(tx, 2.0, tz, r * 0.65, 0xc084fc, 0x38bdf8, 0.85, 0.34);
+      this.spawnSlashArc(tx, 1.4, tz, r * 1.18, 0xfde047, 0.4, -0.4, 24, 0.22);
+      this.spawnSlashArc(tx, 1.9, tz, r * 1.05, 0xc084fc, -0.4, 0.4, -26, 0.28);
+      this.spawnSlashArc(tx, 0.85, tz, r * 1.22, 0x38bdf8, Math.PI / 2, 0, 16, 0.32);
+
+      this.spawnShockRing(tx, tz, r * 1.55, 0x38bdf8);
+      this.spawnShockRing(tx, tz, r * 1.25, 0xfacc15);
+      this.spawnShockRing(tx, tz, r * 0.95, 0xc084fc);
+      this.spawnShockRing(0, 0, 22, 0x7dd3fc);
+
+      this.spawnBurst(tx, 1.7, tz, 0xfacc15, 16);
+      this.spawnBurst(tx, 1.7, tz, 0xc084fc, 12);
+      this.spawnBurst(tx, 1.5, tz, 0x38bdf8, 12);
+    } else if (effectType === 'so_tan_cuu_ngu') {
+      // Cửu Ngũ Chí Tôn Điếu: 9-Ring Imperial Seal + 5 Golden Sovereign Sky Pillars + Cosmic Rod!
+      this.spawnCuuNguSeal(tx, tz, r * 1.48, 1.65);
+      this.spawnDivineMandala(tx, tz, r * 1.32, 1.5);
+      this.spawnCosmicRod(tx, tz);
+      this.spawnBeam(tx, tz, r * 0.62, 0xfde047, 0xffffff, 1.25, 0.14);
+
+      // 5 Sovereign Pillars (Ngũ Đế) in pentagram formation
+      const fiveColors = [0xfde047, 0xf97316, 0x38bdf8, 0xfef08a, 0xfb7185];
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2 - Math.PI / 2;
+        const dist = r * 0.56;
+        const bx = tx + Math.cos(ang) * dist;
+        const bz = tz + Math.sin(ang) * dist;
+        const col = fiveColors[i];
+        const delay = 0.08 + i * 0.06;
+        this.spawnBeam(bx, bz, r * 0.32, col, 0xffffff, 0.95, delay);
+        this.spawnNova(bx, 0.9, bz, r * 0.45, col, 0xfde047, 0.72, delay + 0.02);
+        this.spawnShockRing(bx, bz, r * 0.68, col);
+      }
+
+      // 9 Expanding Imperial Golden Slash Rings (Cửu Long Triều Tông)
+      for (let k = 0; k < 6; k++) {
+        const y = 0.8 + k * 0.52;
+        const col = k % 2 === 0 ? 0xfde047 : 0xf97316;
+        this.spawnSlashArc(tx, y, tz, r * (1.28 - k * 0.09), col, 0.25 * (k % 2 === 0 ? 1 : -1), 0.15, (k % 2 === 0 ? 1 : -1) * (18 + k * 2), k * 0.045);
+      }
+
+      this.spawnNova(tx, 1.4, tz, r * 0.95, 0xfde047, 0xffffff, 0.96, 0.22);
+      this.spawnShockRing(tx, tz, r * 1.65, 0xfde047);
+      this.spawnShockRing(tx, tz, r * 1.3, 0xf97316);
+      this.spawnShockRing(tx, tz, r * 0.95, 0xffffff);
+      this.spawnBurst(tx, 1.8, tz, 0xfde047, 18);
+      this.spawnBurst(tx, 1.6, tz, 0xf97316, 14);
+    } else if (effectType === 'so_tan_tuong_van') {
+      // Tường Vân Thập Bát Điếu: Auspicious Rainbow Clouds + 18 Descending Golden Rods!
+      this.spawnDivineMandala(tx, tz, r * 1.5, 1.65);
+      this.spawnCuuNguSeal(tx, tz, r * 1.25, 1.4);
+
+      const cloudPalette = [0xf472b6, 0x38bdf8, 0xfde047, 0xc084fc, 0x4ade80];
+      // 18 Auspicious Clouds & Golden Rods spiraling inward across the target zone
+      for (let i = 0; i < 18; i++) {
+        const ringRatio = i < 6 ? 0.24 : i < 12 ? 0.56 : 0.86;
+        const ang = (i / 6) * Math.PI * 2 + (i >= 6 ? 0.45 : 0) + (i >= 12 ? 0.25 : 0);
+        const rx = tx + Math.cos(ang) * (r * ringRatio);
+        const rz = tz + Math.sin(ang) * (r * ringRatio);
+        const delay = i * 0.032;
+        const cCol = cloudPalette[i % cloudPalette.length];
+        this.spawnAuspiciousCloudRod(rx, rz, 10.2 + (i % 3) * 1.2, cCol, 0xfde047, delay);
+        if (i % 3 === 0) {
+          this.spawnShockRing(rx, rz, r * 0.55, cCol);
+          this.spawnNova(rx, 0.85, rz, r * 0.36, cCol, 0xfef08a, 0.58, delay + 0.34);
+        }
+      }
+
+      this.spawnBeam(tx, tz, r * 0.44, 0xfef08a, 0xf472b6, 1.15, 0.16);
+      this.spawnSlashArc(tx, 1.3, tz, r * 1.18, 0xf472b6, Math.PI / 2, 0, 18, 0.12);
+      this.spawnSlashArc(tx, 1.8, tz, r * 1.05, 0xfde047, 0.35, -0.35, -20, 0.2);
+      this.spawnShockRing(tx, tz, r * 1.6, 0xfef08a);
+      this.spawnShockRing(tx, tz, r * 1.25, 0xf472b6);
+      this.spawnBurst(tx, 1.6, tz, 0xfef08a, 16);
+      this.spawnBurst(tx, 1.6, tz, 0xf472b6, 14);
+    } else if (effectType === 'so_tan_form2_dragon') {
+      // [Form 2] Thanh Long Huyền Vũ · Phá Thiên Điếu: Azure Dragon + Emerald Tortoise Flying Strikes + Vortex!
+      this.spawnCuuNguSeal(tx, tz, r * 1.45, 1.65);
+      this.spawnTaiChiDomain(tx, tz, r * 1.5, 1.65);
+      this.spawnCosmicRod(tx, tz);
+
+      // Flying Azure Dragon & Emerald Tortoise spirit strikes from Sở Tân's wings into target!
+      this.spawnBeastStrike(unit.x - 1.1, 2.2, unit.z, tx, 1.2, tz, 0x38bdf8, 0xfde047, 0, 1.8);
+      this.spawnBeastStrike(unit.x + 1.1, 1.4, unit.z, tx, 1.1, tz, 0x4ade80, 0xffffff, 0.08, -1.8);
+      this.spawnBeastStrike(tx - r * 0.5, 9.0, tz - r * 0.5, tx, 1.0, tz, 0x38bdf8, 0x22d3ee, 0.16, 2.2);
+      this.spawnBeastStrike(tx + r * 0.5, 9.0, tz + r * 0.5, tx, 1.0, tz, 0x4ade80, 0xfde047, 0.22, -2.2);
+
+      this.spawnBeam(tx, tz, r * 0.58, 0x38bdf8, 0xffffff, 1.28, 0.18);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        const bx = tx + Math.cos(a) * (r * 0.54);
+        const bz = tz + Math.sin(a) * (r * 0.54);
+        const col = i % 2 === 0 ? 0x38bdf8 : 0x4ade80;
+        this.spawnBeam(bx, bz, r * 0.34, col, 0xffffff, 0.96, 0.12 + i * 0.05);
+        this.spawnNova(bx, 1.0, bz, r * 0.48, col, 0xfef08a, 0.72, 0.14 + i * 0.05);
+      }
+
+      this.spawnNova(tx, 1.5, tz, r * 0.95, 0x38bdf8, 0x4ade80, 0.92, 0.22);
+      this.spawnSlashArc(tx, 1.4, tz, r * 1.25, 0x38bdf8, 0.42, -0.42, 26, 0.08);
+      this.spawnSlashArc(tx, 1.8, tz, r * 1.18, 0x4ade80, -0.42, 0.42, -26, 0.14);
+      this.spawnShockRing(tx, tz, r * 1.65, 0x38bdf8);
+      this.spawnShockRing(tx, tz, r * 1.3, 0x4ade80);
+      this.spawnShockRing(0, 0, 22, 0x22d3ee);
+      this.spawnBurst(tx, 1.8, tz, 0x38bdf8, 18);
+      this.spawnBurst(tx, 1.8, tz, 0x4ade80, 14);
+    } else if (effectType === 'so_tan_form2_phoenix_tiger') {
+      // [Form 2] Chu Tước Bạch Hổ · Phần Hoang Trảm: Vermilion Phoenix Flames + Platinum Tiger Cross-Cleave!
+      this.spawnDivineMandala(tx, tz, r * 1.58, 1.68);
+      this.spawnDivineMandala(unit.x, unit.z, 5.2, 1.3);
+
+      // Flying Vermilion Phoenix & White Tiger spirit strikes!
+      this.spawnBeastStrike(unit.x + 1.1, 2.3, unit.z, tx, 1.4, tz, 0xfb7185, 0xfde047, 0, 2.0);
+      this.spawnBeastStrike(unit.x - 1.1, 1.4, unit.z, tx, 1.1, tz, 0xf8fafc, 0xfb7185, 0.06, -2.0);
+      this.spawnBeastStrike(tx, 11.5, tz - r * 0.6, tx, 1.0, tz, 0xfb7185, 0xffffff, 0.14, 2.4);
+      this.spawnBeastStrike(tx, 11.5, tz + r * 0.6, tx, 1.0, tz, 0xf8fafc, 0xfde047, 0.18, -2.4);
+
+      // Cross-heaven Phoenix + Tiger Crescent Slashes
+      this.spawnSlashArc(tx, 1.4, tz, r * 1.32, 0xfb7185, 0.65, -0.65, 28, 0.02);
+      this.spawnSlashArc(tx, 1.4, tz, r * 1.32, 0xf8fafc, -0.65, 0.65, -28, 0.05);
+      this.spawnSlashArc(tx, 2.1, tz, r * 1.18, 0xfde047, 0.35, 0.55, 24, 0.1);
+      this.spawnSlashArc(tx, 0.9, tz, r * 1.35, 0xfb7185, Math.PI / 2, 0, -20, 0.14);
+
+      this.spawnBeam(tx, tz, r * 0.6, 0xfb7185, 0xffffff, 1.2, 0.1);
+      this.spawnNova(tx, 1.4, tz, r * 0.98, 0xfb7185, 0xffffff, 0.95, 0.14);
+      this.spawnNova(tx, 2.1, tz, r * 0.72, 0xf8fafc, 0xfde047, 0.85, 0.22);
+
+      // Auspicious blazing feathers / rods
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        this.spawnAuspiciousCloudRod(
+          tx + Math.cos(a) * (r * 0.58),
+          tz + Math.sin(a) * (r * 0.58),
+          9.5,
+          0xfb7185,
+          0xf8fafc,
+          0.08 + i * 0.04,
+        );
+      }
+
+      this.spawnShockRing(tx, tz, r * 1.7, 0xfb7185);
+      this.spawnShockRing(tx, tz, r * 1.35, 0xf8fafc);
+      this.spawnShockRing(tx, tz, r * 1.0, 0xfde047);
+      this.spawnBurst(tx, 1.8, tz, 0xfb7185, 18);
+      this.spawnBurst(tx, 1.8, tz, 0xf8fafc, 16);
+    } else if (effectType === 'so_tan_form2_supreme') {
+      // [Form 2] Thái Cổ Tứ Thánh · Vạn Pháp Quy Nhất: ALL VFX Converge!
+      this.spawnCosmicRod(tx, tz);
+      this.spawnCuuNguSeal(tx, tz, r * 1.65, 1.85);
+      this.spawnDivineMandala(tx, tz, r * 1.75, 1.9);
+      this.spawnTaiChiDomain(tx, tz, r * 1.45, 1.85);
+      this.spawnDivineMandala(unit.x, unit.z, 5.8, 1.45);
+
+      // All 4 Sacred Beasts streak from Sở Tân into the sky & slam target!
+      const beastCols: [number, number][] = [
+        [0x38bdf8, 0xfde047], // Thanh Long
+        [0xf8fafc, 0x38bdf8], // Bạch Hổ
+        [0xfb7185, 0xfde047], // Chu Tước
+        [0x4ade80, 0xffffff], // Huyền Vũ
+      ];
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const bx = tx + Math.cos(a) * (r * 0.55);
+        const bz = tz + Math.sin(a) * (r * 0.55);
+        const [c1, c2] = beastCols[i];
+        this.spawnBeastStrike(unit.x, 2.0, unit.z, bx, 1.1, bz, c1, c2, i * 0.05, i % 2 === 0 ? 2 : -2);
+        this.spawnBeam(bx, bz, r * 0.4, c1, 0xffffff, 1.18, 0.16 + i * 0.05);
+        this.spawnNova(bx, 1.0, bz, r * 0.56, c1, c2, 0.82, 0.2 + i * 0.05);
+        this.spawnShockRing(bx, bz, r * 0.85, c1);
+      }
+
+      // 12 Rainbow Auspicious Cloud Golden Rods raining around outer circle!
+      const cloudPalette = [0xfde047, 0xfb7185, 0x38bdf8, 0x4ade80, 0xc084fc, 0xf8fafc];
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const dist = r * (i % 2 === 0 ? 0.78 : 0.42);
+        this.spawnAuspiciousCloudRod(
+          tx + Math.cos(a) * dist,
+          tz + Math.sin(a) * dist,
+          11.2,
+          cloudPalette[i % cloudPalette.length],
+          0xfde047,
+          0.08 + i * 0.03,
+        );
+      }
+
+      this.spawnBeam(tx, tz, r * 0.7, 0xfde047, 0xffffff, 1.45, 0.2);
+      this.spawnNova(tx, 1.5, tz, r * 1.08, 0xfde047, 0xffffff, 1.05, 0.26);
+      this.spawnNova(tx, 2.2, tz, r * 0.78, 0xc084fc, 0x38bdf8, 0.92, 0.34);
+      this.spawnSlashArc(tx, 1.4, tz, r * 1.38, 0xfde047, 0.5, -0.5, 28, 0.14);
+      this.spawnSlashArc(tx, 1.9, tz, r * 1.25, 0xc084fc, -0.5, 0.5, -28, 0.2);
+      this.spawnSlashArc(tx, 0.9, tz, r * 1.42, 0xf8fafc, Math.PI / 2, 0, 18, 0.24);
+
+      this.spawnShockRing(tx, tz, r * 1.8, 0xfde047);
+      this.spawnShockRing(tx, tz, r * 1.45, 0xc084fc);
+      this.spawnShockRing(0, 0, 24, 0x38bdf8);
+      this.spawnBurst(tx, 1.9, tz, 0xfde047, 20);
+      this.spawnBurst(tx, 1.9, tz, 0xf8fafc, 16);
+      this.spawnBurst(tx, 1.7, tz, 0xc084fc, 14);
+    } else if (effectType === 'divine_trinity') {
+      // Phase 1: Thái Cực Vô Địch + Divine Lotus Mandala counter-rotating realms on ground
+      this.spawnTaiChiDomain(tx, tz, r * 1.25, 1.35);
+      this.spawnDivineMandala(tx, tz, r * 1.45, 1.45);
+      this.spawnDivineMandala(unit.x, unit.z, 4.2, 1.15);
+
+      // Phase 2: Nhất Hoạ Khai Thiên — colossal radiant central sky pillar & dual sky-cleaving slash arcs
+      this.spawnBeam(tx, tz, r * 0.48, 0xfef08a, 0xffffff, 0.95, 0);
+      this.spawnSlashArc(tx, 1.65, tz, r * 1.18, 0xfef08a, 0.45, -0.45, 20, 0);
+      this.spawnSlashArc(tx, 1.9, tz, r * 1.05, 0x38bdf8, -0.45, 0.45, -22, 0.04);
+
+      // Phase 3: Tam Huyền Chân Tổ — 3 tri-colored primordial pillars + novas (Gold, Jade, Sapphire Cyan)
+      const triColors = [0xfacc15, 0x4ade80, 0x38bdf8];
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 - Math.PI / 2;
+        const dist = r * 0.52;
+        const bx = tx + Math.cos(ang) * dist;
+        const bz = tz + Math.sin(ang) * dist;
+        const c = triColors[i];
+        const delay = 0.06 + i * 0.07;
+        this.spawnBeam(bx, bz, r * 0.36, c, 0xffffff, 0.82, delay);
+        this.spawnNova(bx, 0.9, bz, r * 0.52, c, 0xfef08a, 0.68, delay + 0.02);
+        this.spawnShockRing(bx, bz, r * 0.72, c);
+      }
+
+      // Grand center cosmic twin novas + multi-axis divine lotus slashes + 4 shockrings + 36 sparks
+      this.spawnNova(tx, 1.15, tz, r * 0.88, primaryColor, 0xffffff, 0.9, 0.05);
+      this.spawnNova(tx, 1.85, tz, r * 0.58, secondaryColor, 0x4ade80, 0.78, 0.14);
+      this.spawnSlashArc(tx, 0.95, tz, r * 1.08, secondaryColor, Math.PI / 2, 0, 14, 0.06);
+      this.spawnSlashArc(tx, 1.25, tz, r * 0.92, 0x4ade80, Math.PI / 2, 0, -16, 0.12);
+      this.spawnSlashArc(tx, 2.15, tz, r * 0.72, 0xfef08a, 0.28, 0.55, 22, 0.16);
+      this.spawnSlashArc(tx, 2.15, tz, r * 0.72, 0x38bdf8, -0.28, -0.55, -22, 0.18);
+
+      this.spawnShockRing(tx, tz, r * 1.4, secondaryColor);
+      this.spawnShockRing(tx, tz, r * 1.12, primaryColor);
+      this.spawnShockRing(tx, tz, r * 0.85, 0x4ade80);
+      this.spawnShockRing(unit.x, unit.z, 4.4, secondaryColor);
+
+      this.spawnBurst(tx, 1.5, tz, primaryColor, 14);
+      this.spawnBurst(tx, 1.5, tz, secondaryColor, 12);
+      this.spawnBurst(tx, 1.6, tz, 0x4ade80, 10);
+    } else if (effectType === 'tai_chi_supreme') {
+      // Thái Cực Vô Địch rotating Yin-Yang Domain on the ground
+      this.spawnTaiChiDomain(tx, tz, r * 1.15, 1.1);
+      // Tam Thần Điếu: 3 colossal golden-cyan sacred pillars in triangle formation
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 - Math.PI / 2;
+        const bx = tx + Math.cos(ang) * (r * 0.45);
+        const bz = tz + Math.sin(ang) * (r * 0.45);
+        this.spawnBeam(bx, bz, r * 0.34, primaryColor, secondaryColor, 0.72, i * 0.07);
+        this.spawnShockRing(bx, bz, r * 0.65, i % 2 === 0 ? primaryColor : secondaryColor);
+      }
+      // Central Golden-Cyan Nova + Multi-angle Crescent Slashes
+      this.spawnNova(tx, 1.0, tz, r * 0.78, primaryColor, 0xffffff, 0.8, 0.04);
+      this.spawnNova(tx, 1.6, tz, r * 0.5, secondaryColor, primaryColor, 0.68, 0.12);
+      this.spawnSlashArc(tx, 1.0, tz, r * 0.95, primaryColor, Math.PI / 2, 0, 10, 0);
+      this.spawnSlashArc(tx, 1.4, tz, r * 0.76, secondaryColor, 0.35, -0.35, -16, 0.06);
+      this.spawnSlashArc(tx, 1.4, tz, r * 0.76, primaryColor, -0.35, 0.35, 16, 0.1);
+      this.spawnShockRing(tx, tz, r * 1.25, primaryColor);
+      this.spawnShockRing(tx, tz, r * 0.92, secondaryColor);
+      this.spawnShockRing(unit.x, unit.z, 3.6, primaryColor);
+      this.spawnBurst(tx, 1.3, tz, primaryColor, 20);
+      this.spawnBurst(tx, 1.3, tz, secondaryColor, 14);
+    } else if (effectType === 'nuke') {
+      this.spawnNova(tx, 0.7, tz, r * 0.72, primaryColor, secondaryColor, 0.75, 0);
+      this.spawnNova(tx, 1.4, tz, r * 0.45, secondaryColor, 0xffffff, 0.62, 0.08);
+      this.spawnBeam(tx, tz, r * 0.42, primaryColor, secondaryColor, 0.68, 0);
+      this.spawnShockRing(tx, tz, r * 0.65, secondaryColor);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnShockRing(tx, tz, r * 1.25, secondaryColor);
+      this.spawnBurst(tx, 1.1, tz, primaryColor, 18);
+      this.spawnBurst(tx, 1.4, tz, secondaryColor, 12);
+    } else if (effectType === 'orbital_carpet') {
+      for (let i = 0; i < 4; i++) {
+        const angle = (i / 4) * Math.PI * 2 + 0.4;
+        const dist = i === 0 ? 0 : r * 0.46;
+        const bx = tx + Math.cos(angle) * dist;
+        const bz = tz + Math.sin(angle) * dist;
+        const delay = i * 0.08;
+        this.spawnBeam(bx, bz, r * 0.32, primaryColor, secondaryColor, 0.56, delay);
+        this.spawnNova(bx, 0.6, bz, r * 0.48, primaryColor, secondaryColor, 0.52, delay + 0.03);
+        this.spawnShockRing(bx, bz, r * 0.75, i % 2 === 0 ? primaryColor : secondaryColor);
+      }
+      this.spawnBurst(tx, 1.2, tz, secondaryColor, 20);
+    } else if (effectType === 'time_stop') {
+      this.spawnBeam(tx, tz, r * 0.35, primaryColor, secondaryColor, 0.65, 0);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnShockRing(tx, tz, r * 0.72, secondaryColor);
+      this.spawnSlashArc(tx, 0.55, tz, r * 0.85, primaryColor, Math.PI / 2, 0, 8, 0);
+      this.spawnSlashArc(tx, 1.2, tz, r * 0.6, secondaryColor, Math.PI / 2, 0, -11, 0.06);
+      this.spawnSlashArc(tx, 2.0, tz, r * 0.4, primaryColor, Math.PI / 2.3, 0.3, 14, 0.1);
+      this.spawnBurst(tx, 1.0, tz, secondaryColor, 18);
+    } else if (effectType === 'blade_storm') {
+      this.spawnSlashArc(tx, 0.8, tz, r * 0.78, primaryColor, 0.25, 0.35, 16, 0);
+      this.spawnSlashArc(tx, 1.1, tz, r * 0.88, secondaryColor, -0.35, -0.25, -18, 0.05);
+      this.spawnSlashArc(tx, 1.35, tz, r * 0.7, primaryColor, 0.5, -0.4, 20, 0.1);
+      this.spawnSlashArc(tx, 0.9, tz, r * 0.95, secondaryColor, Math.PI / 2, 0, -14, 0.12);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnBurst(tx, 1.0, tz, secondaryColor, 20);
+    } else if (effectType === 'lucky_nova') {
+      this.spawnBeam(tx, tz, r * 0.38, primaryColor, secondaryColor, 0.62, 0);
+      this.spawnNova(tx, 0.85, tz, r * 0.62, primaryColor, secondaryColor, 0.6, 0);
+      this.spawnSlashArc(tx, 1.1, tz, r * 0.82, secondaryColor, Math.PI / 2.2, 0.2, 12, 0.04);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnShockRing(unit.x, unit.z, 2.8, secondaryColor);
+      this.spawnBurst(tx, 1.2, tz, secondaryColor, 18);
+      this.spawnBurst(tx, 1.0, tz, primaryColor, 10);
+    } else if (effectType === 'economy_surge') {
+      this.spawnBeam(unit.x, unit.z, 1.2, secondaryColor, 0xffffff, 0.55, 0);
+      this.spawnBeam(tx, tz, r * 0.32, primaryColor, secondaryColor, 0.52, 0.05);
+      this.spawnShockRing(unit.x, unit.z, 3.0, secondaryColor);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnBurst(unit.x, 1.5, unit.z, secondaryColor, 12);
+      this.spawnBurst(tx, 1.0, tz, primaryColor, 12);
+    } else if (effectType === 'void_exec') {
+      this.spawnBeam(tx, tz, r * 0.45, primaryColor, secondaryColor, 0.65, 0);
+      this.spawnNova(tx, 0.9, tz, r * 0.6, primaryColor, secondaryColor, 0.58, 0.04);
+      this.spawnSlashArc(tx, 1.2, tz, r * 0.72, secondaryColor, 0.45, -0.45, 16, 0);
+      this.spawnSlashArc(tx, 1.2, tz, r * 0.72, primaryColor, -0.45, 0.45, -16, 0.05);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnBurst(tx, 1.1, tz, primaryColor, 22);
+    } else if (effectType === 'electro_chain') {
+      this.spawnShockRing(tx, tz, r * 0.55, secondaryColor);
+      this.spawnShockRing(tx, tz, r * 0.9, primaryColor);
+      this.spawnShockRing(tx, tz, r * 1.15, secondaryColor);
+      this.spawnSlashArc(tx, 0.7, tz, r * 0.7, primaryColor, 0.3, 0.3, 18, 0);
+      this.spawnSlashArc(tx, 1.1, tz, r * 0.55, secondaryColor, -0.3, -0.3, -20, 0.04);
+      this.spawnBurst(tx, 0.9, tz, primaryColor, 18);
+    } else if (effectType === 'barrage') {
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2;
+        const off = i === 0 ? 0 : r * 0.36;
+        const bx = tx + Math.cos(ang) * off;
+        const bz = tz + Math.sin(ang) * off;
+        this.spawnNova(bx, 0.65, bz, r * 0.42, primaryColor, secondaryColor, 0.46, i * 0.08);
+        this.spawnShockRing(bx, bz, r * 0.72, primaryColor);
+      }
+      this.spawnBurst(tx, 1.0, tz, secondaryColor, 20);
+    } else {
+      // beam
+      this.spawnBeam(tx, tz, r * 0.36, primaryColor, secondaryColor, 0.58, 0);
+      this.spawnNova(tx, 0.7, tz, r * 0.5, primaryColor, secondaryColor, 0.5, 0.02);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnShockRing(tx, tz, r * 0.6, secondaryColor);
+      this.spawnBurst(tx, 1.0, tz, secondaryColor, 16);
+    }
+  }
+
+  private castUnitSkill(
+    unit: PlacedUnitEntity,
+    tx: number,
+    tz: number,
+    fromRemote: boolean,
+    skillIndex = 0,
+  ) {
+    const def = UNITS[unit.unitId];
+    const baseSkill = UNIT_SKILLS[unit.unitId];
+    if (!baseSkill) return;
+
+    const allSkills = getUnitAllSkills(unit.unitId);
+    const safeIdx =
+      skillIndex >= 0 && skillIndex < allSkills.length ? skillIndex : 0;
+    const variant = allSkills[safeIdx];
+    if (!variant) return;
+    if (variant.requiresForm2 && !unit.form2Active) return;
+
+    const unitMax = Math.max(unit.maxLevelCap, getUnitMaxLevel(unit.unitId));
+    const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
+    const rawSkillDmg =
+      getUnitSkillDamageAtLevel(unit.unitId, unit.level, unitMax) * variant.damageScale;
+    const buffedDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * form2Mult;
+    const damageCap =
+      Math.max(50_000_000, baseSkill.maxLevelDamage) * variant.damageScale * form2Mult;
+    const damage = unit.level <= unitMax ? Math.min(damageCap, buffedDmg) : buffedDmg;
+
+    unit.skillCooldowns[safeIdx] = variant.cooldownSec;
+    if (safeIdx === 0) {
+      unit.skillCooldown = variant.cooldownSec;
+    }
+    unit.autoSkillStagger = 1.35;
+    unit.recoil = 1.0;
+    unit.spawnAnim = 0.85;
+
+    let hitCount = 0;
+    for (const enemy of this.enemies) {
+      if (enemy.hp <= 0) continue;
+      const dist = Math.hypot(enemy.rig.group.position.x - tx, enemy.rig.group.position.z - tz);
+      if (dist <= variant.aoeRadius + 0.35) {
+        this.damageEnemy(enemy, damage, unit.uid);
+        if (variant.slowFactor && variant.slowDuration) {
+          enemy.slowAmount = Math.max(enemy.slowAmount, variant.slowFactor);
+          enemy.slowTimer = Math.max(enemy.slowTimer, variant.slowDuration);
+        }
+        hitCount++;
+      }
+    }
+
+    // Sở Tân's Đóng Băng Thời Gian & Form 2 Supreme freeze every enemy across the battlefield!
+    if (
+      variant.effectType === 'so_tan_cosmic_rod' ||
+      variant.effectType === 'so_tan_form2_supreme'
+    ) {
+      const freezeDur = variant.effectType === 'so_tan_form2_supreme' ? 6.0 : 4.5;
+      for (const enemy of this.enemies) {
+        if (enemy.hp <= 0) continue;
+        enemy.slowAmount = 1.0;
+        enemy.slowTimer = Math.max(enemy.slowTimer, freezeDur);
+      }
+    }
+
+    if (hitCount === 0 && this.enemies.length > 0) {
+      let closest: EnemyEntity | null = null;
+      let minD = Infinity;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const d = Math.hypot(e.rig.group.position.x - tx, e.rig.group.position.z - tz);
+        if (d < minD) {
+          minD = d;
+          closest = e;
+        }
+      }
+      if (closest && minD <= variant.aoeRadius + 3.5) {
+        this.damageEnemy(closest, damage, unit.uid);
+      }
+    }
+
+    const bonusCash =
+      safeIdx === 0 && baseSkill.bonusCash
+        ? Math.round(baseSkill.bonusCash * (1 + (unit.level - 1) * 0.25))
+        : 0;
+    if (bonusCash > 0) {
+      this.cash += bonusCash;
+    }
+
+    this.playSkillVfx(
+      variant.effectType,
+      unit,
+      tx,
+      tz,
+      variant.aoeRadius,
+      variant.primaryColor,
+      variant.secondaryColor,
+      damage,
+    );
+    soundEngine.playUnitSkill(variant.effectType);
+
+    this.lastSkillBanner = {
+      id: this.nextSkillBannerSeq++,
+      unitName: unit.form2Active ? `${def.name} [Form 2]` : def.name,
+      skillName: variant.name,
+      damage,
+      accentHex: variant.accentHex,
+      bonusCash: bonusCash > 0 ? bonusCash : undefined,
+    };
+    this.skillBannerTimer = 2.4;
+
+    if (!fromRemote && this.isOnlineMatch) {
+      this.callbacks.onOnlineAction?.unitSkill(
+        unit.uid,
+        Number(tx.toFixed(2)),
+        Number(tz.toFixed(2)),
+        safeIdx,
+      );
+    }
+  }
+
+  private spawnShockRing(x: number, z: number, radius: number, color: number) {
+    const slot = this.ringPool.find((r) => !r.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 0.36;
+    slot.maxRadius = radius;
+    slot.mesh.position.set(x, 0.12, z);
+    slot.mesh.scale.setScalar(0.2);
+    const mat = slot.mesh.material as THREE.MeshBasicMaterial;
+    mat.color.setHex(color);
+    mat.opacity = 0.88;
+    slot.mesh.visible = true;
+  }
+
+  private spawnBurst(x: number, y: number, z: number, color: number, count: number) {
+    let spawned = 0;
+    for (const pt of this.particlePool) {
+      if (pt.active) continue;
+      pt.active = true;
+      pt.age = 0;
+      pt.delay = 0;
+      pt.maxAge = 0.35 + Math.random() * 0.25;
+      pt.mesh.position.set(x, y, z);
+      pt.mesh.scale.setScalar(1);
+      const mat = pt.mesh.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(color);
+      mat.opacity = 1;
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 2.4 + Math.random() * 5.2;
+      pt.vel.set(Math.cos(angle) * spd, 3.0 + Math.random() * 4.5, Math.sin(angle) * spd);
+      pt.mesh.visible = true;
+      spawned++;
+      if (spawned >= count) break;
+    }
+  }
+
+  private detectLobbyZone(): LobbyZoneId {
+    const x = this.commanderPos.x;
+    const z = this.commanderPos.z;
+    if (Math.hypot(x - 0, z - -14.5) < 4.5) return 'gacha';
+    if (Math.hypot(x - -14.5, z - 0) < 5.5) return 'armory';
+    if (Math.hypot(x - 14.5, z - 0) < 4.5) return 'online';
+    if (Math.hypot(x - 0, z - 14.5) < 4.5) return 'battle';
+    return null;
+  }
+
+  private updateCommander(dt: number, elapsed: number) {
+    let moveX =
+      (this.keysHeld['KeyD'] || this.keysHeld['ArrowRight'] ? 1 : 0) -
+      (this.keysHeld['KeyA'] || this.keysHeld['ArrowLeft'] ? 1 : 0) +
+      this.virtualMove.x;
+    let moveZ =
+      (this.keysHeld['KeyS'] || this.keysHeld['ArrowDown'] ? 1 : 0) -
+      (this.keysHeld['KeyW'] || this.keysHeld['ArrowUp'] ? 1 : 0) +
+      this.virtualMove.y;
+
+    const mag = Math.hypot(moveX, moveZ);
+    if (mag > 1) {
+      moveX /= mag;
+      moveZ /= mag;
+    }
+
+    const isMoving = mag > 0.08;
+    if (isMoving) {
+      const speed = this.screen === 'lobby' ? 10.2 : 8.4;
+      this.commanderPos.x += moveX * speed * dt;
+      this.commanderPos.z += moveZ * speed * dt;
+
+      if (this.screen === 'lobby') {
+        this.commanderPos.x = THREE.MathUtils.clamp(this.commanderPos.x, -26.0, 26.0);
+        this.commanderPos.z = THREE.MathUtils.clamp(this.commanderPos.z, -26.0, 26.0);
+      } else {
+        this.commanderPos.x = THREE.MathUtils.clamp(this.commanderPos.x, -19.2, 19.2);
+        this.commanderPos.z = THREE.MathUtils.clamp(this.commanderPos.z, -15.2, 15.2);
+      }
+
+      const targetYaw = Math.atan2(moveX, moveZ);
+      let diff = targetYaw - this.commanderYaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.commanderYaw += diff * (1 - Math.exp(-14 * dt));
+
+      this.walkCycle += dt * 11;
+      const swing = Math.sin(this.walkCycle) * 0.55;
+      this.commander.leftLeg.rotation.x = swing;
+      this.commander.rightLeg.rotation.x = -swing;
+      this.commander.leftArm.rotation.x = -swing * 0.7;
+      this.commander.rightArm.rotation.x = swing * 0.7;
+      this.commander.bodyPivot.position.y = Math.abs(Math.sin(this.walkCycle)) * 0.07;
+
+      // Follow camera smoothly in both Lobby and Battle
+      const followRate = this.screen === 'lobby' ? 5.5 : 3.5;
+      const followFactor = 1 - Math.exp(-followRate * dt);
+      const strength = this.screen === 'lobby' ? 0.65 : 0.35;
+      const dx = (this.commanderPos.x - this.controls.target.x) * followFactor * strength;
+      const dz = (this.commanderPos.z - this.controls.target.z) * followFactor * strength;
+      this.controls.target.x += dx;
+      this.controls.target.z += dz;
+      this.camera.position.x += dx;
+      this.camera.position.z += dz;
+
+      this.callbacks.onLocalMove(this.commanderPos.x, this.commanderPos.z, this.commanderYaw);
+    } else {
+      this.commander.leftLeg.rotation.x = THREE.MathUtils.damp(
+        this.commander.leftLeg.rotation.x,
+        0,
+        10,
+        dt,
+      );
+      this.commander.rightLeg.rotation.x = THREE.MathUtils.damp(
+        this.commander.rightLeg.rotation.x,
+        0,
+        10,
+        dt,
+      );
+      this.commander.leftArm.rotation.x = THREE.MathUtils.damp(
+        this.commander.leftArm.rotation.x,
+        0,
+        10,
+        dt,
+      );
+      this.commander.rightArm.rotation.x = THREE.MathUtils.damp(
+        this.commander.rightArm.rotation.x,
+        0,
+        10,
+        dt,
+      );
+      this.commander.bodyPivot.position.y = Math.sin(elapsed * 2.5) * 0.025;
+    }
+
+    this.commander.group.position.copy(this.commanderPos);
+    this.commander.group.rotation.y = this.commanderYaw;
+    this.commander.auraRing.rotation.z = elapsed * 0.4;
+
+    if (this.screen === 'lobby') {
+      const zone = this.detectLobbyZone();
+      if (zone !== this.activeLobbyZone) {
+        this.activeLobbyZone = zone;
+        this.callbacks.onLobbyZoneChange(zone);
+      }
+    }
+
+    // Update Remote Players smoothly
+    for (const vis of this.remotePlayers.values()) {
+      const dist = vis.rig.group.position.distanceTo(vis.targetPos);
+      vis.rig.group.position.x = THREE.MathUtils.damp(
+        vis.rig.group.position.x,
+        vis.targetPos.x,
+        10,
+        dt,
+      );
+      vis.rig.group.position.z = THREE.MathUtils.damp(
+        vis.rig.group.position.z,
+        vis.targetPos.z,
+        10,
+        dt,
+      );
+
+      let diff = vis.targetYaw - vis.rig.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      vis.rig.group.rotation.y += diff * (1 - Math.exp(-10 * dt));
+
+      if (dist > 0.08) {
+        vis.walkCycle += dt * 10;
+        const sw = Math.sin(vis.walkCycle) * 0.5;
+        vis.rig.leftLeg.rotation.x = sw;
+        vis.rig.rightLeg.rotation.x = -sw;
+      } else {
+        vis.rig.leftLeg.rotation.x = THREE.MathUtils.damp(vis.rig.leftLeg.rotation.x, 0, 10, dt);
+        vis.rig.rightLeg.rotation.x = THREE.MathUtils.damp(vis.rig.rightLeg.rotation.x, 0, 10, dt);
+      }
+    }
+
+    if (this.skillCooldown > 0) {
+      this.skillCooldown = Math.max(0, this.skillCooldown - dt);
+    }
+    (['meteor_strike', 'time_freeze', 'cash_boost', 'heal_citadel'] as SpellId[]).forEach((sid) => {
+      if (this.spellCooldowns[sid] > 0) {
+        this.spellCooldowns[sid] = Math.max(0, this.spellCooldowns[sid] - dt);
+      }
+    });
+
+    if (this.pulseAnimTimer > 0) {
+      this.pulseAnimTimer -= dt;
+      const p = 1 - Math.max(0, this.pulseAnimTimer) / 0.55;
+      this.commander.pulseWaveMesh.scale.setScalar(0.5 + p * 6.2);
+      (this.commander.pulseWaveMesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.85;
+      if (this.pulseAnimTimer <= 0) {
+        this.commander.pulseWaveMesh.visible = false;
+      }
+    }
+  }
+
+  private updateEffects(simDt: number, realDt: number) {
+    for (const r of this.ringPool) {
+      if (!r.active) continue;
+      r.age += simDt;
+      const t = r.age / r.maxAge;
+      if (t >= 1) {
+        r.active = false;
+        r.mesh.visible = false;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 2);
+        r.mesh.scale.setScalar(0.2 + ease * r.maxRadius);
+        (r.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.88;
+      }
+    }
+
+    for (const pt of this.particlePool) {
+      if (!pt.active) continue;
+      if (pt.delay > 0) {
+        pt.delay -= realDt;
+        continue;
+      }
+      pt.mesh.visible = true;
+      pt.age += realDt;
+      if (pt.age >= pt.maxAge) {
+        pt.active = false;
+        pt.mesh.visible = false;
+      } else {
+        pt.vel.y -= 14 * realDt;
+        _v3C.copy(pt.vel).multiplyScalar(realDt);
+        pt.mesh.position.add(_v3C);
+        pt.mesh.scale.setScalar(1 - pt.age / pt.maxAge);
+      }
+    }
+
+    for (const b of this.beamPool) {
+      if (!b.active) continue;
+      if (b.delay > 0) {
+        b.delay -= realDt;
+        continue;
+      }
+      b.group.visible = true;
+      b.age += realDt;
+      const t = b.age / b.maxAge;
+      if (t >= 1) {
+        b.active = false;
+        b.group.visible = false;
+      } else {
+        const width = b.maxWidth * (t < 0.25 ? t / 0.25 : 1 - (t - 0.25) * 0.45);
+        b.group.scale.set(Math.max(0.05, width), 1, Math.max(0.05, width));
+        b.group.rotation.y += realDt * 4.5;
+        const fade = 1 - t;
+        (b.outerMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.72;
+        (b.coreMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.95;
+      }
+    }
+
+    for (const n of this.novaPool) {
+      if (!n.active) continue;
+      if (n.delay > 0) {
+        n.delay -= realDt;
+        continue;
+      }
+      n.group.visible = true;
+      n.age += realDt;
+      const t = n.age / n.maxAge;
+      if (t >= 1) {
+        n.active = false;
+        n.group.visible = false;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 3);
+        n.group.scale.setScalar(0.25 + ease * n.maxRadius);
+        const fade = 1 - t;
+        (n.outerMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.68;
+        (n.coreMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.9;
+      }
+    }
+
+    for (const s of this.slashPool) {
+      if (!s.active) continue;
+      if (s.delay > 0) {
+        s.delay -= realDt;
+        continue;
+      }
+      s.mesh.visible = true;
+      s.age += realDt;
+      const t = s.age / s.maxAge;
+      if (t >= 1) {
+        s.active = false;
+        s.mesh.visible = false;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 2);
+        s.mesh.scale.setScalar(0.35 + ease * s.maxRadius);
+        s.mesh.rotation.y += s.spinSpeed * realDt;
+        (s.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.95;
+      }
+    }
+
+    for (const tc of this.taiChiPool) {
+      if (!tc.active) continue;
+      tc.age += realDt;
+      const t = tc.age / tc.maxAge;
+      if (t >= 1) {
+        tc.active = false;
+        tc.mesh.visible = false;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 3);
+        tc.mesh.scale.setScalar(0.35 + ease * tc.maxRadius);
+        tc.mesh.rotation.z += realDt * 2.8;
+        (tc.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.95;
+      }
+    }
+
+    for (const dm of this.divineMandalaPool) {
+      if (!dm.active) continue;
+      dm.age += realDt;
+      const t = dm.age / dm.maxAge;
+      if (t >= 1) {
+        dm.active = false;
+        dm.mesh.visible = false;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 3);
+        dm.mesh.scale.setScalar(0.4 + ease * dm.maxRadius);
+        dm.mesh.rotation.z -= realDt * 2.1;
+        (dm.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.98;
+      }
+    }
+
+    for (const cr of this.cosmicRodPool) {
+      if (!cr.active) continue;
+      cr.age += realDt;
+      const t = cr.age / cr.maxAge;
+      if (t >= 1) {
+        cr.active = false;
+        cr.group.visible = false;
+      } else {
+        const plungeDuration = 0.38;
+        if (cr.age < plungeDuration) {
+          const p = cr.age / plungeDuration;
+          const plunge = p * p * p;
+          cr.rodGroup.position.y = THREE.MathUtils.lerp(32, 6.2, plunge);
+          cr.portalMesh.scale.setScalar(0.4 + Math.sin(p * Math.PI * 0.5) * 1.45);
+        } else {
+          const impactAge = cr.age - plungeDuration;
+          const recoilBounce = Math.exp(-impactAge * 6) * Math.sin(impactAge * 32) * 0.45;
+          cr.rodGroup.position.y = 6.2 + recoilBounce;
+          cr.portalMesh.scale.setScalar(Math.max(0.1, 1.85 * (1 - (t - 0.23))));
+        }
+        cr.portalMesh.rotation.z += realDt * 3.4;
+        cr.rodGroup.rotation.y += realDt * 2.4;
+
+        const fade = t > 0.72 ? (1 - t) / 0.28 : 1;
+        (cr.portalMesh.material as THREE.MeshBasicMaterial).opacity = 0.95 * fade;
+        cr.rodGroup.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mat = (obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
+            mat.opacity = fade * 0.95;
+          }
+        });
+      }
+    }
+
+    for (const ac of this.auspiciousCloudPool) {
+      if (!ac.active) continue;
+      if (ac.delay > 0) {
+        ac.delay -= realDt;
+        continue;
+      }
+      ac.group.visible = true;
+      ac.age += realDt;
+      const t = ac.age / ac.maxAge;
+      if (t >= 1) {
+        ac.active = false;
+        ac.group.visible = false;
+      } else {
+        const cloudEase = Math.min(1, t / 0.26);
+        ac.cloudGroup.scale.setScalar(0.4 + cloudEase * 0.9);
+        const dropProgress = Math.min(1, Math.max(0, (t - 0.14) / 0.28));
+        const plunge = dropProgress * dropProgress * dropProgress;
+        ac.rodGroup.position.y = THREE.MathUtils.lerp(ac.startY, ac.targetY, plunge);
+        ac.rodGroup.rotation.y += realDt * 4.5;
+        const fade = t > 0.72 ? (1 - t) / 0.28 : 1;
+        for (const cm of ac.cloudMeshes) {
+          (cm.material as THREE.MeshBasicMaterial).opacity = 0.85 * fade;
+        }
+        for (const rm of ac.rodMeshes) {
+          (rm.material as THREE.MeshBasicMaterial).opacity = 0.96 * fade;
+        }
+      }
+    }
+
+    for (const cn of this.cuuNguSealPool) {
+      if (!cn.active) continue;
+      cn.age += realDt;
+      const t = cn.age / cn.maxAge;
+      if (t >= 1) {
+        cn.active = false;
+        cn.group.visible = false;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 3);
+        cn.group.scale.setScalar(0.32 + ease * cn.maxRadius);
+        cn.discMesh.rotation.z += realDt * 2.4;
+        cn.torusRings.forEach((tm, idx) => {
+          tm.rotation.z += realDt * (idx % 2 === 0 ? -3.4 : 4.2);
+          tm.rotation.y += realDt * (1.8 + idx * 0.7);
+        });
+        const fade = 1 - t;
+        (cn.discMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.98;
+        for (const tm of cn.torusRings) {
+          (tm.material as THREE.MeshBasicMaterial).opacity = fade * 0.92;
+        }
+      }
+    }
+
+    for (const bs of this.beastStrikePool) {
+      if (!bs.active) continue;
+      if (bs.delay > 0) {
+        bs.delay -= realDt;
+        continue;
+      }
+      bs.group.visible = true;
+      bs.age += realDt;
+      const t = bs.age / bs.maxAge;
+      if (t >= 1) {
+        bs.active = false;
+        bs.group.visible = false;
+      } else {
+        const p = Math.min(1, t * 1.15);
+        const arcHeight = Math.sin(p * Math.PI) * 3.8;
+        const swirl = Math.sin(p * Math.PI * 2) * 1.1 * bs.orbitSpin;
+        const cx = THREE.MathUtils.lerp(bs.startX, bs.endX, p) + swirl;
+        const cy = THREE.MathUtils.lerp(bs.startY, bs.endY, p) + arcHeight;
+        const cz = THREE.MathUtils.lerp(bs.startZ, bs.endZ, p);
+        bs.group.position.set(cx, cy, cz);
+        bs.group.lookAt(bs.endX, bs.endY, bs.endZ);
+        bs.haloMesh.rotation.z += realDt * 9;
+        bs.group.scale.setScalar(0.75 + Math.sin(p * Math.PI) * 0.7);
+        const fade = t > 0.72 ? (1 - t) / 0.28 : 1;
+        (bs.coreMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.98;
+        (bs.haloMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.92;
+        (bs.trailMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.76;
+      }
+    }
+  }
+
+  private updateBattleSimulation(simDt: number, realDt: number, elapsed: number) {
+    for (const r of this.battlePortalRings) {
+      r.rotation.z = elapsed * 2.6;
+    }
+    if (this.battleCoreCrystal) {
+      this.battleCoreCrystal.rotation.y = elapsed * 1.4;
+      this.battleCoreCrystal.position.y = 2.05 + Math.sin(elapsed * 2.5) * 0.14;
+    }
+    if (this.selectedRangeGroup.visible) {
+      this.selectedRangeTicks.rotation.z = elapsed * 0.45;
+    }
+
+    if (this.announcementTimer > 0) {
+      this.announcementTimer -= realDt;
+      if (this.announcementTimer <= 0) {
+        this.announcement = null;
+      }
+    }
+    if (this.skillBannerTimer > 0) {
+      this.skillBannerTimer -= realDt;
+      if (this.skillBannerTimer <= 0) {
+        this.lastSkillBanner = null;
+      }
+    }
+    if (this.cameraShakeTimer > 0) {
+      this.cameraShakeTimer = Math.max(0, this.cameraShakeTimer - realDt);
+    }
+
+    this.updateEffects(simDt, realDt);
+
+    if (this.status === 'paused' || this.status === 'victory' || this.status === 'gameover') {
+      return;
+    }
+
+    if (!this.waveActive && this.autoWave && this.wave > 0 && (this.endlessMode || this.wave < WAVES.length)) {
+      this.autoWaveCountdown -= simDt;
+      if (this.autoWaveCountdown <= 0) {
+        this.startNextWave();
+      }
+    }
+
+    if (this.waveActive && this.spawnQueue.length > 0) {
+      this.spawnTimer -= simDt;
+      if (this.spawnTimer <= 0) {
+        const next = this.spawnQueue.shift()!;
+        this.spawnEnemy(next.enemyType);
+        if (this.spawnQueue.length > 0) {
+          this.spawnTimer = this.spawnQueue[0].waitTime;
+        }
+      }
+    }
+
+    const wps = this.mapConfig.waypoints;
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const enemy = this.enemies[i];
+      if (enemy.hp <= 0) {
+        this.battleGroup.remove(enemy.rig.group);
+        this.enemies.splice(i, 1);
+        continue;
+      }
+
+      if (enemy.slowTimer > 0) {
+        enemy.slowTimer -= simDt;
+        if (enemy.slowTimer <= 0) enemy.slowAmount = 0;
+      }
+      const effSpeed = enemy.baseSpeed * (1 - enemy.slowAmount);
+
+      const targetWp = wps[enemy.waypointIndex];
+      if (targetWp) {
+        const pos = enemy.rig.group.position;
+        const dx = targetWp[0] - pos.x;
+        const dz = targetWp[1] - pos.z;
+        const dist = Math.hypot(dx, dz);
+        const step = effSpeed * simDt;
+
+        if (dist <= step) {
+          pos.x = targetWp[0];
+          pos.z = targetWp[1];
+          enemy.distanceTraveled += dist;
+          enemy.waypointIndex += 1;
+        } else {
+          pos.x += (dx / dist) * step;
+          pos.z += (dz / dist) * step;
+          enemy.distanceTraveled += step;
+          enemy.rig.group.rotation.y = Math.atan2(dx, dz);
+        }
+      }
+
+      if (enemy.waypointIndex >= wps.length) {
+        const dmg = Math.round(
+          ENEMIES[enemy.type].damageToBase * getEndlessDamageMultiplier(this.wave),
+        );
+        this.baseHp = Math.max(0, this.baseHp - dmg);
+        soundEngine.playBaseHit();
+        this.battleGroup.remove(enemy.rig.group);
+        this.enemies.splice(i, 1);
+
+        if (this.baseHp <= 0) {
+          this.status = 'gameover';
+          const unbanked = Math.max(0, this.earnedCoins - this.bankedCoins);
+          this.bankedCoins = this.earnedCoins;
+          this.showAnnouncement('TRỤ CHÍNH ĐÃ THẤT THỦ!', 5);
+          this.callbacks.onBattleEndReward(unbanked, Math.max(0, this.wave - 1), false, 0);
+          this.emitBattleSnapshot(true);
+          return;
+        }
+        continue;
+      }
+
+      enemy.bobPhase += simDt * 9;
+      enemy.rig.headGroup.position.y = 0.78 + Math.sin(enemy.bobPhase) * 0.08;
+      enemy.rig.headGroup.rotation.z = Math.sin(enemy.bobPhase * 0.5) * 0.12;
+      for (const th of enemy.rig.thrusters) {
+        th.scale.y = 0.85 + Math.sin(elapsed * 24 + enemy.id) * 0.25;
+      }
+
+      const ratio = Math.max(0, enemy.hp / enemy.maxHp);
+      enemy.rig.hpBarFill.scale.x = Math.max(0.001, ratio * Math.min(1.6, ENEMIES[enemy.type].scale));
+      enemy.rig.hpBarGroup.quaternion.copy(this.camera.quaternion);
+      enemy.rig.hpBarGroup.rotateY(-enemy.rig.group.rotation.y);
+
+      // Squash-stretch hit pulse (shared materials stay intact!)
+      if (enemy.hitFlashTimer > 0) {
+        enemy.hitFlashTimer -= realDt;
+        const pulse = enemy.hitFlashTimer > 0 ? 1.12 : 1.0;
+        enemy.rig.group.scale.set(pulse, 2 - pulse, pulse);
+      } else {
+        enemy.rig.group.scale.set(1, 1, 1);
+      }
+    }
+
+    if (this.waveActive && this.spawnQueue.length === 0 && this.enemies.length === 0) {
+      this.waveActive = false;
+      const waveCfg = generateEndlessWaveConfig(this.wave);
+      this.cash += waveCfg.clearCashBonus;
+      this.earnedCoins += waveCfg.clearCoinBonus;
+      const incrementalCoins = Math.max(0, this.earnedCoins - this.bankedCoins);
+      this.bankedCoins = this.earnedCoins;
+      soundEngine.playUpgrade();
+
+      this.callbacks.onWaveCleared?.(this.wave, incrementalCoins, this.endlessMode);
+
+      if (!this.endlessMode && this.wave >= WAVES.length) {
+        this.status = 'victory';
+        this.earnedGems = this.mapConfig.winGemsReward;
+        this.showAnnouncement(
+          this.earnedGems > 0
+            ? `CHIẾN THẮNG TỬ ĐỊA! NHẬN +${this.earnedGems} GEMS!`
+            : 'CHIẾN THẮNG! ĐÃ ĐÁNH BẠI TOÀN BỘ SKIBIDI!',
+          6,
+        );
+        this.callbacks.onBattleEndReward(0, this.wave, true, this.earnedGems);
+        this.emitBattleSnapshot(true);
+        return;
+      } else {
+        const milestone = this.endlessMode ? getEndlessMilestoneForWave(this.wave) : null;
+        if (milestone) {
+          this.earnedGems += milestone.gems;
+          this.showAnnouncement(
+            `${milestone.label}! +${milestone.coins} Xu · +${milestone.gems} Gems!`,
+            3.5,
+          );
+        } else {
+          this.showAnnouncement(
+            `Hoàn thành Wave ${this.wave}! +$${waveCfg.clearCashBonus} · +${waveCfg.clearCoinBonus} Xu`,
+            2.6,
+          );
+        }
+        if (this.autoWave) {
+          this.autoWaveCountdown = 2.0;
+        }
+      }
+    }
+
+    for (const unit of this.placedUnits) {
+      if (unit.spawnAnim > 0) {
+        unit.spawnAnim = Math.max(0, unit.spawnAnim - realDt * 4.5);
+        const s = 1 + Math.sin(unit.spawnAnim * Math.PI) * 0.22;
+        unit.rig.group.scale.set(s, 2 - s, s);
+      } else {
+        unit.rig.group.scale.set(1, 1, 1);
+      }
+
+      if (unit.recoil > 0) {
+        unit.recoil = Math.max(0, unit.recoil - realDt * 6);
+        unit.rig.weaponPivot.position.z = 0.05 - unit.recoil * 0.16;
+      }
+
+      for (const pip of unit.rig.starPips) {
+        if (pip.visible) pip.rotation.y = elapsed * 2.2;
+      }
+      if (unit.unitId === 'so_hien_vien') {
+        unit.rig.auraBase.rotation.z = elapsed * 0.75;
+      } else if (unit.unitId === 'truong_sinh_dieu_de') {
+        unit.rig.auraBase.rotation.z = -elapsed * 0.95;
+      } else if (unit.unitId === 'so_tan') {
+        unit.rig.auraBase.rotation.z = elapsed * (unit.form2Active ? 2.4 : 1.2);
+        if (unit.form2Active && unit.rig.wingLeft && unit.rig.wingRight) {
+          const flap = Math.sin(elapsed * 4.4);
+          unit.rig.wingLeft.rotation.y = flap * 0.24 - 0.14;
+          unit.rig.wingLeft.rotation.z = flap * 0.09;
+          unit.rig.wingRight.rotation.y = -flap * 0.24 + 0.14;
+          unit.rig.wingRight.rotation.z = -flap * 0.09;
+          if (unit.rig.sacredBeasts) {
+            const baseHeights = [2.08, 0.94, 2.08, 0.94];
+            for (let b = 0; b < unit.rig.sacredBeasts.length; b++) {
+              const beast = unit.rig.sacredBeasts[b];
+              beast.position.y = baseHeights[b] + Math.sin(elapsed * 3.1 + b * 1.55) * 0.14;
+              beast.rotation.y = Math.sin(elapsed * 1.8 + b) * 0.24;
+            }
+          }
+        }
+      }
+
+      const distCmd = Math.hypot(unit.x - this.commanderPos.x, unit.z - this.commanderPos.z);
+      unit.buffed = distCmd <= 4.5;
+
+      const stats = getUnitStatsAtLevel(unit.unitId, unit.level, unit.maxLevelCap);
+      const hasCustomCd = unit.customCooldownSec !== null && unit.customCooldownSec > 0;
+      const effectiveRate = hasCustomCd
+        ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1.0)
+        : stats.fireRate * (unit.buffed ? 1.15 : 1.0);
+
+      if (unit.cooldown > 0) {
+        unit.cooldown -= simDt;
+      }
+      if (unit.skillCooldown > 0) {
+        unit.skillCooldown = Math.max(0, unit.skillCooldown - simDt);
+      }
+      if (unit.autoSkillStagger > 0) {
+        unit.autoSkillStagger = Math.max(0, unit.autoSkillStagger - simDt);
+      }
+      for (let si = 0; si < unit.skillCooldowns.length; si++) {
+        if (unit.skillCooldowns[si] > 0) {
+          unit.skillCooldowns[si] = Math.max(0, unit.skillCooldowns[si] - simDt);
+        }
+      }
+      unit.skillCooldown = unit.skillCooldowns[0] ?? unit.skillCooldown;
+
+      let bestTarget: EnemyEntity | null = null;
+      let bestScore = -Infinity;
+      for (const enemy of this.enemies) {
+        if (enemy.hp <= 0) continue;
+        const d = Math.hypot(
+          enemy.rig.group.position.x - unit.x,
+          enemy.rig.group.position.z - unit.z,
+        );
+        if (d <= stats.range) {
+          let score = 0;
+          if (unit.targetMode === 'first') score = enemy.distanceTraveled;
+          else if (unit.targetMode === 'strongest') score = enemy.hp;
+          else score = -d;
+
+          if (score > bestScore) {
+            bestScore = score;
+            bestTarget = enemy;
+          }
+        }
+      }
+
+      if (bestTarget) {
+        const dx = bestTarget.rig.group.position.x - unit.x;
+        const dz = bestTarget.rig.group.position.z - unit.z;
+        const targetYaw = Math.atan2(dx, dz);
+        let diff = targetYaw - unit.rig.headTurret.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        unit.rig.headTurret.rotation.y += diff * (1 - Math.exp(-16 * simDt));
+
+        if (
+          this.autoSkill &&
+          unit.autoSkillStagger <= 0 &&
+          unit.ownerId === this.localPlayerId
+        ) {
+          const allSkills = getUnitAllSkills(unit.unitId);
+          let chosenIdx = -1;
+          for (let offset = 0; offset < allSkills.length; offset++) {
+            const idx = (unit.autoSkillCycleIdx + offset) % allSkills.length;
+            const v = allSkills[idx];
+            if (v.requiresForm2 && !unit.form2Active) continue;
+            if ((unit.skillCooldowns[idx] ?? 0) <= 0) {
+              chosenIdx = idx;
+              break;
+            }
+          }
+          if (chosenIdx !== -1) {
+            unit.autoSkillCycleIdx = (chosenIdx + 1) % allSkills.length;
+            this.castUnitSkill(
+              unit,
+              bestTarget.rig.group.position.x,
+              bestTarget.rig.group.position.z,
+              false,
+              chosenIdx,
+            );
+          }
+        }
+
+        if (unit.cooldown <= 0) {
+          this.fireProjectile(unit, bestTarget, stats);
+          unit.cooldown = 1 / Math.max(0.001, effectiveRate);
+        }
+      }
+    }
+
+    for (const proj of this.projectiles) {
+      if (!proj.active) continue;
+      const target = this.enemies.find((e) => e.id === proj.targetEnemyId);
+      if (target && target.hp > 0) {
+        proj.lastTargetPos.copy(target.rig.group.position);
+        proj.lastTargetPos.y += 0.7;
+      }
+
+      _v3B.subVectors(proj.lastTargetPos, proj.pos);
+      const dist = _v3B.length();
+      const step = proj.speed * simDt;
+
+      if (dist <= step + 0.25) {
+        if (proj.aoeRadius > 0) {
+          const color = (proj.mesh.material as THREE.MeshBasicMaterial).color.getHex();
+          this.spawnShockRing(proj.lastTargetPos.x, proj.lastTargetPos.z, proj.aoeRadius, color);
+          for (const e of this.enemies) {
+            const ed = Math.hypot(
+              e.rig.group.position.x - proj.lastTargetPos.x,
+              e.rig.group.position.z - proj.lastTargetPos.z,
+            );
+            if (ed <= proj.aoeRadius) {
+              this.damageEnemy(e, proj.damage, proj.sourceUnitUid);
+              if (proj.slowFactor > 0) {
+                e.slowAmount = Math.max(e.slowAmount, proj.slowFactor);
+                e.slowTimer = Math.max(e.slowTimer, proj.slowDuration);
+              }
+            }
+          }
+        } else if (target && target.hp > 0) {
+          this.damageEnemy(target, proj.damage, proj.sourceUnitUid);
+          if (proj.slowFactor > 0) {
+            target.slowAmount = Math.max(target.slowAmount, proj.slowFactor);
+            target.slowTimer = Math.max(target.slowTimer, proj.slowDuration);
+          }
+        }
+        proj.active = false;
+        proj.mesh.visible = false;
+      } else {
+        _v3B.normalize().multiplyScalar(step);
+        proj.pos.add(_v3B);
+        proj.mesh.position.copy(proj.pos);
+      }
+    }
+  }
+
+  private buildSelectedUnitSnapshot(): PlacedUnitInfo | null {
+    if (!this.selectedUnitUid) return null;
+    const unit = this.placedUnits.find((u) => u.uid === this.selectedUnitUid);
+    if (!unit) return null;
+
+    const maxLv = Math.max(unit.maxLevelCap, getUnitMaxLevel(unit.unitId));
+    const stats = getUnitStatsAtLevel(unit.unitId, unit.level, maxLv);
+    const nextStats =
+      unit.level < maxLv ? getUnitStatsAtLevel(unit.unitId, unit.level + 1, maxLv) : null;
+    const isCustom = unit.customCooldownSec !== null && unit.customCooldownSec > 0;
+    const effRate = isCustom
+      ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1)
+      : stats.fireRate * (unit.buffed ? 1.15 : 1);
+    const effCooldown = Number((1 / Math.max(0.001, effRate)).toFixed(2));
+
+    const skill = UNIT_SKILLS[unit.unitId];
+    const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
+    const rawSkillDmg = getUnitSkillDamageAtLevel(unit.unitId, unit.level, maxLv);
+    const buffedSkillDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * form2Mult;
+    const skillCap = Math.max(50_000_000, skill.maxLevelDamage) * form2Mult;
+    const skillDamage = unit.level <= maxLv ? Math.min(skillCap, buffedSkillDmg) : buffedSkillDmg;
+    const nextSkillDamage =
+      unit.level < maxLv
+        ? getUnitSkillDamageAtLevel(unit.unitId, unit.level + 1, maxLv) * form2Mult
+        : null;
+    const skillBonusCash = skill.bonusCash
+      ? Math.round(skill.bonusCash * (1 + (unit.level - 1) * 0.25))
+      : 0;
+
+    const allSkills = getUnitAllSkills(unit.unitId);
+    const skillSlots =
+      allSkills.length > 1
+        ? allSkills.map((v, idx) => {
+            const rawSlot =
+              getUnitSkillDamageAtLevel(unit.unitId, unit.level, maxLv) * v.damageScale;
+            const buffedSlot = (unit.buffed ? rawSlot * 1.15 : rawSlot) * form2Mult;
+            const capSlot =
+              Math.max(50_000_000, skill.maxLevelDamage) * v.damageScale * form2Mult;
+            const slotDmg = unit.level <= maxLv ? Math.min(capSlot, buffedSlot) : buffedSlot;
+            return {
+              index: idx,
+              id: v.id,
+              name: v.name,
+              description: v.description,
+              damage: slotDmg,
+              cooldown: Number((unit.skillCooldowns[idx] ?? 0).toFixed(1)),
+              maxCooldown: v.cooldownSec,
+              aoeRadius: v.aoeRadius,
+              requiresForm2: Boolean(v.requiresForm2),
+              unlocked: !v.requiresForm2 || unit.form2Active,
+              accentHex: v.accentHex,
+            };
+          })
+        : undefined;
+
+    return {
+      uid: unit.uid,
+      unitId: unit.unitId,
+      ownerId: unit.ownerId,
+      ownerName: unit.ownerName,
+      level: unit.level,
+      maxLevel: maxLv,
+      damage: stats.damage * form2Mult,
+      range: stats.range,
+      fireRate: Number(effRate.toFixed(2)),
+      attackCooldownSec: effCooldown,
+      isCustomAttackSpeed: isCustom,
+      aoeRadius: stats.aoeRadius,
+      slowFactor: stats.slowFactor,
+      nextDamage: nextStats ? nextStats.damage * form2Mult : null,
+      nextRange: nextStats ? nextStats.range : null,
+      nextFireRate: nextStats ? nextStats.fireRate : null,
+      upgradeCost: stats.upgradeCost,
+      sellValue: Math.round(unit.totalInvested * 0.7),
+      totalDamageDealt: Math.round(unit.totalDamageDealt),
+      kills: unit.kills,
+      targetMode: unit.targetMode,
+      buffedByCommander: unit.buffed,
+      skillName: skill.name,
+      skillDescription: skill.description,
+      skillDamage,
+      nextSkillDamage,
+      skillCooldown: Number((unit.skillCooldowns[0] ?? unit.skillCooldown).toFixed(1)),
+      skillMaxCooldown: skill.cooldownSec,
+      skillAoeRadius: skill.aoeRadius,
+      skillBonusCash,
+      skillAccentHex: skill.accentHex,
+      form2Active: unit.form2Active,
+      form2KillsRequired:
+        unit.unitId === 'so_tan' ? SO_TAN_FORM2_KILLS_REQUIRED : undefined,
+      form2DamageBonusPct:
+        unit.unitId === 'so_tan' ? SO_TAN_FORM2_BONUS_PCT : undefined,
+      skillSlots,
+    };
+  }
+
+  private emitBattleSnapshot(force = false) {
+    if (this.screen !== 'playing') return;
+    const now = performance.now();
+    if (!force && now - this.lastSnapshotEmit < 150) return;
+    this.lastSnapshotEmit = now;
+
+    this.callbacks.onBattleSnapshot({
+      status: this.status,
+      cash: this.cash,
+      baseHp: this.baseHp,
+      maxBaseHp: this.maxBaseHp,
+      wave: this.wave,
+      totalWaves: WAVES.length,
+      endlessMode: this.endlessMode,
+      waveActive: this.waveActive,
+      enemiesRemaining: this.enemies.length + this.spawnQueue.length,
+      earnedCoins: this.earnedCoins,
+      earnedGems: this.earnedGems,
+      kills: this.kills,
+      speedMultiplier: this.speedMultiplier,
+      autoWave: this.autoWave,
+      autoSkill: this.autoSkill,
+      placingUnitId: this.placingUnitId,
+      selectedUnit: this.buildSelectedUnitSnapshot(),
+      skillCooldown: Number(this.skillCooldown.toFixed(1)),
+      skillMaxCooldown: this.skillMaxCooldown,
+      spellCooldowns: {
+        meteor_strike: Number(this.spellCooldowns.meteor_strike.toFixed(1)),
+        time_freeze: Number(this.spellCooldowns.time_freeze.toFixed(1)),
+        cash_boost: Number(this.spellCooldowns.cash_boost.toFixed(1)),
+        heal_citadel: Number(this.spellCooldowns.heal_citadel.toFixed(1)),
+      },
+      commanderBuffActive: this.placedUnits.some((u) => u.buffed),
+      announcement: this.announcement,
+      lastSkillBanner: this.lastSkillBanner,
+      isOnlineMatch: this.isOnlineMatch,
+      roomCode: this.activeRoomCode,
+      teammatesCount: this.teammatesCount,
+      mapId: this.mapConfig.id,
+    });
+  }
+
+  // --- Render Loop ---
+
+  private afterDraw(cb: () => void) {
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      this.frameId = window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (this.disposed) return;
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        this.frameId = window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        this.frameId = window.setTimeout(cb, 80);
+      }
+    };
+    this.frameId = window.setTimeout(poll, 5);
+  }
+
+  private startLoop() {
+    const tick = () => {
+      if (this.disposed) return;
+
+      const rawDt = this.clock.getDelta();
+      const dt = Math.min(rawDt, 0.05);
+      const elapsed = this.clock.elapsedTime;
+
+      this.controls.update();
+      this.updateCommander(dt, elapsed);
+
+      if (this.screen === 'lobby') {
+        this.lobbyPortalRings.forEach((ring, idx) => {
+          ring.rotation.z = elapsed * (idx % 2 === 0 ? 1.1 : -1.4);
+        });
+        this.lobbyPedestalUnits.forEach((u, idx) => {
+          u.position.y = 0.28 + Math.sin(elapsed * 2 + idx) * 0.04;
+        });
+        if (this.lobbyRelicAnchor) {
+          this.lobbyRelicAnchor.rotation.y = elapsed * 0.7;
+        }
+        for (const mixer of this.externalMixers) {
+          mixer.update(dt);
+        }
+      } else {
+        const simDt = dt * this.speedMultiplier;
+        const subSteps =
+          this.status === 'paused' || this.status === 'victory' || this.status === 'gameover'
+            ? 1
+            : Math.min(8, Math.max(1, Math.ceil(simDt / 0.035)));
+        const subSimDt = simDt / subSteps;
+        const subRealDt = dt / subSteps;
+        for (let stepIdx = 0; stepIdx < subSteps; stepIdx++) {
+          this.updateBattleSimulation(subSimDt, subRealDt, elapsed);
+        }
+        this.emitBattleSnapshot(false);
+      }
+
+      if (this.cameraShakeTimer > 0 && this.screen === 'playing') {
+        const amp = this.cameraShakeStrength * (this.cameraShakeTimer / 0.32);
+        const ox = (Math.random() - 0.5) * 2 * amp;
+        const oy = (Math.random() - 0.5) * amp;
+        const oz = (Math.random() - 0.5) * 2 * amp;
+        this.camera.position.x += ox;
+        this.camera.position.y += oy;
+        this.camera.position.z += oz;
+        this.renderer.render(this.scene, this.camera);
+        this.camera.position.x -= ox;
+        this.camera.position.y -= oy;
+        this.camera.position.z -= oz;
+      } else {
+        this.renderer.render(this.scene, this.camera);
+      }
+
+      if (this.isSoftwareGl) {
+        this.afterDraw(tick);
+      } else {
+        this.frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    if (this.isSoftwareGl) {
+      this.frameId = window.setTimeout(tick, 16);
+    } else {
+      this.frameId = requestAnimationFrame(tick);
+    }
+  }
+
+  public dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
+
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onWindowBlur);
+
+    const dom = this.renderer.domElement;
+    dom.removeEventListener('pointermove', this.onPointerMove);
+    dom.removeEventListener('pointerdown', this.onPointerDown);
+    dom.removeEventListener('pointerup', this.onPointerUp);
+    dom.removeEventListener('contextmenu', this.onContextMenu);
+
+    this.controls.dispose();
+    this.textures.dispose();
+    this.renderer.dispose();
+    if (dom.parentElement === this.container) {
+      this.container.removeChild(dom);
+    }
+  }
+}
