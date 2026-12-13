@@ -6,6 +6,9 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // BẮT BUỘC: Giúp Vite tìm đúng đường dẫn file khi chạy trên GitHub Pages
+    base: '/Ccvc-toilet-Tower-Defense-/',
+
     plugins: [
       react(),
       tailwindcss(),
