@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Zap } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Move, Zap } from 'lucide-react';
 
 interface CharacterPadProps {
   onMove: (x: number, z: number) => void;
@@ -9,6 +9,8 @@ interface CharacterPadProps {
   showSkill?: boolean;
 }
 
+const DEADZONE = 0.1;
+
 export const CharacterPad: React.FC<CharacterPadProps> = ({
   onMove,
   onTriggerSkill,
@@ -16,111 +18,183 @@ export const CharacterPad: React.FC<CharacterPadProps> = ({
   skillMaxCooldown = 10,
   showSkill = true,
 }) => {
-  const activeDirs = useRef<{ up: boolean; down: boolean; left: boolean; right: boolean }>({
-    up: false,
-    down: false,
-    left: false,
-    right: false,
-  });
-  const [pressedDir, setPressedDir] = useState<string | null>(null);
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const lastSentRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const [knobOffset, setKnobOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [tiltVector, setTiltVector] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const syncMove = () => {
-    const d = activeDirs.current;
-    const x = (d.right ? 1 : 0) - (d.left ? 1 : 0);
-    const z = (d.down ? 1 : 0) - (d.up ? 1 : 0);
-    onMove(x, z);
-  };
+  const emitMove = useCallback(
+    (nx: number, ny: number) => {
+      const prev = lastSentRef.current;
+      if (Math.abs(prev.x - nx) < 0.005 && Math.abs(prev.y - ny) < 0.005) return;
+      lastSentRef.current = { x: nx, y: ny };
+      onMove(nx, ny);
+    },
+    [onMove],
+  );
 
-  const setDir = (dir: 'up' | 'down' | 'left' | 'right', active: boolean) => {
-    activeDirs.current[dir] = active;
-    setPressedDir(active ? dir : null);
-    syncMove();
-  };
+  const resetStick = useCallback(() => {
+    activePointerIdRef.current = null;
+    setDragging(false);
+    setKnobOffset({ x: 0, y: 0 });
+    setTiltVector({ x: 0, y: 0 });
+    emitMove(0, 0);
+  }, [emitMove]);
 
-  const bindBtn = (dir: 'up' | 'down' | 'left' | 'right') => ({
-    onPointerDown: (e: React.PointerEvent) => {
-      e.preventDefault();
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore
+  useEffect(() => {
+    const handleBlur = () => resetStick();
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      window.removeEventListener('blur', handleBlur);
+      lastSentRef.current = { x: 0, y: 0 };
+      onMove(0, 0);
+    };
+  }, [onMove, resetStick]);
+
+  const updateFromClientPos = useCallback(
+    (clientX: number, clientY: number) => {
+      const el = padRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const centerX = rect.left + rect.width * 0.5;
+      const centerY = rect.top + rect.height * 0.5;
+      const maxRadius = Math.max(24, rect.width * 0.34);
+
+      const dx = clientX - centerX;
+      const dy = clientY - centerY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist <= 0.001) {
+        setKnobOffset({ x: 0, y: 0 });
+        setTiltVector({ x: 0, y: 0 });
+        emitMove(0, 0);
+        return;
       }
-      setDir(dir, true);
+
+      const clampedDist = Math.min(dist, maxRadius);
+      const dirX = dx / dist;
+      const dirY = dy / dist;
+      const knobX = dirX * clampedDist;
+      const knobY = dirY * clampedDist;
+      setKnobOffset({ x: knobX, y: knobY });
+
+      const rawNorm = clampedDist / maxRadius;
+      if (rawNorm <= DEADZONE) {
+        setTiltVector({ x: 0, y: 0 });
+        emitMove(0, 0);
+        return;
+      }
+
+      const scaledMag = (rawNorm - DEADZONE) / (1 - DEADZONE);
+      const outX = dirX * scaledMag;
+      const outY = dirY * scaledMag;
+      setTiltVector({ x: outX, y: outY });
+      emitMove(outX, outY);
     },
-    onPointerUp: (e: React.PointerEvent) => {
-      e.preventDefault();
-      setDir(dir, false);
-    },
-    onPointerCancel: () => setDir(dir, false),
-    onPointerLeave: () => {
-      if (activeDirs.current[dir]) setDir(dir, false);
-    },
-  });
+    [emitMove],
+  );
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (activePointerIdRef.current !== null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    activePointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore pointer capture fallback
+    }
+    setDragging(true);
+    updateFromClientPos(e.clientX, e.clientY);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    updateFromClientPos(e.clientX, e.clientY);
+  };
+
+  const handlePointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
+    resetStick();
+  };
 
   const skillReady = skillCooldown <= 0;
+  const tiltMag = Math.hypot(tiltVector.x, tiltVector.y);
+  const tiltDeg = (Math.atan2(tiltVector.y, tiltVector.x) * 180) / Math.PI;
 
   return (
-    <div className="pointer-events-auto flex items-end gap-1.5 select-none touch-none sm:gap-2">
-      {/* Compact D-Pad */}
-      <div className="rounded-2xl border border-slate-700/90 bg-slate-900/92 p-1.5 shadow-xl sm:p-2">
-        <div className="mb-0.5 hidden text-center text-[9px] font-bold tracking-wider text-sky-300 uppercase sm:block">
-          Điều Khiển (WASD)
+    <div className="pointer-events-auto flex items-end gap-2 select-none touch-none sm:gap-3">
+      {/* 360° Smooth Analog Virtual Joystick */}
+      <div className="flex flex-col items-center gap-1">
+        <div
+          ref={padRef}
+          role="slider"
+          aria-label="Cần gạt di chuyển 360 độ"
+          aria-valuetext={tiltMag > 0.1 ? 'Đang di chuyển' : 'Đứng yên'}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onPointerCancel={handlePointerEnd}
+          onLostPointerCapture={() => {
+            if (activePointerIdRef.current !== null) resetStick();
+          }}
+          className={`relative flex h-[106px] w-[106px] items-center justify-center rounded-full border-2 shadow-2xl touch-none select-none sm:h-[124px] sm:w-[124px] ${
+            dragging
+              ? 'cursor-grabbing border-sky-400 bg-slate-950/92 shadow-sky-500/25'
+              : 'cursor-grab border-slate-600/90 bg-slate-950/88 hover:border-sky-400/70'
+          }`}
+        >
+          {/* Inner precision ring */}
+          <div className="pointer-events-none absolute inset-3 rounded-full border border-slate-700/80" />
+
+          {/* Cardinal orientation ticks */}
+          <div className="pointer-events-none absolute top-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rotate-45 bg-sky-400/70" />
+          <div className="pointer-events-none absolute bottom-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rotate-45 bg-slate-500/70" />
+          <div className="pointer-events-none absolute top-1/2 left-1.5 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-slate-500/70" />
+          <div className="pointer-events-none absolute top-1/2 right-1.5 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-slate-500/70" />
+
+          {/* Directional vector beam when tilted */}
+          {tiltMag > 0.05 && (
+            <div
+              className="pointer-events-none absolute top-1/2 left-1/2 h-1.5 origin-left rounded-full bg-gradient-to-r from-sky-400/30 to-cyan-300"
+              style={{
+                width: `${Math.round(tiltMag * 38)}px`,
+                transform: `translate(0, -50%) rotate(${tiltDeg}deg)`,
+              }}
+            />
+          )}
+
+          {/* Movable Thumb Knob */}
+          <div
+            className={`pointer-events-none relative flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-lg sm:h-12 sm:w-12 ${
+              dragging
+                ? 'transition-none border-cyan-200 bg-gradient-to-b from-sky-400 to-cyan-600 shadow-sky-400/50'
+                : 'transition-transform duration-150 ease-out border-sky-400/80 bg-gradient-to-b from-slate-700 to-slate-800'
+            }`}
+            style={{
+              transform: `translate3d(${knobOffset.x.toFixed(1)}px, ${knobOffset.y.toFixed(1)}px, 0)`,
+            }}
+          >
+            <Move
+              className={`h-4 w-4 sm:h-5 sm:w-5 ${dragging ? 'text-slate-950' : 'text-sky-300'}`}
+            />
+          </div>
         </div>
-        <div className="grid grid-cols-3 gap-1">
-          <div />
-          <button
-            type="button"
-            aria-label="Đi lên"
-            {...bindBtn('up')}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-transform active:scale-95 sm:h-9 sm:w-9 ${
-              pressedDir === 'up'
-                ? 'border-sky-400 bg-sky-500 text-slate-950'
-                : 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-            }`}
-          >
-            <ArrowUp className="h-4 w-4" />
-          </button>
-          <div />
-
-          <button
-            type="button"
-            aria-label="Sang trái"
-            {...bindBtn('left')}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-transform active:scale-95 sm:h-9 sm:w-9 ${
-              pressedDir === 'left'
-                ? 'border-sky-400 bg-sky-500 text-slate-950'
-                : 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-            }`}
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Đi xuống"
-            {...bindBtn('down')}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-transform active:scale-95 sm:h-9 sm:w-9 ${
-              pressedDir === 'down'
-                ? 'border-sky-400 bg-sky-500 text-slate-950'
-                : 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-            }`}
-          >
-            <ArrowDown className="h-4 w-4" />
-          </button>
-
-          <button
-            type="button"
-            aria-label="Sang phải"
-            {...bindBtn('right')}
-            className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-transform active:scale-95 sm:h-9 sm:w-9 ${
-              pressedDir === 'right'
-                ? 'border-sky-400 bg-sky-500 text-slate-950'
-                : 'border-slate-600 bg-slate-800 text-slate-100 hover:bg-slate-700'
-            }`}
-          >
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
+        <span className="hidden rounded-md bg-slate-950/85 px-2 py-0.5 text-[9px] font-bold tracking-wider text-sky-300 uppercase sm:block">
+          Di chuyển · WASD
+        </span>
       </div>
 
       {/* Commander Shockwave Skill Button */}

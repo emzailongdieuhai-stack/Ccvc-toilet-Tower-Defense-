@@ -186,6 +186,48 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
     );
   }
 
+  if (unitId === 'dj_tv_man') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="shrink-0"
+      >
+        <defs>
+          <clipPath id="djtv-portrait-clip">
+            <rect x="2.5" y="2.5" width="35" height="35" rx="8" />
+          </clipPath>
+        </defs>
+        <rect x="1" y="1" width="38" height="38" rx="9" fill="#180a2e" stroke="#e879f9" strokeWidth="2.3" />
+        <image
+          href="/assets/aistudio/Dj_Tv_Man_v2_bf576022.webp"
+          x="2.5"
+          y="2.5"
+          width="35"
+          height="35"
+          preserveAspectRatio="xMidYMid slice"
+          clipPath="url(#djtv-portrait-clip)"
+        />
+        <rect
+          x="2"
+          y="2"
+          width="36"
+          height="36"
+          rx="8"
+          fill="none"
+          stroke="#a855f7"
+          strokeOpacity="0.85"
+          strokeWidth="1.1"
+        />
+        <circle cx="8" cy="8" r="1.8" fill="#e879f9" />
+        <circle cx="32" cy="8" r="1.8" fill="#a855f7" />
+      </svg>
+    );
+  }
+
   const isXmas = def.eventTag === 'Christmas';
 
   return (

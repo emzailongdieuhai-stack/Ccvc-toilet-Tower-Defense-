@@ -42,7 +42,8 @@ export type SkillEffectType =
   | 'chrono_overwind'
   | 'gift_bomb'
   | 'frost_line'
-  | 'white_dragon_sea_cleave';
+  | 'white_dragon_sea_cleave'
+  | 'dj_bass_drop';
 
 export interface UnitSkillDef {
   name: string;
@@ -167,6 +168,7 @@ export type UnitId =
   | 'truong_sinh_dieu_de'
   | 'long_dieu_thien'
   | 'so_tan'
+  | 'dj_tv_man'
   // Christmas Event Units (15 Units)
   | 'jolly_cameraman'
   | 'festive_speakerman'
@@ -207,6 +209,8 @@ export type PlayStatus = 'idle' | 'active' | 'paused' | 'victory' | 'gameover';
 
 export type LobbyZoneId = 'gacha' | 'christmas_gacha' | 'armory' | 'online' | 'battle' | null;
 
+export type LobbyTeleportTarget = Exclude<LobbyZoneId, null> | 'center';
+
 export interface UnitDef {
   id: UnitId;
   name: string;
@@ -216,6 +220,8 @@ export interface UnitDef {
   unitClass?: string;
   sourceLabel?: string;
   isFarm?: boolean;
+  isBooster?: boolean;
+  isGemRandomOnly?: boolean;
   isLineAoe?: boolean;
   isSpawner?: boolean;
   splashRadius?: number;
@@ -313,6 +319,11 @@ export interface PlacedUnitInfo {
   kills: number;
   targetMode: TargetMode;
   buffedByCommander: boolean;
+  isBooster?: boolean;
+  djDmgBoostPct?: number;
+  djCdReductionPct?: number;
+  djAuraDamageBoostPct?: number;
+  djAuraCooldownReductionPct?: number;
   skillName: string;
   skillDescription: string;
   skillDamage: number;
@@ -671,6 +682,23 @@ export interface LeaderboardResponse {
 // --- Coin Random (Server-Authoritative) ---
 
 export interface CoinRandomResponse {
+  wallet: WalletSnapshot;
+  results: GachaResultItem[];
+  createdItems: InventoryItemRecord[];
+  inventory: InventoryItemRecord[];
+  cost: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  deduplicated: boolean;
+}
+
+export interface GemRandomPoolEntry {
+  unitId: UnitId;
+  probabilityPct: number;
+  weight: number;
+}
+
+export interface GemRandomResponse {
   wallet: WalletSnapshot;
   results: GachaResultItem[];
   createdItems: InventoryItemRecord[];

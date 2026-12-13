@@ -10,6 +10,8 @@ import {
   DAILY_GEMS_CAP,
   GACHA_COST_MULTI,
   GACHA_COST_SINGLE,
+  GEM_GACHA_COST_MULTI,
+  GEM_GACHA_COST_SINGLE,
   getEndlessMilestoneForWave,
   getUnitMaxLevel,
   getUnitStatsAtLevel,
@@ -19,6 +21,7 @@ import {
   RARITY_META,
   rollChristmasCrateUnit,
   rollGachaUnit,
+  rollGemRandomUnit,
   SPELLS,
   UNIT_LIST,
   UNITS,
@@ -38,6 +41,7 @@ import {
   ChristmasRollResponse,
   CoinRandomResponse,
   GachaResultItem,
+  GemRandomResponse,
   InventoryItemRecord,
   LeaderboardEntry,
   LeaderboardResponse,
@@ -236,8 +240,9 @@ export class TradeStore {
   private matchTickets = new Map<string, MatchTicket>();
   private syncedUnitsOnce = new Set<string>();
 
-  // Coin Random idempotency cache: `${playerId}:${key}` -> response
+  // Coin & Gem Random idempotency caches: `${playerId}:${key}` -> response
   private coinRandomCache = new Map<string, CoinRandomResponse>();
+  private gemRandomCache = new Map<string, GemRandomResponse>();
 
   // Christmas Event storage & idempotency caches
   private candyLogs: CandyLogRecord[] = [];
@@ -771,6 +776,161 @@ export class TradeStore {
         if (this.coinRandomCache.size > 5000) {
           const firstKey = this.coinRandomCache.keys().next().value;
           if (firstKey) this.coinRandomCache.delete(firstKey);
+        }
+
+        this.emitEvents([
+          { targetPlayerIds: [playerId], event: { type: 'wallet:updated', playerId, wallet: wSnap } },
+          {
+            targetPlayerIds: [playerId],
+            event: { type: 'inventory:updated', playerId, totalUnits: this.getPlayerUnitCount(playerId) },
+          },
+        ]);
+
+        return response;
+      } catch (err) {
+        Object.assign(wallet, walletBackup);
+        this.ownerIndexCache.set(playerId, idxBackup);
+        for (const iid of createdIds) {
+          this.inventory.delete(iid);
+          this.itemOwnerCache.delete(iid);
+        }
+        throw err;
+      }
+    });
+  }
+
+  /**
+   * Server-Authoritative Random Gems Roll (Dj Tv Man 0.1% rate):
+   * - Validates wallet.gemsAvailable >= cost (INSUFFICIENT_GEMS on shortfall, never negative).
+   * - Deduplicates retries via per-player idempotencyKey.
+   * - Strict negative gem delta (balanceAfter === balanceBefore - cost < balanceBefore).
+   * - Mints indexed unit(s) into inventory with anti-dupe invariant check.
+   */
+  public async rollGemsRandom(
+    playerId: string,
+    count: 1 | 5,
+    idempotencyKey: string,
+  ): Promise<GemRandomResponse> {
+    const cleanKey = idempotencyKey.trim();
+    if (!cleanKey || cleanKey.length < 4 || cleanKey.length > 96) {
+      throw new TradeError('Thiếu khóa idempotencyKey hợp lệ cho giao dịch quay Gems.', 400, 'INVALID_IDEMPOTENCY_KEY');
+    }
+    if (count !== 1 && count !== 5) {
+      throw new TradeError('Chỉ hỗ trợ quay x1 hoặc x5.', 400, 'INVALID_ROLL_COUNT');
+    }
+    const cacheKey = `${playerId}:${cleanKey}`;
+    const cached = this.gemRandomCache.get(cacheKey);
+    if (cached) {
+      return {
+        ...cached,
+        wallet: this.getWallet(playerId),
+        inventory: this.getPlayerInventory(playerId, 120),
+        deduplicated: true,
+      };
+    }
+
+    const cost = count === 5 ? GEM_GACHA_COST_MULTI : GEM_GACHA_COST_SINGLE;
+
+    return this.withPlayerLock(playerId, () => {
+      const cachedInLock = this.gemRandomCache.get(cacheKey);
+      if (cachedInLock) {
+        return {
+          ...cachedInLock,
+          wallet: this.getWallet(playerId),
+          inventory: this.getPlayerInventory(playerId, 120),
+          deduplicated: true,
+        };
+      }
+
+      const wallet = this.ensureWallet(playerId);
+      if (wallet.gemsAvailable < cost) {
+        throw new TradeError(
+          `Không đủ Gems! Cần ${cost} Gems nhưng bạn chỉ có ${wallet.gemsAvailable} Gems.`,
+          400,
+          'INSUFFICIENT_GEMS',
+        );
+      }
+
+      const walletBackup = { ...wallet, spells: { ...wallet.spells } };
+      const idxBackup = new Set(this.getOwnerIndexSet(playerId));
+      const createdIds: string[] = [];
+
+      try {
+        const ownedBefore = new Set<UnitId>();
+        for (const item of this.inventory.values()) {
+          if (item.ownerId === playerId) ownedBefore.add(item.unitId);
+        }
+
+        const balanceBefore = wallet.gemsAvailable;
+        const gemsDelta = -cost;
+        if (gemsDelta >= 0) {
+          throw new TradeError('Lỗi quy tắc trừ Gems khi quay.', 500, 'INVALID_COST_DELTA');
+        }
+        wallet.gemsAvailable = balanceBefore + gemsDelta;
+        if (wallet.gemsAvailable < 0 || wallet.gemsAvailable >= balanceBefore) {
+          throw new TradeError('Phát hiện số dư Gems bất thường sau khi trừ.', 500, 'GEMS_INVARIANT_FAILED');
+        }
+        wallet.version += 1;
+
+        const results: GachaResultItem[] = [];
+        const createdItems: InventoryItemRecord[] = [];
+        for (let i = 0; i < count; i++) {
+          const rolledId = rollGemRandomUnit();
+          const wasOwned = ownedBefore.has(rolledId);
+          ownedBefore.add(rolledId);
+          const item = this.mintUnitForPlayer(
+            playerId,
+            rolledId,
+            false,
+            1,
+            `Quay Random Gems (-${cost} Gems / lượt x${count})`,
+            { skipInvariantCheck: true },
+          );
+          createdIds.push(item.instanceId);
+          createdItems.push({ ...item });
+          results.push({
+            unitId: rolledId,
+            isNew: !wasOwned,
+            duplicateCoinBonus: 0,
+          });
+        }
+
+        this.assertAntiDupeInvariant(playerId);
+
+        this.pushAuditLog({
+          category: 'GEMS',
+          playerId,
+          action: 'GEMS_RANDOM_ROLL',
+          unitInstanceId: createdItems[0]?.instanceId || null,
+          unitIndex: createdItems.map((c) => c.unitIndex).join(','),
+          unitId: createdItems[0]?.unitId || null,
+          unitName: createdItems.map((c) => c.name).join(', ').slice(0, 120),
+          eventTag: null,
+          gemsDelta,
+          coinsDelta: 0,
+          balanceBefore,
+          balanceAfter: wallet.gemsAvailable,
+          reason: `Quay Random Gems x${count} (-${cost} Gems, khóa ${cleanKey.slice(0, 12)})`,
+          metadata: { count, cost, idempotencyKey: cleanKey },
+        });
+
+        const wSnap = this.toWalletSnapshot(wallet);
+        const invSnap = this.getPlayerInventory(playerId, 120);
+        const response: GemRandomResponse = {
+          wallet: wSnap,
+          results,
+          createdItems,
+          inventory: invSnap,
+          cost,
+          balanceBefore,
+          balanceAfter: wallet.gemsAvailable,
+          deduplicated: false,
+        };
+
+        this.gemRandomCache.set(cacheKey, response);
+        if (this.gemRandomCache.size > 5000) {
+          const firstKey = this.gemRandomCache.keys().next().value;
+          if (firstKey) this.gemRandomCache.delete(firstKey);
         }
 
         this.emitEvents([

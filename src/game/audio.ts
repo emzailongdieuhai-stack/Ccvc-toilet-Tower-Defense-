@@ -228,6 +228,10 @@ class SoundEngine {
     } else if (effectType === 'blade_storm') {
       this.playTone(720, 240, 0.16, 'sawtooth', 0.11);
       this.playTone(920, 310, 0.18, 'sawtooth', 0.1, 0.07);
+    } else if (effectType === 'dj_bass_drop') {
+      this.playTone(110, 36, 0.55, 'triangle', 0.2);
+      this.playTone(392, 587.33, 0.28, 'sine', 0.14, 0.03);
+      this.playTone(587.33, 880, 0.32, 'triangle', 0.12, 0.1);
     } else {
       this.playTone(460, 130, 0.24, 'triangle', 0.13);
       this.playTone(220, 740, 0.2, 'sine', 0.1, 0.03);

@@ -11,6 +11,7 @@ import {
   generateChristmasWaveConfig,
   generateEndlessWaveConfig,
   getChristmasWaveHpMultiplier,
+  getDjTvManBuffAtLevel,
   getEndlessDamageMultiplier,
   getEndlessHpMultiplier,
   getEndlessMilestoneForWave,
@@ -42,6 +43,7 @@ import {
   BattleSnapshot,
   EnemyType,
   GameScreen,
+  LobbyTeleportTarget,
   LobbyZoneId,
   MapConfig,
   OnlinePlayerSummary,
@@ -79,6 +81,8 @@ interface PlacedUnitEntity {
   form2Active: boolean;
   targetMode: TargetMode;
   buffed: boolean;
+  djDmgBoostPct: number;
+  djCdReductionPct: number;
   recoil: number;
   spawnAnim: number;
   farmTimer: number;
@@ -398,6 +402,7 @@ export class ThreeEngine {
   private lobbyPedestalRigs: AnimatedUnitRig[] = [];
   private lobbyRelicAnchor: THREE.Group | null = null;
   private lobbyTwinkleBulbs: THREE.Mesh[] = [];
+  private lobbyBeaconOrbs: THREE.Mesh[] = [];
   private lobbySnowPoints: THREE.Points | null = null;
   private battleSnowPoints: THREE.Points | null = null;
   private externalMixers: THREE.AnimationMixer[] = [];
@@ -413,6 +418,7 @@ export class ThreeEngine {
   private walkCycle = 0;
   private keysHeld: Record<string, boolean> = {};
   private virtualMove = new THREE.Vector2(0, 0);
+  private cameraGlideActive = false;
   private skillCooldown = 0;
   private readonly skillMaxCooldown = 10;
   private pulseAnimTimer = 0;
@@ -566,6 +572,9 @@ export class ThreeEngine {
     this.controls.minDistance = 8;
     this.controls.maxDistance = 46;
     this.controls.target.set(0, 1.0, 2.0);
+    this.controls.addEventListener('start', () => {
+      this.cameraGlideActive = false;
+    });
 
     // 3-Point Lighting Rig (1024 shadow map for zero lag)
     const hemi = new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.78);
@@ -1627,6 +1636,7 @@ export class ThreeEngine {
       this.commander.group.position.copy(this.commanderPos);
       this.commander.group.rotation.y = this.commanderYaw;
       this.commander.auraRing.visible = false;
+      this.cameraGlideActive = false;
 
       this.controls.target.set(0, 1.3, 2.5);
       this.camera.position.set(0, 9.5, 19.5);
@@ -1642,6 +1652,7 @@ export class ThreeEngine {
       this.commanderYaw = Math.PI;
       this.commander.group.position.copy(this.commanderPos);
       this.commander.group.rotation.y = this.commanderYaw;
+      this.cameraGlideActive = false;
 
       this.controls.target.set(0, 0.5, 1.5);
       this.camera.position.set(0, 21, 21);
@@ -1655,27 +1666,64 @@ export class ThreeEngine {
     this.lobbyPedestalUnits = [];
     this.lobbyPedestalRigs = [];
 
-    // 5 Grand Pedestals in West Armory Zone (-15, 0) facing East (+X)
-    const pedMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.4,
-      metalness: 0.7,
+    // 5 Tiered Illuminated Display Pedestals in West Armory Pavilion (-15, 0) facing East (+X)
+    const pedBaseMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      map: this.textures.metalPlate,
+      roughness: 0.36,
+      metalness: 0.78,
     });
-    const pedGeo = new THREE.CylinderGeometry(0.9, 1.05, 0.28, 18);
+    const pedCapMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.28,
+      metalness: 0.85,
+    });
+    const pedRimMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      side: THREE.DoubleSide,
+    });
+    const pedSpotMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.09,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const pedBaseGeo = new THREE.CylinderGeometry(1.05, 1.2, 0.16, 16);
+    const pedTopGeo = new THREE.CylinderGeometry(0.84, 0.94, 0.16, 16);
+    const pedRingGeo = new THREE.RingGeometry(0.9, 1.02, 24);
+    const pedBeamGeo = new THREE.ConeGeometry(1.05, 3.6, 16, 1, true);
 
     for (let i = 0; i < 5; i++) {
-      const px = -15.5 + (i % 2 === 0 ? 0 : -1.5);
-      const pz = (i - 2) * 3.1;
-      const ped = new THREE.Mesh(pedGeo, pedMat);
-      ped.position.set(px, 0.14, pz);
-      ped.receiveShadow = true;
-      this.lobbyPedestalGroup.add(ped);
+      const px = -15.2 + (i % 2 === 0 ? 0.2 : -1.35);
+      const pz = (i - 2) * 2.85;
+
+      const pedBase = new THREE.Mesh(pedBaseGeo, pedBaseMat);
+      pedBase.position.set(px, 0.08, pz);
+      pedBase.receiveShadow = true;
+      pedBase.castShadow = true;
+      this.lobbyPedestalGroup.add(pedBase);
+
+      const pedTop = new THREE.Mesh(pedTopGeo, pedCapMat);
+      pedTop.position.set(px, 0.24, pz);
+      pedTop.receiveShadow = true;
+      this.lobbyPedestalGroup.add(pedTop);
+
+      const pedRim = new THREE.Mesh(pedRingGeo, pedRimMat);
+      pedRim.rotation.x = -Math.PI / 2;
+      pedRim.position.set(px, 0.325, pz);
+      this.lobbyPedestalGroup.add(pedRim);
+
+      const spotBeam = new THREE.Mesh(pedBeamGeo, pedSpotMat);
+      spotBeam.position.set(px, 2.12, pz);
+      this.lobbyPedestalGroup.add(spotBeam);
 
       const unitId = equippedUnits[i];
       if (unitId) {
         const rig = buildUnitModel(unitId, this.textures);
-        rig.group.position.set(px, 0.28, pz);
-        rig.group.lookAt(0, 0.28, pz);
+        rig.group.position.set(px, 0.32, pz);
+        rig.group.lookAt(0, 0.32, pz);
         this.lobbyPedestalGroup.add(rig.group);
         this.lobbyPedestalUnits.push(rig.group);
         this.lobbyPedestalRigs.push(rig);
@@ -1683,7 +1731,74 @@ export class ThreeEngine {
     }
   }
 
+  public teleportCommanderToZone(target: LobbyTeleportTarget) {
+    if (this.screen !== 'lobby') return;
+
+    let tx = 0;
+    let tz = 4.2;
+    let yaw = Math.PI;
+    let ringColor = 0x38bdf8;
+
+    switch (target) {
+      case 'gacha':
+        tx = 0;
+        tz = -11.4;
+        yaw = Math.PI;
+        ringColor = 0xf59e0b;
+        break;
+      case 'christmas_gacha':
+        tx = 8.2;
+        tz = -8.2;
+        yaw = Math.PI * 0.75;
+        ringColor = 0x38bdf8;
+        break;
+      case 'armory':
+        tx = -10.8;
+        tz = 0;
+        yaw = -Math.PI / 2;
+        ringColor = 0x38bdf8;
+        break;
+      case 'online':
+        tx = 11.4;
+        tz = 0;
+        yaw = Math.PI / 2;
+        ringColor = 0x22c55e;
+        break;
+      case 'battle':
+        tx = 0;
+        tz = 11.4;
+        yaw = 0;
+        ringColor = 0xf43f5e;
+        break;
+      case 'center':
+      default:
+        tx = 0;
+        tz = 4.2;
+        yaw = Math.PI;
+        ringColor = 0x38bdf8;
+        break;
+    }
+
+    this.commanderPos.set(tx, 0, tz);
+    this.commanderYaw = yaw;
+    this.commander.group.position.copy(this.commanderPos);
+    this.commander.group.rotation.y = this.commanderYaw;
+    this.cameraGlideActive = true;
+
+    this.spawnShockRing(tx, tz, 2.8, ringColor);
+    this.spawnBurst(tx, 0.8, tz, ringColor, 12);
+    soundEngine.playPlaceUnit();
+
+    this.callbacks.onLocalMove(tx, tz, yaw);
+    const zone = this.detectLobbyZone();
+    if (zone !== this.activeLobbyZone) {
+      this.activeLobbyZone = zone;
+      this.callbacks.onLobbyZoneChange(zone);
+    }
+  }
+
   public resetCameraToCommander() {
+    this.cameraGlideActive = false;
     if (this.screen === 'playing') {
       this.controls.target.set(this.commanderPos.x, 0.6, this.commanderPos.z);
       this.camera.position.set(this.commanderPos.x, 20, this.commanderPos.z + 19);
@@ -1793,6 +1908,11 @@ export class ThreeEngine {
     }
 
     if (!target) {
+      if (UNITS[unit.unitId].isBooster) {
+        this.castUnitSkill(unit, unit.x, unit.z, false, safeIdx);
+        this.emitBattleSnapshot(true);
+        return;
+      }
       this.showAnnouncement(`${UNITS[unit.unitId].name}: Chưa có mục tiêu trong tầm Skill!`, 1.3);
       return;
     }
@@ -1957,12 +2077,17 @@ export class ThreeEngine {
     this.emitBattleSnapshot(true);
   }
 
+  private getUnitSellValue(unit: PlacedUnitEntity): number {
+    const sellFactor = unit.unitId === 'dj_tv_man' ? 0.5 : 0.7;
+    return Math.round(unit.totalInvested * sellFactor);
+  }
+
   public sellSelectedUnit() {
     if (!this.selectedUnitUid) return;
     const idx = this.placedUnits.findIndex((u) => u.uid === this.selectedUnitUid);
     if (idx === -1) return;
     const unit = this.placedUnits[idx];
-    const refund = Math.round(unit.totalInvested * 0.7);
+    const refund = this.getUnitSellValue(unit);
     this.cash += refund;
     this.battleGroup.remove(unit.rig.group);
     this.placedUnits.splice(idx, 1);
@@ -2113,6 +2238,8 @@ export class ThreeEngine {
       form2Active: false,
       targetMode: data.targetMode || 'first',
       buffed: false,
+      djDmgBoostPct: 0,
+      djCdReductionPct: 0,
       recoil: 0,
       spawnAnim: 1.0,
       farmTimer: 6.5,
@@ -2207,7 +2334,53 @@ export class ThreeEngine {
   }
 
   private buildWideLobbyStatic() {
-    // 1. Expansive 180m ground plane fading into fog
+    this.lobbyBeaconOrbs = [];
+    this.lobbyPortalRings = [];
+    this.lobbyTwinkleBulbs = [];
+
+    // Shared PBR architectural materials
+    const darkArmorMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      map: this.textures.metalPlate,
+      roughness: 0.36,
+      metalness: 0.78,
+    });
+    const slateSteelMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      map: this.textures.metalPlate,
+      roughness: 0.32,
+      metalness: 0.82,
+    });
+    const goldTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0x78350f,
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+      metalness: 0.9,
+    });
+    const cyanGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+      metalness: 0.4,
+    });
+    const emeraldGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x22c55e,
+      emissive: 0x16a34a,
+      emissiveIntensity: 1.1,
+      roughness: 0.22,
+      metalness: 0.4,
+    });
+    const crimsonGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xf43f5e,
+      emissive: 0xe11d48,
+      emissiveIntensity: 1.1,
+      roughness: 0.22,
+      metalness: 0.4,
+    });
+
+    // 1. Expansive 180m ground plane fading into midnight skyline fog
     const floorMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       map: this.textures.groundTile,
@@ -2219,47 +2392,133 @@ export class ThreeEngine {
     floor.receiveShadow = true;
     this.lobbyGroup.add(floor);
 
-    // 2. Central Hub Circle & Cross Walkways connecting 4 Zones (North Gacha, West Armory, East Online, South Battle Gate)
+    // 2. Upgraded Central Octagonal Terrace & Glowing Cross Avenues
     const walkwayMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
-      roughness: 0.48,
-      metalness: 0.55,
+      roughness: 0.44,
+      metalness: 0.62,
     });
-    const hubDisk = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.6, 0.18, 36), walkwayMat);
-    hubDisk.position.y = 0.02;
-    hubDisk.receiveShadow = true;
-    this.lobbyGroup.add(hubDisk);
+    const outerHubDisk = new THREE.Mesh(new THREE.CylinderGeometry(7.7, 8.2, 0.16, 8), walkwayMat);
+    outerHubDisk.position.y = 0.04;
+    outerHubDisk.rotation.y = Math.PI / 8;
+    outerHubDisk.receiveShadow = true;
+    this.lobbyGroup.add(outerHubDisk);
 
-    const hubRing = new THREE.Mesh(
-      new THREE.RingGeometry(7.0, 7.35, 48),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+    const innerHubDisk = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.9, 0.14, 8), darkArmorMat);
+    innerHubDisk.position.y = 0.14;
+    innerHubDisk.rotation.y = Math.PI / 8;
+    innerHubDisk.receiveShadow = true;
+    this.lobbyGroup.add(innerHubDisk);
+
+    const hubOuterRing = new THREE.Mesh(
+      new THREE.RingGeometry(7.35, 7.65, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
     );
-    hubRing.rotation.x = -Math.PI / 2;
-    hubRing.position.y = 0.12;
-    this.lobbyGroup.add(hubRing);
+    hubOuterRing.rotation.x = -Math.PI / 2;
+    hubOuterRing.rotation.z = Math.PI / 8;
+    hubOuterRing.position.y = 0.13;
+    this.lobbyGroup.add(hubOuterRing);
 
-    // Cross avenues (44m long)
-    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.06, 36), walkwayMat);
+    const hubInnerRing = new THREE.Mesh(
+      new THREE.RingGeometry(5.25, 5.5, 8),
+      new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    );
+    hubInnerRing.rotation.x = -Math.PI / 2;
+    hubInnerRing.rotation.z = Math.PI / 8;
+    hubInnerRing.position.y = 0.22;
+    this.lobbyGroup.add(hubInnerRing);
+
+    // Main Cross Avenues + Glowing Center Lane Strips + NE Christmas Path
+    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.06, 36), walkwayMat);
     roadNS.position.set(0, 0.03, 0);
     roadNS.receiveShadow = true;
     this.lobbyGroup.add(roadNS);
 
-    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(36, 0.06, 4.2), walkwayMat);
+    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(36, 0.06, 4.4), walkwayMat);
     roadEW.position.set(0, 0.03, 0);
     roadEW.receiveShadow = true;
     this.lobbyGroup.add(roadEW);
 
-    // Central Cyber Relic Pedestal (at 0, 0)
-    const relicBase = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.6, 1.9, 1.1, 12),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.8 }),
-    );
-    relicBase.position.set(0, 0.55, 0);
+    const avenueTrimMat = new THREE.MeshBasicMaterial({
+      color: 0x0ea5e9,
+      transparent: true,
+      opacity: 0.45,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const stripNS = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 30), avenueTrimMat);
+    stripNS.rotation.x = -Math.PI / 2;
+    stripNS.position.set(0, 0.075, 0);
+    this.lobbyGroup.add(stripNS);
+
+    const stripEW = new THREE.Mesh(new THREE.PlaneGeometry(30, 0.22), avenueTrimMat);
+    stripEW.rotation.x = -Math.PI / 2;
+    stripEW.position.set(0, 0.075, 0);
+    this.lobbyGroup.add(stripEW);
+
+    const xmasRoad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, 15.5), walkwayMat);
+    xmasRoad.position.set(5.4, 0.03, -5.4);
+    xmasRoad.rotation.y = -Math.PI / 4;
+    xmasRoad.receiveShadow = true;
+    this.lobbyGroup.add(xmasRoad);
+
+    // Central Cyber Relic Monument (at 0, 0) with Stepped Base, Buttress Fins & Orbital Gyro Rings
+    const relicStep1 = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.65, 0.35, 8), darkArmorMat);
+    relicStep1.position.set(0, 0.35, 0);
+    relicStep1.castShadow = true;
+    relicStep1.receiveShadow = true;
+    this.lobbyGroup.add(relicStep1);
+
+    const relicBase = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.75, 0.95, 8), slateSteelMat);
+    relicBase.position.set(0, 0.95, 0);
     relicBase.castShadow = true;
     this.lobbyGroup.add(relicBase);
 
+    const relicCollar = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.08, 8, 24), goldTrimMat);
+    relicCollar.rotation.x = Math.PI / 2;
+    relicCollar.position.set(0, 1.42, 0);
+    this.lobbyGroup.add(relicCollar);
+
+    for (let f = 0; f < 4; f++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 0.72), darkArmorMat);
+      const a = (f * Math.PI) / 2 + Math.PI / 4;
+      fin.position.set(Math.cos(a) * 1.68, 0.82, Math.sin(a) * 1.68);
+      fin.rotation.y = -a + Math.PI / 2;
+      fin.castShadow = true;
+      this.lobbyGroup.add(fin);
+    }
+
+    const gyro1 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.75, 0.055, 8, 32),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+    );
+    gyro1.position.set(0, 2.35, 0);
+    gyro1.rotation.x = 0.55;
+    this.lobbyGroup.add(gyro1);
+    this.lobbyPortalRings.push(gyro1);
+
+    const gyro2 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.38, 0.05, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+    );
+    gyro2.position.set(0, 2.35, 0);
+    gyro2.rotation.x = -0.55;
+    gyro2.rotation.y = 0.7;
+    this.lobbyGroup.add(gyro2);
+    this.lobbyPortalRings.push(gyro2);
+
     this.lobbyRelicAnchor = new THREE.Group();
-    this.lobbyRelicAnchor.position.set(0, 1.35, 0);
+    this.lobbyRelicAnchor.position.set(0, 1.6, 0);
     this.lobbyGroup.add(this.lobbyRelicAnchor);
 
     // Procedural fallback orb inside relic anchor until external helmet loads
@@ -2276,158 +2535,432 @@ export class ThreeEngine {
     fallbackRelic.position.y = 0.75;
     this.lobbyRelicAnchor.add(fallbackRelic);
 
-    // 3. NORTH ZONE (0, -14): Gacha Summon Portal Monument
+    // 3. NORTH ZONE (0, -14.5): Grand Gacha Summon Triumphal Arch Monument
     const gachaGroup = new THREE.Group();
     gachaGroup.position.set(0, 0, -14.5);
     this.lobbyGroup.add(gachaGroup);
 
+    const gachaStage = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 4.5, 0.28, 8), darkArmorMat);
+    gachaStage.position.y = 0.14;
+    gachaStage.receiveShadow = true;
+    gachaGroup.add(gachaStage);
+
     const gachaPad = new THREE.Mesh(
-      new THREE.RingGeometry(3.2, 3.6, 32),
-      new THREE.MeshBasicMaterial({ color: 0xf59e0b, side: THREE.DoubleSide }),
+      new THREE.RingGeometry(3.4, 3.85, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
     );
     gachaPad.rotation.x = -Math.PI / 2;
-    gachaPad.position.y = 0.07;
+    gachaPad.position.y = 0.29;
     gachaGroup.add(gachaPad);
 
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      map: this.textures.metalPlate,
-      roughness: 0.3,
-      metalness: 0.8,
+    const pillarGeo = new THREE.BoxGeometry(0.78, 5.0, 0.92);
+    const pedBlockGeo = new THREE.BoxGeometry(1.25, 0.55, 1.35);
+    const capBlockGeo = new THREE.BoxGeometry(1.12, 0.36, 1.2);
+    [-2.45, 2.45].forEach((px) => {
+      const pBase = new THREE.Mesh(pedBlockGeo, slateSteelMat);
+      pBase.position.set(px, 0.52, 0);
+      pBase.castShadow = true;
+      const pCol = new THREE.Mesh(pillarGeo, slateSteelMat);
+      pCol.position.set(px, 3.0, 0);
+      pCol.castShadow = true;
+      const pCap = new THREE.Mesh(capBlockGeo, goldTrimMat);
+      pCap.position.set(px, 5.55, 0);
+      const pStrip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 4.2, 0.98), cyanGlowMat);
+      pStrip.position.set(px, 3.0, 0);
+      gachaGroup.add(pBase, pCol, pCap, pStrip);
     });
-    const archGeo = new THREE.BoxGeometry(0.65, 4.8, 0.8);
-    const gL = new THREE.Mesh(archGeo, pillarMat);
-    gL.position.set(-2.3, 2.4, 0);
-    gL.castShadow = true;
-    gachaGroup.add(gL);
-    const gR = new THREE.Mesh(archGeo, pillarMat);
-    gR.position.set(2.3, 2.4, 0);
-    gR.castShadow = true;
-    gachaGroup.add(gR);
+
+    const gachaArch = new THREE.Mesh(
+      new THREE.TorusGeometry(2.45, 0.34, 10, 28, Math.PI),
+      slateSteelMat,
+    );
+    gachaArch.position.set(0, 5.45, 0);
+    gachaArch.castShadow = true;
+    gachaGroup.add(gachaArch);
+
+    const gachaCrown = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), goldTrimMat);
+    gachaCrown.position.set(0, 8.35, 0);
+    gachaGroup.add(gachaCrown);
+    this.lobbyBeaconOrbs.push(gachaCrown);
 
     [0x38bdf8, 0xa855f7, 0xf59e0b].forEach((col, i) => {
       const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(1.85 - i * 0.32, 0.07, 8, 28),
+        new THREE.TorusGeometry(2.05 - i * 0.36, 0.075, 8, 32),
         new THREE.MeshBasicMaterial({ color: col }),
       );
-      ring.position.set(0, 2.6, 0);
+      ring.position.set(0, 2.95, 0);
       gachaGroup.add(ring);
       this.lobbyPortalRings.push(ring);
     });
 
-    // 4. EAST ZONE (+14.5, 0): Online Multiplayer Co-op Warp Gate
+    const summonOrb = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.45, 0),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.25,
+        roughness: 0.15,
+        metalness: 0.7,
+      }),
+    );
+    summonOrb.position.set(0, 2.95, 0);
+    gachaGroup.add(summonOrb);
+    this.lobbyBeaconOrbs.push(summonOrb);
+
+    // 4. EAST ZONE (+14.5, 0): Online Multiplayer Co-op Relay Gate
     const onlineGroup = new THREE.Group();
     onlineGroup.position.set(14.5, 0, 0);
     onlineGroup.rotation.y = -Math.PI / 2;
     this.lobbyGroup.add(onlineGroup);
 
+    const onlineStage = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 4.1, 0.24, 16), darkArmorMat);
+    onlineStage.position.y = 0.12;
+    onlineStage.receiveShadow = true;
+    onlineGroup.add(onlineStage);
+
     const onlinePad = new THREE.Mesh(
-      new THREE.RingGeometry(3.0, 3.4, 32),
-      new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide }),
+      new THREE.RingGeometry(3.15, 3.55, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
     );
     onlinePad.rotation.x = -Math.PI / 2;
-    onlinePad.position.y = 0.07;
+    onlinePad.position.y = 0.25;
     onlineGroup.add(onlinePad);
 
-    const oL = new THREE.Mesh(archGeo, pillarMat);
-    oL.position.set(-2.0, 2.4, 0);
-    onlineGroup.add(oL);
-    const oR = new THREE.Mesh(archGeo, pillarMat);
-    oR.position.set(2.0, 2.4, 0);
-    onlineGroup.add(oR);
+    [-2.15, 2.15].forEach((px) => {
+      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.9, 0.85), slateSteelMat);
+      pylon.position.set(px, 2.5, 0);
+      pylon.castShadow = true;
+      const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.1, 1.5, 8), slateSteelMat);
+      antenna.position.set(px, 5.6, 0);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), emeraldGlowMat);
+      beacon.position.set(px, 6.4, 0);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.8, 0.9), emeraldGlowMat);
+      strip.position.set(px, 2.5, 0);
+      onlineGroup.add(pylon, antenna, beacon, strip);
+      this.lobbyBeaconOrbs.push(beacon);
+    });
+
+    const onlineHeader = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.52, 0.92), darkArmorMat);
+    onlineHeader.position.set(0, 5.0, 0);
+    onlineGroup.add(onlineHeader);
 
     const onlineRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.5, 0.08, 8, 28),
+      new THREE.TorusGeometry(1.65, 0.09, 8, 32),
       new THREE.MeshBasicMaterial({ color: 0x22c55e }),
     );
-    onlineRing.position.set(0, 2.5, 0);
+    onlineRing.position.set(0, 2.65, 0);
     onlineGroup.add(onlineRing);
     this.lobbyPortalRings.push(onlineRing);
 
-    // 5. WEST ZONE (-14.5, 0): Armory & Loadout Pad Marker
+    const onlineMembrane = new THREE.Mesh(
+      new THREE.CircleGeometry(1.56, 28),
+      new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.18,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    onlineMembrane.position.set(0, 2.65, 0);
+    onlineGroup.add(onlineMembrane);
+
+    // 5. WEST ZONE (-14.5, 0): Armory & Loadout Cyber Display Pavilion
+    const armoryGroup = new THREE.Group();
+    armoryGroup.position.set(-15.0, 0, 0);
+    this.lobbyGroup.add(armoryGroup);
+
+    const armoryStage = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.0, 0.22, 24), darkArmorMat);
+    armoryStage.position.y = 0.11;
+    armoryStage.receiveShadow = true;
+    armoryGroup.add(armoryStage);
+
     const armoryPad = new THREE.Mesh(
-      new THREE.RingGeometry(4.8, 5.2, 36),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+      new THREE.RingGeometry(5.05, 5.45, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
     );
     armoryPad.rotation.x = -Math.PI / 2;
-    armoryPad.position.set(-15.0, 0.06, 0);
-    this.lobbyGroup.add(armoryPad);
+    armoryPad.position.y = 0.23;
+    armoryGroup.add(armoryPad);
 
-    // 6. SOUTH ZONE (0, +14.5): Battle Launch Gate
+    const armoryBackdrop = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.35, 5.35, 4.1, 20, 1, true, Math.PI * 1.15, Math.PI * 0.7),
+      new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        map: this.textures.metalPlate,
+        roughness: 0.42,
+        metalness: 0.72,
+        side: THREE.DoubleSide,
+      }),
+    );
+    armoryBackdrop.position.set(0, 2.25, 0);
+    armoryGroup.add(armoryBackdrop);
+
+    for (let r = -2; r <= 2; r++) {
+      const a = Math.PI + r * 0.38;
+      const ribPillar = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.5, 0.45), slateSteelMat);
+      ribPillar.position.set(Math.cos(a) * 5.25, 2.35, Math.sin(a) * 5.25);
+      ribPillar.rotation.y = -a;
+      ribPillar.castShadow = true;
+      armoryGroup.add(ribPillar);
+
+      const ribArm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, 0.34), slateSteelMat);
+      ribArm.position.set(Math.cos(a) * 4.1, 4.55, Math.sin(a) * 4.1);
+      ribArm.rotation.y = -a;
+      armoryGroup.add(ribArm);
+    }
+
+    const armoryHalo = new THREE.Mesh(
+      new THREE.TorusGeometry(4.4, 0.08, 8, 28, Math.PI * 0.75),
+      cyanGlowMat,
+    );
+    armoryHalo.rotation.x = Math.PI / 2;
+    armoryHalo.rotation.z = Math.PI * 0.625;
+    armoryHalo.position.set(0, 4.68, 0);
+    armoryGroup.add(armoryHalo);
+
+    // 6. SOUTH ZONE (0, +14.5): Fortified Battle Launch Gate
     const battleGate = new THREE.Group();
     battleGate.position.set(0, 0, 14.5);
     this.lobbyGroup.add(battleGate);
 
+    const gateStage = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.2, 0.24, 12), darkArmorMat);
+    gateStage.position.y = 0.12;
+    gateStage.receiveShadow = true;
+    battleGate.add(gateStage);
+
     const gatePad = new THREE.Mesh(
-      new THREE.RingGeometry(3.0, 3.4, 32),
-      new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide }),
+      new THREE.RingGeometry(3.15, 3.55, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
     );
     gatePad.rotation.x = -Math.PI / 2;
-    gatePad.position.y = 0.07;
+    gatePad.position.y = 0.25;
     battleGate.add(gatePad);
 
-    const bL = new THREE.Mesh(archGeo, pillarMat);
-    bL.position.set(-2.1, 2.4, 0);
-    battleGate.add(bL);
-    const bR = new THREE.Mesh(archGeo, pillarMat);
-    bR.position.set(2.1, 2.4, 0);
-    battleGate.add(bR);
-    const bTop = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.65, 0.9), pillarMat);
-    bTop.position.set(0, 4.9, 0);
-    battleGate.add(bTop);
+    [-2.35, 2.35].forEach((px) => {
+      const bastionBase = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.5), darkArmorMat);
+      bastionBase.position.set(px, 0.65, 0);
+      bastionBase.castShadow = true;
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.05, 4.4, 1.1), slateSteelMat);
+      tower.position.set(px, 3.3, 0);
+      tower.castShadow = true;
+      const turretCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 0.5, 8), darkArmorMat);
+      turretCap.position.set(px, 5.75, 0);
+      const warnOrb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), crimsonGlowMat);
+      warnOrb.position.set(px, 6.2, 0);
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.4, 1.16), crimsonGlowMat);
+      slit.position.set(px, 3.3, 0);
+      battleGate.add(bastionBase, tower, turretCap, warnOrb, slit);
+      this.lobbyBeaconOrbs.push(warnOrb);
+    });
 
-    // 7. Instanced Trees & Perimeter City Skyline (Zero draw-call overhead!)
-    const treeCount = 24;
+    const bBridge = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.78, 1.25), darkArmorMat);
+    bBridge.position.set(0, 5.15, 0);
+    bBridge.castShadow = true;
+    battleGate.add(bBridge);
+
+    const bCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), crimsonGlowMat);
+    bCrest.position.set(0, 5.95, 0);
+    battleGate.add(bCrest);
+    this.lobbyBeaconOrbs.push(bCrest);
+
+    const bBarrier = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.6, 4.2),
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    bBarrier.position.set(0, 2.55, 0);
+    battleGate.add(bBarrier);
+
+    // 7. Plaza Street Lamps along the 4 Main Avenues (shared geometry/materials)
+    const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.85 });
+    const lampBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfef3c7,
+      emissive: 0xfbbf24,
+      emissiveIntensity: 1.35,
+      roughness: 0.2,
+    });
+    const lampHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const poleGeo = new THREE.CylinderGeometry(0.08, 0.14, 3.8, 8);
+    const armGeo = new THREE.BoxGeometry(0.75, 0.1, 0.1);
+    const lanternGeo = new THREE.SphereGeometry(0.22, 10, 8);
+    const haloGeo = new THREE.CircleGeometry(1.25, 18);
+
+    const lampPositions: [number, number, number][] = [
+      [-2.85, -8.5, 0],
+      [2.85, -8.5, Math.PI],
+      [-2.85, 8.5, 0],
+      [2.85, 8.5, Math.PI],
+      [-8.5, -2.85, -Math.PI / 2],
+      [-8.5, 2.85, Math.PI / 2],
+      [8.5, -2.85, -Math.PI / 2],
+      [8.5, 2.85, Math.PI / 2],
+    ];
+    for (const [lx, lz, rotY] of lampPositions) {
+      const lamp = new THREE.Group();
+      lamp.position.set(lx, 0, lz);
+      lamp.rotation.y = rotY;
+      const pole = new THREE.Mesh(poleGeo, lampPoleMat);
+      pole.position.y = 1.9;
+      pole.castShadow = true;
+      const arm = new THREE.Mesh(armGeo, lampPoleMat);
+      arm.position.set(0.32, 3.78, 0);
+      const lantern = new THREE.Mesh(lanternGeo, lampBulbMat);
+      lantern.position.set(0.64, 3.62, 0);
+      const halo = new THREE.Mesh(haloGeo, lampHaloMat);
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.set(0.64, 0.05, 0);
+      lamp.add(pole, arm, lantern, halo);
+      this.lobbyGroup.add(lamp);
+    }
+
+    // 8. Instanced Perimeter Bollards, 2-Tier Pine Trees & Illuminated City Skyline
+    const bollardCount = 24;
+    const bollardMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.14, 0.18, 0.95, 8),
+      slateSteelMat,
+      bollardCount,
+    );
+    const bollardCapMesh = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.16, 8, 6),
+      cyanGlowMat,
+      bollardCount,
+    );
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < bollardCount; i++) {
+      const a = (i / bollardCount) * Math.PI * 2 + 0.13;
+      const r = 24.4;
+      const bx = Math.cos(a) * r;
+      const bz = Math.sin(a) * r;
+      dummy.position.set(bx, 0.48, bz);
+      dummy.scale.setScalar(1);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      bollardMesh.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(bx, 1.0, bz);
+      dummy.updateMatrix();
+      bollardCapMesh.setMatrixAt(i, dummy.matrix);
+    }
+    bollardMesh.computeBoundingSphere();
+    bollardCapMesh.computeBoundingSphere();
+    this.lobbyGroup.add(bollardMesh, bollardCapMesh);
+
+    const treeCount = 28;
     const trunkMesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.18, 0.25, 1.4, 8),
+      new THREE.CylinderGeometry(0.18, 0.26, 1.4, 8),
       new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 }),
       treeCount,
     );
-    const crownMesh = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(1.15, 2.6, 8),
-      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.8 }),
+    const crownLowerMesh = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(1.3, 2.2, 8),
+      new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.8 }),
       treeCount,
     );
-    const dummy = new THREE.Object3D();
+    const crownUpperMesh = new THREE.InstancedMesh(
+      new THREE.ConeGeometry(0.92, 1.85, 8),
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }),
+      treeCount,
+    );
     for (let i = 0; i < treeCount; i++) {
-      const a = (i / treeCount) * Math.PI * 2 + 0.14;
-      const r = 24 + (i % 3) * 3.5;
+      const a = (i / treeCount) * Math.PI * 2 + 0.11;
+      const r = 26.8 + (i % 3) * 2.8;
       const tx = Math.cos(a) * r;
       const tz = Math.sin(a) * r;
-      const sc = 0.85 + (i % 4) * 0.15;
+      const sc = 0.9 + (i % 4) * 0.16;
 
       dummy.position.set(tx, 0.7 * sc, tz);
       dummy.scale.setScalar(sc);
+      dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
       trunkMesh.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(tx, 2.2 * sc, tz);
+      dummy.position.set(tx, 2.0 * sc, tz);
       dummy.updateMatrix();
-      crownMesh.setMatrixAt(i, dummy.matrix);
+      crownLowerMesh.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(tx, 3.25 * sc, tz);
+      dummy.updateMatrix();
+      crownUpperMesh.setMatrixAt(i, dummy.matrix);
     }
     trunkMesh.computeBoundingSphere();
-    crownMesh.computeBoundingSphere();
-    this.lobbyGroup.add(trunkMesh, crownMesh);
+    crownLowerMesh.computeBoundingSphere();
+    crownUpperMesh.computeBoundingSphere();
+    this.lobbyGroup.add(trunkMesh, crownLowerMesh, crownUpperMesh);
 
-    const bldgCount = 24;
-    const bldgMesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(4.2, 1, 4.2),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85, metalness: 0.2 }),
+    // Illuminated Skyscraper City Skyline using Procedural cityFacade texture
+    const bldgCount = 30;
+    const bldgMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: this.textures.cityFacade,
+      emissive: 0xffffff,
+      emissiveMap: this.textures.cityFacade,
+      emissiveIntensity: 0.72,
+      roughness: 0.45,
+      metalness: 0.55,
+    });
+    const bldgMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(4.6, 1, 4.6), bldgMat, bldgCount);
+    const spireMesh = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.06, 0.14, 2.8, 6),
+      cyanGlowMat,
       bldgCount,
     );
     for (let i = 0; i < bldgCount; i++) {
       const a = (i / bldgCount) * Math.PI * 2;
-      const r = 36 + (i % 3) * 6;
-      const h = 10 + (i % 5) * 4.5;
-      dummy.position.set(Math.cos(a) * r, h / 2, Math.sin(a) * r);
-      dummy.scale.set(1, h, 1);
+      const r = 36 + (i % 3) * 5.8;
+      const h = 11 + (i % 5) * 4.8;
+      const wScale = 0.85 + (i % 3) * 0.28;
+      const bx = Math.cos(a) * r;
+      const bz = Math.sin(a) * r;
+
+      dummy.position.set(bx, h / 2, bz);
+      dummy.scale.set(wScale, h, wScale);
+      dummy.rotation.set(0, -a, 0);
       dummy.updateMatrix();
       bldgMesh.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(bx, h + 1.35, bz);
+      dummy.scale.setScalar(i % 2 === 0 ? 1 : 0.001);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      spireMesh.setMatrixAt(i, dummy.matrix);
     }
     bldgMesh.computeBoundingSphere();
-    this.lobbyGroup.add(bldgMesh);
+    spireMesh.computeBoundingSphere();
+    this.lobbyGroup.add(bldgMesh, spireMesh);
 
-    // 8. Christmas Event Decorations: Giant Christmas Tree, Twinkling Lights, Gifts & Christmas Random Zone!
+    // 9. Christmas Event Decorations: Giant Christmas Trees, Twinkling Lights, Gifts & Snowman
     const buildGiftBox = (x: number, z: number, scale: number, boxHex: number, ribbonHex: number) => {
       const gift = new THREE.Group();
       gift.position.set(x, 0.42 * scale, z);
@@ -2507,46 +3040,126 @@ export class ThreeEngine {
     buildGiftBox(2.8, 3.6, 0.75, 0xdc2626, 0xfde047);
     buildGiftBox(-2.9, 3.8, 0.7, 0x059669, 0xf8fafc);
 
-    // 9. NORTHEAST ZONE (+10.5, -10.5): Dedicated "Random Unit Christmas" Portal Zone
+    // 10. NORTHEAST ZONE (+10.5, -10.5): Upgraded "Random Unit Christmas" Portal + Candy-Cane Arch + Snowman
     const xmasGachaGroup = new THREE.Group();
     xmasGachaGroup.position.set(10.5, 0, -10.5);
     xmasGachaGroup.rotation.y = -Math.PI / 4;
     this.lobbyGroup.add(xmasGachaGroup);
 
+    const xmasStage = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.65, 3.95, 0.2, 24),
+      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.7, metalness: 0.1 }),
+    );
+    xmasStage.position.y = 0.1;
+    xmasStage.receiveShadow = true;
+    xmasGachaGroup.add(xmasStage);
+
     const xmasPadOuter = new THREE.Mesh(
-      new THREE.RingGeometry(3.2, 3.65, 36),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+      new THREE.RingGeometry(3.2, 3.62, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
     );
     xmasPadOuter.rotation.x = -Math.PI / 2;
-    xmasPadOuter.position.y = 0.08;
+    xmasPadOuter.position.y = 0.21;
     xmasGachaGroup.add(xmasPadOuter);
 
     const xmasPadInner = new THREE.Mesh(
       new THREE.CircleGeometry(3.15, 32),
-      new THREE.MeshBasicMaterial({ color: 0x0c4a6e, transparent: true, opacity: 0.42, side: THREE.DoubleSide }),
+      new THREE.MeshBasicMaterial({
+        color: 0x0c4a6e,
+        transparent: true,
+        opacity: 0.55,
+        side: THREE.DoubleSide,
+      }),
     );
     xmasPadInner.rotation.x = -Math.PI / 2;
-    xmasPadInner.position.y = 0.05;
+    xmasPadInner.position.y = 0.205;
     xmasGachaGroup.add(xmasPadInner);
 
-    const candyPillarMat = new THREE.MeshStandardMaterial({
+    const candyRedMat = new THREE.MeshStandardMaterial({
       color: 0xdc2626,
       emissive: 0x7f1d1d,
       emissiveIntensity: 0.35,
-      roughness: 0.35,
-      metalness: 0.3,
+      roughness: 0.32,
+      metalness: 0.25,
     });
-    const xL = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 4.4, 12), candyPillarMat);
-    xL.position.set(-2.1, 2.2, 0);
-    const xR = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 4.4, 12), candyPillarMat);
-    xR.position.set(2.1, 2.2, 0);
-    xmasGachaGroup.add(xL, xR);
+    const candyWhiteMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      roughness: 0.35,
+      metalness: 0.1,
+    });
+    [-2.15, 2.15].forEach((px) => {
+      for (let seg = 0; seg < 6; seg++) {
+        const stripe = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.32, 0.34, 0.72, 12),
+          seg % 2 === 0 ? candyRedMat : candyWhiteMat,
+        );
+        stripe.position.set(px, 0.45 + seg * 0.72, 0);
+        stripe.castShadow = true;
+        xmasGachaGroup.add(stripe);
+      }
+    });
+
+    const candyArch = new THREE.Mesh(
+      new THREE.TorusGeometry(2.15, 0.28, 10, 24, Math.PI),
+      candyRedMat,
+    );
+    candyArch.position.set(0, 4.45, 0);
+    candyArch.castShadow = true;
+    xmasGachaGroup.add(candyArch);
+
+    // Festive Wreath & Golden Bell on Arch Crown
+    const wreath = new THREE.Mesh(
+      new THREE.TorusGeometry(0.62, 0.16, 8, 20),
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 }),
+    );
+    wreath.position.set(0, 6.55, 0.22);
+    xmasGachaGroup.add(wreath);
+
+    const bell = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 12), goldTrimMat);
+    bell.position.set(0, 6.45, 0.28);
+    xmasGachaGroup.add(bell);
+
+    // Sculpted 3D Snowman beside the Christmas Portal
+    const snowman = new THREE.Group();
+    snowman.position.set(2.85, 0.2, 1.35);
+    snowman.rotation.y = -0.35;
+    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+    const sBot = new THREE.Mesh(new THREE.SphereGeometry(0.68, 14, 12), snowMat);
+    sBot.position.y = 0.62;
+    sBot.castShadow = true;
+    const sMid = new THREE.Mesh(new THREE.SphereGeometry(0.48, 14, 12), snowMat);
+    sMid.position.y = 1.48;
+    sMid.castShadow = true;
+    const sHead = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 12), snowMat);
+    sHead.position.y = 2.16;
+    sHead.castShadow = true;
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 8, 16), candyRedMat);
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.y = 1.88;
+    const carrot = new THREE.Mesh(
+      new THREE.ConeGeometry(0.06, 0.34, 8),
+      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 }),
+    );
+    carrot.rotation.x = Math.PI / 2;
+    carrot.position.set(0, 2.16, 0.42);
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+    const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 14), hatMat);
+    hatBrim.position.y = 2.46;
+    const hatCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.42, 14), hatMat);
+    hatCrown.position.y = 2.68;
+    snowman.add(sBot, sMid, sHead, scarf, carrot, hatBrim, hatCrown);
+    xmasGachaGroup.add(snowman);
 
     const xRing1 = new THREE.Mesh(
       new THREE.TorusGeometry(1.75, 0.08, 8, 28),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
     );
-    xRing1.position.set(0, 2.5, 0);
+    xRing1.position.set(0, 2.55, 0);
     xmasGachaGroup.add(xRing1);
     this.lobbyPortalRings.push(xRing1);
 
@@ -2554,13 +3167,14 @@ export class ThreeEngine {
       new THREE.TorusGeometry(1.35, 0.07, 8, 28),
       new THREE.MeshBasicMaterial({ color: 0xef4444 }),
     );
-    xRing2.position.set(0, 2.5, 0);
+    xRing2.position.set(0, 2.55, 0);
     xmasGachaGroup.add(xRing2);
     this.lobbyPortalRings.push(xRing2);
 
     buildGiftBox(10.5, -10.5, 0.95, 0x0ea5e9, 0xfde047);
+    buildGiftBox(8.2, -12.2, 0.72, 0xdc2626, 0xf8fafc);
 
-    // 10. Falling Snow Particles in Lobby
+    // 11. Falling Snow Particles in Lobby
     this.lobbySnowPoints = this.createSnowParticleSystem(260, 56);
     this.lobbyGroup.add(this.lobbySnowPoints);
   }
@@ -2612,16 +3226,16 @@ export class ThreeEngine {
 
     loadExternalModel('robot_guard', 2.4, !this.isSoftwareGl).then((res) => {
       if (this.disposed || !res) return;
-      res.group.position.set(3.4, 0, -13.2);
-      res.group.rotation.y = -0.35;
+      res.group.position.set(4.5, 0, -12.1);
+      res.group.rotation.y = -0.45;
       this.lobbyExternalGroup.add(res.group);
       if (res.mixer) this.externalMixers.push(res.mixer);
     });
 
     loadExternalModel('soldier_guard', 2.0, !this.isSoftwareGl).then((res) => {
       if (this.disposed || !res) return;
-      res.group.position.set(-3.2, 0, 13.2);
-      res.group.rotation.y = Math.PI - 0.35;
+      res.group.position.set(-4.3, 0, 12.2);
+      res.group.rotation.y = Math.PI - 0.45;
       this.lobbyExternalGroup.add(res.group);
       if (res.mixer) this.externalMixers.push(res.mixer);
     });
@@ -3006,6 +3620,8 @@ export class ThreeEngine {
       form2Active: false,
       targetMode: 'first',
       buffed: false,
+      djDmgBoostPct: 0,
+      djCdReductionPct: 0,
       recoil: 0,
       spawnAnim: 1.0,
       farmTimer: 6.5,
@@ -3112,13 +3728,14 @@ export class ThreeEngine {
 
     const def = UNITS[unit.unitId];
     const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
+    const djDmgMult = 1 + (unit.djDmgBoostPct || 0) / 100;
     slot.active = true;
     slot.targetEnemyId = target.id;
     slot.lastTargetPos.copy(target.rig.group.position);
     slot.lastTargetPos.y += 0.7;
     slot.pos.set(unit.x, 1.25, unit.z);
     slot.speed = 26;
-    slot.damage = stats.damage * form2Mult;
+    slot.damage = stats.damage * form2Mult * djDmgMult;
     slot.aoeRadius = stats.aoeRadius;
     slot.slowFactor = stats.slowFactor;
     slot.slowDuration = def.slowDuration ?? 0;
@@ -4000,6 +4617,14 @@ export class ThreeEngine {
       this.spawnShockRing(tx, tz, r * 0.65, secondaryColor);
       this.spawnBurst(tx, 1.1, tz, primaryColor, 16);
       this.spawnBurst(tx, 1.1, tz, secondaryColor, 12);
+    } else if (effectType === 'dj_bass_drop') {
+      this.spawnBeam(unit.x, unit.z, 1.55, 0xe879f9, 0xa855f7, 0.75, 0);
+      this.spawnShockRing(unit.x, unit.z, 10.5, 0xe879f9);
+      this.spawnShockRing(unit.x, unit.z, 6.2, 0xc084fc);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnNova(tx, 0.95, tz, r * 0.55, primaryColor, secondaryColor, 0.52, 0.03);
+      this.spawnBurst(unit.x, 1.8, unit.z, 0xf0abfc, 16);
+      this.spawnBurst(tx, 1.0, tz, primaryColor, 14);
     } else {
       // beam
       this.spawnBeam(tx, tz, r * 0.36, primaryColor, secondaryColor, 0.58, 0);
@@ -4030,16 +4655,19 @@ export class ThreeEngine {
 
     const unitMax = Math.max(unit.maxLevelCap, getUnitMaxLevel(unit.unitId));
     const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
+    const djDmgMult = 1 + (unit.djDmgBoostPct || 0) / 100;
     const rawSkillDmg =
       getUnitSkillDamageAtLevel(unit.unitId, unit.level, unitMax) * variant.damageScale;
-    const buffedDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * form2Mult;
+    const buffedDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * djDmgMult * form2Mult;
     const damageCap =
-      Math.max(50_000_000, baseSkill.maxLevelDamage) * variant.damageScale * form2Mult;
+      Math.max(50_000_000, baseSkill.maxLevelDamage) * variant.damageScale * djDmgMult * form2Mult;
     const damage = unit.level <= unitMax ? Math.min(damageCap, buffedDmg) : buffedDmg;
 
-    unit.skillCooldowns[safeIdx] = variant.cooldownSec;
+    const djCdScale = Math.max(0.5, 1 - (unit.djCdReductionPct || 0) / 100);
+    const effectiveSkillCd = Number((variant.cooldownSec * djCdScale).toFixed(2));
+    unit.skillCooldowns[safeIdx] = effectiveSkillCd;
     if (safeIdx === 0) {
-      unit.skillCooldown = variant.cooldownSec;
+      unit.skillCooldown = effectiveSkillCd;
     }
     unit.autoSkillStagger = 1.35;
     unit.recoil = 1.0;
@@ -4213,30 +4841,47 @@ export class ThreeEngine {
   }
 
   private updateCommander(dt: number, elapsed: number) {
-    let moveX =
+    let rightInput =
       (this.keysHeld['KeyD'] || this.keysHeld['ArrowRight'] ? 1 : 0) -
       (this.keysHeld['KeyA'] || this.keysHeld['ArrowLeft'] ? 1 : 0) +
       this.virtualMove.x;
-    let moveZ =
+    let forwardInput =
+      (this.keysHeld['KeyW'] || this.keysHeld['ArrowUp'] ? 1 : 0) -
       (this.keysHeld['KeyS'] || this.keysHeld['ArrowDown'] ? 1 : 0) -
-      (this.keysHeld['KeyW'] || this.keysHeld['ArrowUp'] ? 1 : 0) +
       this.virtualMove.y;
 
-    const mag = Math.hypot(moveX, moveZ);
+    const mag = Math.hypot(rightInput, forwardInput);
     if (mag > 1) {
-      moveX /= mag;
-      moveZ /= mag;
+      rightInput /= mag;
+      forwardInput /= mag;
     }
 
     const isMoving = mag > 0.08;
     if (isMoving) {
-      const speed = this.screen === 'lobby' ? 10.2 : 8.4;
+      this.cameraGlideActive = false;
+
+      // Project movement onto current OrbitControls camera horizontal axes (Zero GC)
+      this.camera.getWorldDirection(_v3A);
+      _v3A.y = 0;
+      if (_v3A.lengthSq() < 1e-6) {
+        _v3A.set(0, 0, -1);
+      } else {
+        _v3A.normalize();
+      }
+      const fwdX = _v3A.x;
+      const fwdZ = _v3A.z;
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
+      const moveX = rightX * rightInput + fwdX * forwardInput;
+      const moveZ = rightZ * rightInput + fwdZ * forwardInput;
+
+      const speed = this.screen === 'lobby' ? 10.6 : 8.6;
       this.commanderPos.x += moveX * speed * dt;
       this.commanderPos.z += moveZ * speed * dt;
 
       if (this.screen === 'lobby') {
-        this.commanderPos.x = THREE.MathUtils.clamp(this.commanderPos.x, -26.0, 26.0);
-        this.commanderPos.z = THREE.MathUtils.clamp(this.commanderPos.z, -26.0, 26.0);
+        this.commanderPos.x = THREE.MathUtils.clamp(this.commanderPos.x, -23.2, 23.2);
+        this.commanderPos.z = THREE.MathUtils.clamp(this.commanderPos.z, -23.2, 23.2);
       } else {
         this.commanderPos.x = THREE.MathUtils.clamp(this.commanderPos.x, -19.2, 19.2);
         this.commanderPos.z = THREE.MathUtils.clamp(this.commanderPos.z, -15.2, 15.2);
@@ -4246,10 +4891,12 @@ export class ThreeEngine {
       let diff = targetYaw - this.commanderYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.commanderYaw += diff * (1 - Math.exp(-14 * dt));
+      this.commanderYaw += diff * (1 - Math.exp(-15 * dt));
 
-      this.walkCycle += dt * 11;
-      const swing = Math.sin(this.walkCycle) * 0.55;
+      const strideSpeed = 7 + Math.min(1, mag) * 5;
+      this.walkCycle += dt * strideSpeed;
+      const swingAmp = 0.3 + Math.min(1, mag) * 0.28;
+      const swing = Math.sin(this.walkCycle) * swingAmp;
       this.commander.leftLeg.rotation.x = swing;
       this.commander.rightLeg.rotation.x = -swing;
       this.commander.leftArm.rotation.x = -swing * 0.7;
@@ -4257,9 +4904,9 @@ export class ThreeEngine {
       this.commander.bodyPivot.position.y = Math.abs(Math.sin(this.walkCycle)) * 0.07;
 
       // Follow camera smoothly in both Lobby and Battle
-      const followRate = this.screen === 'lobby' ? 5.5 : 3.5;
+      const followRate = this.screen === 'lobby' ? 5.8 : 3.5;
       const followFactor = 1 - Math.exp(-followRate * dt);
-      const strength = this.screen === 'lobby' ? 0.65 : 0.35;
+      const strength = this.screen === 'lobby' ? 0.7 : 0.35;
       const dx = (this.commanderPos.x - this.controls.target.x) * followFactor * strength;
       const dz = (this.commanderPos.z - this.controls.target.z) * followFactor * strength;
       this.controls.target.x += dx;
@@ -4269,6 +4916,21 @@ export class ThreeEngine {
 
       this.callbacks.onLocalMove(this.commanderPos.x, this.commanderPos.z, this.commanderYaw);
     } else {
+      if (this.cameraGlideActive) {
+        const remX = this.commanderPos.x - this.controls.target.x;
+        const remZ = this.commanderPos.z - this.controls.target.z;
+        const glideFactor = 1 - Math.exp(-8.5 * dt);
+        const dx = remX * glideFactor;
+        const dz = remZ * glideFactor;
+        this.controls.target.x += dx;
+        this.controls.target.z += dz;
+        this.camera.position.x += dx;
+        this.camera.position.z += dz;
+        if (Math.hypot(remX, remZ) < 0.06) {
+          this.cameraGlideActive = false;
+        }
+      }
+
       this.commander.leftLeg.rotation.x = THREE.MathUtils.damp(
         this.commander.leftLeg.rotation.x,
         0,
@@ -4948,6 +5610,24 @@ export class ThreeEngine {
       }
     }
 
+    // Recompute non-stacking DJ Tv Man Booster aura across placed units
+    for (const u of this.placedUnits) {
+      u.djDmgBoostPct = 0;
+      u.djCdReductionPct = 0;
+    }
+    for (const booster of this.placedUnits) {
+      if (booster.unitId !== 'dj_tv_man' || booster.stunTimer > 0) continue;
+      const bStats = getUnitStatsAtLevel(booster.unitId, booster.level, booster.maxLevelCap);
+      const bBuff = getDjTvManBuffAtLevel(booster.level);
+      for (const ally of this.placedUnits) {
+        if (ally.uid === booster.uid || UNITS[ally.unitId].isBooster) continue;
+        if (Math.hypot(ally.x - booster.x, ally.z - booster.z) <= bStats.range) {
+          ally.djDmgBoostPct = Math.max(ally.djDmgBoostPct, bBuff.damageBoostPct);
+          ally.djCdReductionPct = Math.max(ally.djCdReductionPct, bBuff.cdReductionPct);
+        }
+      }
+    }
+
     for (const unit of this.placedUnits) {
       if (unit.spawnAnim > 0) {
         unit.spawnAnim = Math.max(0, unit.spawnAnim - realDt * 4.5);
@@ -4969,6 +5649,21 @@ export class ThreeEngine {
         unit.rig.auraBase.rotation.z = elapsed * 0.75;
       } else if (unit.unitId === 'truong_sinh_dieu_de') {
         unit.rig.auraBase.rotation.z = -elapsed * 0.95;
+      } else if (unit.unitId === 'dj_tv_man') {
+        unit.rig.auraBase.rotation.z = elapsed * 1.4;
+        if (unit.rig.djHead) {
+          unit.rig.djHead.rotation.z = Math.sin(elapsed * 4.2) * 0.05;
+          unit.rig.djHead.rotation.x = Math.sin(elapsed * 8.4) * 0.035;
+        }
+        if (unit.rig.djSpeakers) {
+          for (let s = 0; s < unit.rig.djSpeakers.length; s++) {
+            const spk = unit.rig.djSpeakers[s];
+            const baseY = (spk.userData.baseY as number) ?? 1.25;
+            spk.position.y = baseY + Math.sin(elapsed * 3.0 + s * Math.PI * 0.65) * 0.08;
+            const beatScale = 1 + Math.sin(elapsed * 8.0 + s * Math.PI) * 0.04;
+            spk.scale.setScalar(beatScale);
+          }
+        }
       } else if (unit.unitId === 'long_dieu_thien') {
         unit.rig.auraBase.rotation.z = elapsed * 1.15;
         if (unit.rig.whiteDragonSegments) {
@@ -5024,10 +5719,13 @@ export class ThreeEngine {
       const stats = getUnitStatsAtLevel(unit.unitId, unit.level, unit.maxLevelCap);
       const chillMult = unit.chillTimer > 0 ? 0.55 : 1.0;
       const hasteMult = unit.hasteTimer > 0 ? unit.hasteFactor : 1.0;
+      const djCdMult =
+        unit.djCdReductionPct > 0 ? 1 / Math.max(0.1, 1 - unit.djCdReductionPct / 100) : 1.0;
+      const djDmgMult = 1 + (unit.djDmgBoostPct || 0) / 100;
       const hasCustomCd = unit.customCooldownSec !== null && unit.customCooldownSec > 0;
       const effectiveRate = hasCustomCd
-        ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult
-        : stats.fireRate * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult;
+        ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult * djCdMult
+        : stats.fireRate * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult * djCdMult;
 
       // Farm unit passive cash generation during active wave
       if (uDef.isFarm && this.waveActive && unit.stunTimer <= 0) {
@@ -5042,7 +5740,7 @@ export class ThreeEngine {
 
       // Spawner unit allied clockwork lane strike
       if (uDef.isSpawner && this.waveActive && unit.stunTimer <= 0) {
-        unit.spawnerTimer -= simDt * hasteMult;
+        unit.spawnerTimer -= simDt * hasteMult * djCdMult;
         if (unit.spawnerTimer <= 0 && this.enemies.length > 0) {
           unit.spawnerTimer = 7.5;
           const lead = this.enemies[0];
@@ -5052,7 +5750,7 @@ export class ThreeEngine {
           this.spawnBurst(lx, 1.0, lz, 0x38bdf8, 10);
           for (const e of this.enemies) {
             if (Math.hypot(e.rig.group.position.x - lx, e.rig.group.position.z - lz) <= 4.4) {
-              this.damageEnemy(e, stats.damage * 1.35, unit.uid);
+              this.damageEnemy(e, stats.damage * 1.35 * djDmgMult, unit.uid);
               e.slowAmount = Math.max(e.slowAmount, 0.35);
               e.slowTimer = Math.max(e.slowTimer, 2.5);
             }
@@ -5136,10 +5834,19 @@ export class ThreeEngine {
           }
         }
 
-        if (unit.cooldown <= 0) {
+        if (!uDef.isBooster && unit.cooldown <= 0) {
           this.fireProjectile(unit, bestTarget, stats);
           unit.cooldown = 1 / Math.max(0.001, effectiveRate);
         }
+      } else if (
+        uDef.isBooster &&
+        this.waveActive &&
+        this.autoSkill &&
+        unit.autoSkillStagger <= 0 &&
+        unit.ownerId === this.localPlayerId &&
+        (unit.skillCooldowns[0] ?? 0) <= 0
+      ) {
+        this.castUnitSkill(unit, unit.x, unit.z, false, 0);
       }
     }
 
@@ -5194,25 +5901,30 @@ export class ThreeEngine {
     const unit = this.placedUnits.find((u) => u.uid === this.selectedUnitUid);
     if (!unit) return null;
 
+    const def = UNITS[unit.unitId];
     const maxLv = Math.max(unit.maxLevelCap, getUnitMaxLevel(unit.unitId));
     const stats = getUnitStatsAtLevel(unit.unitId, unit.level, maxLv);
     const nextStats =
       unit.level < maxLv ? getUnitStatsAtLevel(unit.unitId, unit.level + 1, maxLv) : null;
     const isCustom = unit.customCooldownSec !== null && unit.customCooldownSec > 0;
+    const djCdMult =
+      unit.djCdReductionPct > 0 ? 1 / Math.max(0.1, 1 - unit.djCdReductionPct / 100) : 1.0;
+    const djCdScale = Math.max(0.5, 1 - (unit.djCdReductionPct || 0) / 100);
+    const djDmgMult = 1 + (unit.djDmgBoostPct || 0) / 100;
     const effRate = isCustom
-      ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1)
-      : stats.fireRate * (unit.buffed ? 1.15 : 1);
+      ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1) * djCdMult
+      : stats.fireRate * (unit.buffed ? 1.15 : 1) * djCdMult;
     const effCooldown = Number((1 / Math.max(0.001, effRate)).toFixed(2));
 
     const skill = UNIT_SKILLS[unit.unitId];
     const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
     const rawSkillDmg = getUnitSkillDamageAtLevel(unit.unitId, unit.level, maxLv);
-    const buffedSkillDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * form2Mult;
-    const skillCap = Math.max(50_000_000, skill.maxLevelDamage) * form2Mult;
+    const buffedSkillDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * djDmgMult * form2Mult;
+    const skillCap = Math.max(50_000_000, skill.maxLevelDamage) * djDmgMult * form2Mult;
     const skillDamage = unit.level <= maxLv ? Math.min(skillCap, buffedSkillDmg) : buffedSkillDmg;
     const nextSkillDamage =
       unit.level < maxLv
-        ? getUnitSkillDamageAtLevel(unit.unitId, unit.level + 1, maxLv) * form2Mult
+        ? getUnitSkillDamageAtLevel(unit.unitId, unit.level + 1, maxLv) * djDmgMult * form2Mult
         : null;
     const skillBonusCash = skill.bonusCash
       ? Math.round(skill.bonusCash * (1 + (unit.level - 1) * 0.25))
@@ -5224,9 +5936,9 @@ export class ThreeEngine {
         ? allSkills.map((v, idx) => {
             const rawSlot =
               getUnitSkillDamageAtLevel(unit.unitId, unit.level, maxLv) * v.damageScale;
-            const buffedSlot = (unit.buffed ? rawSlot * 1.15 : rawSlot) * form2Mult;
+            const buffedSlot = (unit.buffed ? rawSlot * 1.15 : rawSlot) * djDmgMult * form2Mult;
             const capSlot =
-              Math.max(50_000_000, skill.maxLevelDamage) * v.damageScale * form2Mult;
+              Math.max(50_000_000, skill.maxLevelDamage) * v.damageScale * djDmgMult * form2Mult;
             const slotDmg = unit.level <= maxLv ? Math.min(capSlot, buffedSlot) : buffedSlot;
             return {
               index: idx,
@@ -5235,7 +5947,7 @@ export class ThreeEngine {
               description: v.description,
               damage: slotDmg,
               cooldown: Number((unit.skillCooldowns[idx] ?? 0).toFixed(1)),
-              maxCooldown: v.cooldownSec,
+              maxCooldown: Number((v.cooldownSec * djCdScale).toFixed(1)),
               aoeRadius: v.aoeRadius,
               requiresForm2: Boolean(v.requiresForm2),
               unlocked: !v.requiresForm2 || unit.form2Active,
@@ -5244,6 +5956,8 @@ export class ThreeEngine {
           })
         : undefined;
 
+    const djAura = unit.unitId === 'dj_tv_man' ? getDjTvManBuffAtLevel(unit.level) : null;
+
     return {
       uid: unit.uid,
       unitId: unit.unitId,
@@ -5251,28 +5965,33 @@ export class ThreeEngine {
       ownerName: unit.ownerName,
       level: unit.level,
       maxLevel: maxLv,
-      damage: stats.damage * form2Mult,
+      damage: stats.damage * form2Mult * djDmgMult,
       range: stats.range,
       fireRate: Number(effRate.toFixed(2)),
       attackCooldownSec: effCooldown,
       isCustomAttackSpeed: isCustom,
       aoeRadius: stats.aoeRadius,
       slowFactor: stats.slowFactor,
-      nextDamage: nextStats ? nextStats.damage * form2Mult : null,
+      nextDamage: nextStats ? nextStats.damage * form2Mult * djDmgMult : null,
       nextRange: nextStats ? nextStats.range : null,
-      nextFireRate: nextStats ? nextStats.fireRate : null,
+      nextFireRate: nextStats ? Number((nextStats.fireRate * djCdMult).toFixed(2)) : null,
       upgradeCost: stats.upgradeCost,
-      sellValue: Math.round(unit.totalInvested * 0.7),
+      sellValue: this.getUnitSellValue(unit),
       totalDamageDealt: Math.round(unit.totalDamageDealt),
       kills: unit.kills,
       targetMode: unit.targetMode,
       buffedByCommander: unit.buffed,
+      isBooster: Boolean(def.isBooster),
+      djDmgBoostPct: unit.djDmgBoostPct,
+      djCdReductionPct: unit.djCdReductionPct,
+      djAuraDamageBoostPct: djAura ? djAura.damageBoostPct : undefined,
+      djAuraCooldownReductionPct: djAura ? djAura.cdReductionPct : undefined,
       skillName: skill.name,
       skillDescription: skill.description,
       skillDamage,
       nextSkillDamage,
       skillCooldown: Number((unit.skillCooldowns[0] ?? unit.skillCooldown).toFixed(1)),
-      skillMaxCooldown: skill.cooldownSec,
+      skillMaxCooldown: Number((skill.cooldownSec * djCdScale).toFixed(1)),
       skillAoeRadius: skill.aoeRadius,
       skillBonusCash,
       skillAccentHex: skill.accentHex,
@@ -5402,11 +6121,29 @@ export class ThreeEngine {
             rig.whiteDragonPearl.position.x = -0.36 + Math.cos(elapsed * 2.6) * 0.12;
             rig.whiteDragonPearl.position.y = 2.02 + Math.sin(elapsed * 3.1) * 0.1;
           }
+          if (rig.djHead) {
+            rig.djHead.rotation.z = Math.sin(elapsed * 4.0) * 0.05;
+            rig.djHead.rotation.x = Math.sin(elapsed * 8.0) * 0.03;
+          }
+          if (rig.djSpeakers) {
+            for (let s = 0; s < rig.djSpeakers.length; s++) {
+              const spk = rig.djSpeakers[s];
+              const baseY = (spk.userData.baseY as number) ?? 1.25;
+              spk.position.y = baseY + Math.sin(elapsed * 3.0 + s * Math.PI * 0.65) * 0.08;
+              spk.scale.setScalar(1 + Math.sin(elapsed * 8.0 + s * Math.PI) * 0.04);
+            }
+          }
         });
         this.lobbyTwinkleBulbs.forEach((bulb, idx) => {
           const mat = bulb.material as THREE.MeshStandardMaterial;
           mat.emissiveIntensity = 0.55 + 0.65 * Math.sin(elapsed * 4.5 + idx * 0.9);
         });
+        this.lobbyBeaconOrbs.forEach((orb, idx) => {
+          orb.rotation.y = elapsed * (idx % 2 === 0 ? 1.4 : -1.2);
+          const sc = 1 + Math.sin(elapsed * 3.2 + idx * 1.1) * 0.08;
+          orb.scale.setScalar(sc);
+        });
+        this.updateEffects(dt, dt);
         this.updateSnowPoints(this.lobbySnowPoints, dt, 56);
         if (this.lobbyRelicAnchor) {
           this.lobbyRelicAnchor.rotation.y = elapsed * 0.7;

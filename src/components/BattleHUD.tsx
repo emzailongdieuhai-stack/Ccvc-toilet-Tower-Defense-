@@ -514,13 +514,18 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <UnitPortrait unitId={selected.unitId} size={30} />
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       <span className={`text-[9px] font-black uppercase ${selectedMeta.textClass}`}>
                         {selectedMeta.label}
                       </span>
                       {selected.buffedByCommander && (
                         <span className="rounded bg-cyan-500/20 px-1 text-[8px] font-extrabold text-cyan-300">
                           +15%
+                        </span>
+                      )}
+                      {((selected.djDmgBoostPct ?? 0) > 0 || (selected.djCdReductionPct ?? 0) > 0) && (
+                        <span className="rounded bg-fuchsia-500/25 px-1 text-[8px] font-extrabold text-fuchsia-200">
+                          DJ +{selected.djDmgBoostPct ?? 0}% ST · -{selected.djCdReductionPct ?? 0}% CD
                         </span>
                       )}
                     </div>
@@ -605,6 +610,33 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
                   </div>
                 </div>
               </div>
+
+              {selected.isBooster && (
+                <div className="mt-1.5 rounded-xl border border-fuchsia-500/50 bg-fuchsia-950/35 p-2 text-[10px]">
+                  <div className="flex items-center justify-between gap-1 font-black text-fuchsia-200">
+                    <span>AURA BOOSTER ({selected.range}m)</span>
+                    <span className="font-mono-num text-purple-300">3–15% CD · 4–20% ST</span>
+                  </div>
+                  <div className="mt-1 grid grid-cols-2 gap-1.5 font-mono-num">
+                    <div className="rounded-lg bg-slate-900/90 px-2 py-1 text-cyan-300">
+                      Hồi chiêu: <strong>-{selected.djAuraCooldownReductionPct ?? selected.level * 3}%</strong>
+                      {selected.level < selected.maxLevel && (
+                        <span className="ml-1 text-emerald-400">
+                          →-{(selected.level + 1) * 3}%
+                        </span>
+                      )}
+                    </div>
+                    <div className="rounded-lg bg-slate-900/90 px-2 py-1 text-amber-300">
+                      Sát thương: <strong>+{selected.djAuraDamageBoostPct ?? selected.level * 4}%</strong>
+                      {selected.level < selected.maxLevel && (
+                        <span className="ml-1 text-emerald-400">
+                          →+{(selected.level + 1) * 4}%
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] text-slate-300">
                 <span>

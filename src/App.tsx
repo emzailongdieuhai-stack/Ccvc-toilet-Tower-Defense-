@@ -666,6 +666,45 @@ export default function App() {
     }
   };
 
+  const handleRollGemGacha = async (count: 1 | 5) => {
+    if (!mpRef.current || gachaBusy) return;
+    setGachaError(null);
+    setGachaBusy(true);
+    soundEngine.playGachaSpin();
+    const idempotencyKey = `gemroll_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+    try {
+      const res = await mpRef.current.rollGemsRandom(count, idempotencyKey);
+      syncWalletToProgress(res.wallet);
+      syncInventoryOwned(res.inventory);
+      setGachaResults(res.results);
+
+      if (res.createdItems.length > 0) {
+        const newest = res.createdItems[res.createdItems.length - 1];
+        pushNotification(
+          'unit',
+          `Quay Gems -${res.cost} Gems`,
+          `Nhận ${res.createdItems.length} Unit (${newest.unitIndex} ${newest.name}) · Còn ${res.balanceAfter.toLocaleString('vi-VN')} Gems`,
+        );
+      }
+
+      const hasHigh = res.createdItems.some(
+        (u) =>
+          u.unitId === 'dj_tv_man' ||
+          u.rarity === 'godly' ||
+          u.rarity === 'mythic' ||
+          u.rarity === 'special',
+      );
+      setTimeout(() => {
+        soundEngine.playGachaReveal(hasHigh);
+      }, 150);
+    } catch (err) {
+      setGachaError(err instanceof Error ? err.message : 'Không thể quay Random Gems.');
+    } finally {
+      setGachaBusy(false);
+    }
+  };
+
   const handleToggleEquip = (unitId: UnitId) => {
     updateProgress((prev) => {
       const exists = prev.equippedUnits.includes(unitId);
@@ -1120,6 +1159,7 @@ export default function App() {
           bgmEnabled={bgmEnabled}
           onCloseGachaResults={() => setGachaResults(null)}
           onRollGacha={handleRollGacha}
+          onRollGemGacha={handleRollGemGacha}
           onToggleEquip={handleToggleEquip}
           onSelectMap={handleSelectMap}
           onToggleEndlessMode={() => setEndlessMode((v) => !v)}
@@ -1154,6 +1194,7 @@ export default function App() {
             if (adminSession) setShowAdminPanel(true);
           }}
           onOpenChristmasModal={() => setShowChristmasModal(true)}
+          onTeleportZone={(zone) => engineRef.current?.teleportCommanderToZone(zone)}
         />
       ) : (
         <BattleHUD

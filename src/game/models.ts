@@ -17,6 +17,8 @@ export interface AnimatedUnitRig {
   whiteDragonGroup?: THREE.Group;
   whiteDragonSegments?: THREE.Group[];
   whiteDragonPearl?: THREE.Mesh;
+  djSpeakers?: THREE.Group[];
+  djHead?: THREE.Group;
 }
 
 export interface AnimatedEnemyRig {
@@ -163,6 +165,29 @@ const GEO = {
   wdBodySeg: new THREE.SphereGeometry(0.2, 12, 10),
   wdTailFin: new THREE.ConeGeometry(0.18, 0.48, 5),
   wdPearl: new THREE.SphereGeometry(0.14, 14, 12),
+
+  // Dj Tv Man (Booster) shared geometries
+  djStageLower: new THREE.BoxGeometry(2.55, 0.16, 1.38),
+  djStageUpper: new THREE.BoxGeometry(2.26, 0.12, 1.16),
+  djShoeTrim: new THREE.BoxGeometry(0.25, 0.06, 0.29),
+  djCoatSkirt: new THREE.BoxGeometry(0.32, 0.48, 0.4),
+  djCollar: new THREE.BoxGeometry(0.16, 0.24, 0.38),
+  djBelt: new THREE.BoxGeometry(0.66, 0.09, 0.41),
+  djWristCuff: new THREE.TorusGeometry(0.12, 0.042, 8, 16),
+  djTvChassis: new THREE.BoxGeometry(0.62, 0.46, 0.4),
+  djTvBezel: new THREE.BoxGeometry(0.56, 0.4, 0.04),
+  djTvScreen: new THREE.PlaneGeometry(0.5, 0.34),
+  djHeadband: new THREE.TorusGeometry(0.34, 0.055, 8, 18, Math.PI),
+  djEarcup: new THREE.CylinderGeometry(0.15, 0.15, 0.12, 14),
+  djSpkCabinet: new THREE.BoxGeometry(0.64, 0.96, 0.46),
+  djSpkFrame: new THREE.BoxGeometry(0.68, 1.0, 0.08),
+  djOctoRim: new THREE.TorusGeometry(0.21, 0.042, 6, 8),
+  djOctoDome: new THREE.CylinderGeometry(0.13, 0.17, 0.1, 8),
+  djTweeterRim: new THREE.TorusGeometry(0.095, 0.024, 6, 8),
+  djTweeterDome: new THREE.CylinderGeometry(0.055, 0.075, 0.07, 8),
+  djThrusterTop: new THREE.CylinderGeometry(0.2, 0.18, 0.06, 14),
+  djThrusterMid: new THREE.CylinderGeometry(0.16, 0.15, 0.05, 14),
+  djThrusterLow: new THREE.CylinderGeometry(0.12, 0.09, 0.045, 14),
 
   // Enemy shared geometries
   bowl: new THREE.LatheGeometry(
@@ -416,11 +441,13 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
         ? 1.48
         : unitId === 'truong_sinh_dieu_de'
           ? 1.45
-          : isTitan
-            ? 1.4
-            : isLarge
-              ? 1.18
-              : 0.96;
+          : unitId === 'dj_tv_man'
+            ? 1.18
+            : isTitan
+              ? 1.4
+              : isLarge
+                ? 1.18
+                : 0.96;
 
   addContactShadow(group, 1.3 * scaleFactor, textures.contactShadow, 0.022);
 
@@ -455,6 +482,7 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
   pedestal.scale.set(scaleFactor, 1, scaleFactor);
   pedestal.position.y = 0.07;
   pedestal.receiveShadow = true;
+  pedestal.visible = unitId !== 'dj_tv_man';
   group.add(pedestal);
 
   const auraBase = new THREE.Mesh(
@@ -1890,6 +1918,337 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
       wingLeft,
       wingRight,
       sacredBeasts,
+    };
+  }
+
+  if (unitId === 'dj_tv_man') {
+    const woodMat = getMat('dj_stage_wood', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x452719,
+        roughness: 0.52,
+        metalness: 0.08,
+      }),
+    );
+    const coatMat = getMat('dj_coat_violet', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x3b1578,
+        emissive: 0x1e0948,
+        emissiveIntensity: 0.3,
+        roughness: 0.42,
+        metalness: 0.24,
+      }),
+    );
+    const coatRimMat = getMat('dj_coat_rim', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x6d28d9,
+        emissive: 0x4c1d95,
+        emissiveIntensity: 0.42,
+        roughness: 0.32,
+        metalness: 0.35,
+      }),
+    );
+    const shirtMat = getMat('dj_inner_shirt', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x1e1b4b,
+        roughness: 0.68,
+        metalness: 0.12,
+      }),
+    );
+    const shoeTrimMat = getMat('dj_shoe_trim', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        emissive: 0x94a3b8,
+        emissiveIntensity: 0.2,
+        roughness: 0.22,
+        metalness: 0.85,
+      }),
+    );
+    const tvShellMat = getMat('dj_tv_shell', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xc4b5fd,
+        emissive: 0x4c1d95,
+        emissiveIntensity: 0.18,
+        roughness: 0.25,
+        metalness: 0.5,
+      }),
+    );
+    const tvScreenMat = getMat('dj_tv_screen', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf5d0fe,
+        emissive: 0xe879f9,
+        emissiveIntensity: 1.45,
+        roughness: 0.12,
+        metalness: 0.1,
+      }),
+    );
+    const neonPurpleMat = getMat('dj_neon_purple', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xe879f9,
+        emissive: 0xd946ef,
+        emissiveIntensity: 1.25,
+        roughness: 0.18,
+        metalness: 0.4,
+      }),
+    );
+    const speakerBoxMat = getMat('dj_spk_box', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x312e81,
+        emissive: 0x1e1b4b,
+        emissiveIntensity: 0.35,
+        roughness: 0.32,
+        metalness: 0.48,
+      }),
+    );
+    const hoverSilverMat = getMat('dj_hover_silver', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.18,
+        metalness: 0.9,
+      }),
+    );
+
+    // Wide two-tier dark walnut DJ stage plinth
+    const stageLower = new THREE.Mesh(GEO.djStageLower, woodMat);
+    stageLower.position.set(0, 0.08, 0.04);
+    stageLower.scale.setScalar(scaleFactor);
+    stageLower.receiveShadow = true;
+    stageLower.castShadow = true;
+    group.add(stageLower);
+
+    const stageUpper = new THREE.Mesh(GEO.djStageUpper, woodMat);
+    stageUpper.position.set(0, 0.21, -0.02);
+    stageUpper.scale.setScalar(scaleFactor);
+    stageUpper.receiveShadow = true;
+    stageUpper.castShadow = true;
+    group.add(stageUpper);
+
+    // Elevate character & star pips nicely onto the wooden DJ stage
+    headTurret.position.y = 0.27;
+    auraBase.scale.setScalar(scaleFactor * 1.45);
+    starPips.forEach((pip, idx) => {
+      const ang = ((idx - 2) / 5) * Math.PI * 0.8 + Math.PI / 2;
+      pip.position.set(
+        Math.cos(ang) * 1.02 * scaleFactor,
+        0.34,
+        Math.sin(ang) * 0.85 * scaleFactor,
+      );
+    });
+
+    // Confident DJ stance legs + silver sole trim
+    const legL = new THREE.Mesh(GEO.unitLeg, coatMat);
+    legL.position.set(-0.18, 0.27, 0);
+    legL.rotation.z = 0.09;
+    legL.castShadow = true;
+    headTurret.add(legL);
+    const shoeL = new THREE.Mesh(GEO.djShoeTrim, shoeTrimMat);
+    shoeL.position.set(-0.2, 0.03, 0.02);
+    shoeL.rotation.z = 0.09;
+    headTurret.add(shoeL);
+
+    const legR = new THREE.Mesh(GEO.unitLeg, coatMat);
+    legR.position.set(0.18, 0.27, 0);
+    legR.rotation.z = -0.09;
+    legR.castShadow = true;
+    headTurret.add(legR);
+    const shoeR = new THREE.Mesh(GEO.djShoeTrim, shoeTrimMat);
+    shoeR.position.set(0.2, 0.03, 0.02);
+    shoeR.rotation.z = -0.09;
+    headTurret.add(shoeR);
+
+    // Flared coat tail panels over upper legs
+    const skirtL = new THREE.Mesh(GEO.djCoatSkirt, coatMat);
+    skirtL.position.set(-0.2, 0.44, -0.02);
+    skirtL.rotation.z = 0.14;
+    headTurret.add(skirtL);
+    const skirtR = new THREE.Mesh(GEO.djCoatSkirt, coatMat);
+    skirtR.position.set(0.2, 0.44, -0.02);
+    skirtR.rotation.z = -0.14;
+    headTurret.add(skirtR);
+
+    // Inner dark shirt + open royal-purple trench torso + waist belt + raised collar
+    const innerShirt = new THREE.Mesh(GEO.unitTorso, shirtMat);
+    innerShirt.position.set(0, 0.89, 0);
+    innerShirt.scale.set(0.84, 0.98, 0.88);
+    headTurret.add(innerShirt);
+
+    const coatSideL = new THREE.Mesh(GEO.soTanCoatSide, coatMat);
+    coatSideL.position.set(-0.22, 0.9, 0.01);
+    coatSideL.castShadow = true;
+    headTurret.add(coatSideL);
+    const coatSideR = new THREE.Mesh(GEO.soTanCoatSide, coatMat);
+    coatSideR.position.set(0.22, 0.9, 0.01);
+    coatSideR.castShadow = true;
+    headTurret.add(coatSideR);
+
+    const coatBack = new THREE.Mesh(GEO.ldtHaoriBack, coatMat);
+    coatBack.position.set(0, 0.9, -0.14);
+    coatBack.castShadow = true;
+    headTurret.add(coatBack);
+
+    const belt = new THREE.Mesh(GEO.djBelt, darkMetalMat);
+    belt.position.set(0, 0.64, 0.01);
+    headTurret.add(belt);
+
+    const collarL = new THREE.Mesh(GEO.djCollar, coatRimMat);
+    collarL.position.set(-0.22, 1.24, 0.02);
+    collarL.rotation.z = 0.22;
+    headTurret.add(collarL);
+    const collarR = new THREE.Mesh(GEO.djCollar, coatRimMat);
+    collarR.position.set(0.22, 1.24, 0.02);
+    collarR.rotation.z = -0.22;
+    headTurret.add(collarR);
+
+    // Right arm (hanging coolly at side)
+    const offArm = new THREE.Mesh(GEO.unitOffArm, coatMat);
+    offArm.position.set(-0.44, 0.92, 0.02);
+    offArm.rotation.z = 0.16;
+    offArm.castShadow = true;
+    headTurret.add(offArm);
+
+    // Left arm raised with glowing neon-magenta twin wrist cuffs (weaponPivot)
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.42, 1.06, 0.04);
+    headTurret.add(weaponPivot);
+
+    const upperArm = new THREE.Mesh(GEO.unitOffArm, coatMat);
+    upperArm.position.set(0.04, -0.06, 0.08);
+    upperArm.rotation.set(-0.75, 0, -0.22);
+    upperArm.castShadow = true;
+    weaponPivot.add(upperArm);
+
+    const raisedForearm = new THREE.Mesh(GEO.unitArm, coatMat);
+    raisedForearm.position.set(-0.08, 0.08, 0.24);
+    raisedForearm.rotation.set(0.25, -0.45, 0.22);
+    weaponPivot.add(raisedForearm);
+
+    const cuff1 = new THREE.Mesh(GEO.djWristCuff, neonPurpleMat);
+    cuff1.position.set(-0.04, 0.1, 0.24);
+    cuff1.rotation.set(0.3, 0.9, 0.2);
+    weaponPivot.add(cuff1);
+
+    const cuff2 = new THREE.Mesh(GEO.djWristCuff, neonPurpleMat);
+    cuff2.position.set(-0.11, 0.15, 0.28);
+    cuff2.rotation.set(0.3, 0.9, 0.2);
+    weaponPivot.add(cuff2);
+
+    // Pale lavender-silver TV Head with glowing neon-magenta screen & DJ studio headphones
+    const djHead = new THREE.Group();
+    djHead.position.set(0, 1.5, 0.03);
+    djHead.rotation.set(0.04, 0.08, -0.05);
+    headTurret.add(djHead);
+
+    const tvBody = new THREE.Mesh(GEO.djTvChassis, tvShellMat);
+    tvBody.castShadow = true;
+    djHead.add(tvBody);
+
+    const tvBezel = new THREE.Mesh(GEO.djTvBezel, coatMat);
+    tvBezel.position.set(0, 0, 0.195);
+    djHead.add(tvBezel);
+
+    const tvScreen = new THREE.Mesh(GEO.djTvScreen, tvScreenMat);
+    tvScreen.position.set(0, 0, 0.222);
+    djHead.add(tvScreen);
+
+    const headband = new THREE.Mesh(GEO.djHeadband, tvShellMat);
+    headband.position.set(0, 0.08, 0);
+    djHead.add(headband);
+
+    const earcupL = new THREE.Mesh(GEO.djEarcup, tvShellMat);
+    earcupL.rotation.z = Math.PI / 2;
+    earcupL.position.set(-0.35, 0.02, 0.01);
+    djHead.add(earcupL);
+    const earRingL = new THREE.Mesh(GEO.djWristCuff, neonPurpleMat);
+    earRingL.rotation.y = Math.PI / 2;
+    earRingL.position.set(-0.4, 0.02, 0.01);
+    djHead.add(earRingL);
+
+    const earcupR = new THREE.Mesh(GEO.djEarcup, tvShellMat);
+    earcupR.rotation.z = Math.PI / 2;
+    earcupR.position.set(0.35, 0.02, 0.01);
+    djHead.add(earcupR);
+    const earRingR = new THREE.Mesh(GEO.djWristCuff, neonPurpleMat);
+    earRingR.rotation.y = Math.PI / 2;
+    earRingR.position.set(0.4, 0.02, 0.01);
+    djHead.add(earRingR);
+
+    // Two Giant Floating Neon-Purple Octagonal Subwoofer Speaker Towers
+    const buildFloatingSpeakerTower = (side: -1 | 1): THREE.Group => {
+      const spk = new THREE.Group();
+      const bx = side * 0.96;
+      const by = 0.72;
+      const bz = -0.06;
+      spk.position.set(bx, by, bz);
+      spk.rotation.y = side * -0.24;
+      spk.userData.baseY = by;
+
+      const cabinet = new THREE.Mesh(GEO.djSpkCabinet, speakerBoxMat);
+      cabinet.castShadow = true;
+      spk.add(cabinet);
+
+      const trimPlate = new THREE.Mesh(GEO.djSpkFrame, coatRimMat);
+      trimPlate.position.set(0, 0, 0.2);
+      spk.add(trimPlate);
+
+      // Upper giant octagonal woofer
+      const upperRim = new THREE.Mesh(GEO.djOctoRim, tvShellMat);
+      upperRim.position.set(0, 0.16, 0.245);
+      upperRim.rotation.z = Math.PI / 8;
+      spk.add(upperRim);
+
+      const upperDome = new THREE.Mesh(GEO.djOctoDome, neonPurpleMat);
+      upperDome.rotation.x = Math.PI / 2;
+      upperDome.rotation.y = Math.PI / 8;
+      upperDome.position.set(0, 0.16, 0.235);
+      spk.add(upperDome);
+
+      // Two lower mini octagonal tweeters
+      for (const tx of [-0.15, 0.15]) {
+        const miniRim = new THREE.Mesh(GEO.djTweeterRim, tvShellMat);
+        miniRim.position.set(tx, -0.25, 0.245);
+        miniRim.rotation.z = Math.PI / 8;
+        spk.add(miniRim);
+
+        const miniDome = new THREE.Mesh(GEO.djTweeterDome, neonPurpleMat);
+        miniDome.rotation.x = Math.PI / 2;
+        miniDome.rotation.y = Math.PI / 8;
+        miniDome.position.set(tx, -0.25, 0.235);
+        spk.add(miniDome);
+      }
+
+      // Stacked silver anti-gravity hover thrusters beneath speaker
+      const t1 = new THREE.Mesh(GEO.djThrusterTop, hoverSilverMat);
+      t1.position.set(0, -0.51, 0);
+      const t2 = new THREE.Mesh(GEO.djThrusterMid, hoverSilverMat);
+      t2.position.set(0, -0.56, 0);
+      const t3 = new THREE.Mesh(GEO.djThrusterLow, neonPurpleMat);
+      t3.position.set(0, -0.6, 0);
+      spk.add(t1, t2, t3);
+
+      return spk;
+    };
+
+    const leftSpeaker = buildFloatingSpeakerTower(-1);
+    const rightSpeaker = buildFloatingSpeakerTower(1);
+    headTurret.add(leftSpeaker, rightSpeaker);
+    const djSpeakers = [leftSpeaker, rightSpeaker];
+
+    const haloRing = new THREE.Mesh(GEO.haloRing, neonPurpleMat);
+    haloRing.scale.setScalar(scaleFactor * 1.28);
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = 0.34;
+    haloRing.visible = false;
+    group.add(haloRing);
+    upgradeRings.push(haloRing);
+
+    return {
+      group,
+      headTurret,
+      weaponPivot,
+      upgradeRings,
+      starPips,
+      auraBase,
+      djSpeakers,
+      djHead,
     };
   }
 

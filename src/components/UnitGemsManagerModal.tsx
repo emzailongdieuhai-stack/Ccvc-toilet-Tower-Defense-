@@ -916,7 +916,11 @@ export const UnitGemsManagerModal: React.FC<UnitGemsManagerModalProps> = ({
                             DMG {formatCompactDamage(u.baseDamage)} · {u.baseRange}m · ~{u.estimatedValue}G
                           </div>
 
-                          {isEventOnly ? (
+                          {u.isGemRandomOnly ? (
+                            <span className="flex items-center gap-1 text-[10px] font-bold text-fuchsia-300">
+                              <Sparkles className="h-3 w-3" /> Quay Gems (0.1%)
+                            </span>
+                          ) : isEventOnly ? (
                             <span className="flex items-center gap-1 text-[10px] font-bold text-amber-300">
                               <Lock className="h-3 w-3" /> Chỉ Trade/Chợ
                             </span>

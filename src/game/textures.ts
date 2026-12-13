@@ -10,6 +10,7 @@ export interface ProceduralTextures {
   cosmicHalo: THREE.CanvasTexture;
   cuuNguSeal: THREE.CanvasTexture;
   whiteDragonSeaSeal: THREE.CanvasTexture;
+  cityFacade: THREE.CanvasTexture;
   soTanShirt: THREE.CanvasTexture;
   soHienVienPortrait: THREE.Texture;
   truongSinhPortrait: THREE.Texture;
@@ -527,6 +528,56 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   whiteDragonSeaSeal.colorSpace = THREE.SRGBColorSpace;
   whiteDragonSeaSeal.anisotropy = maxAnisotropy;
 
+  // 12. Illuminated Midnight City Skyline Facade for Upgraded Lobby Perimeter Towers
+  const cfCanvas = document.createElement('canvas');
+  cfCanvas.width = 256;
+  cfCanvas.height = 512;
+  const cfCtx = cfCanvas.getContext('2d')!;
+  const cfGrad = cfCtx.createLinearGradient(0, 0, 0, 512);
+  cfGrad.addColorStop(0, '#1e293b');
+  cfGrad.addColorStop(0.5, '#0f172a');
+  cfGrad.addColorStop(1, '#090d16');
+  cfCtx.fillStyle = cfGrad;
+  cfCtx.fillRect(0, 0, 256, 512);
+
+  // Subtle architectural structural mullions
+  cfCtx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  cfCtx.lineWidth = 2;
+  for (let x = 0; x <= 256; x += 32) {
+    cfCtx.beginPath();
+    cfCtx.moveTo(x, 0);
+    cfCtx.lineTo(x, 512);
+    cfCtx.stroke();
+  }
+
+  // Deterministic lit window pattern (warm gold, sky cyan, soft white)
+  const winPalette = ['#fde68a', '#7dd3fc', '#f8fafc', '#fbbf24', '#38bdf8'];
+  for (let row = 1; row < 31; row++) {
+    for (let col = 0; col < 8; col++) {
+      const hash = ((row * 37 + col * 17) * 2654435761) >>> 0;
+      const lit = (hash % 10) < 6;
+      if (lit) {
+        cfCtx.fillStyle = winPalette[hash % winPalette.length];
+        cfCtx.globalAlpha = 0.72 + ((hash % 4) * 0.07);
+        cfCtx.fillRect(col * 32 + 6, row * 16 + 4, 20, 9);
+      } else {
+        cfCtx.fillStyle = '#1e293b';
+        cfCtx.globalAlpha = 0.55;
+        cfCtx.fillRect(col * 32 + 6, row * 16 + 4, 20, 9);
+      }
+    }
+  }
+  cfCtx.globalAlpha = 1;
+  // Rooftop beacon strip near top
+  cfCtx.fillStyle = '#38bdf8';
+  cfCtx.fillRect(0, 4, 256, 6);
+
+  const cityFacade = new THREE.CanvasTexture(cfCanvas);
+  cityFacade.colorSpace = THREE.SRGBColorSpace;
+  cityFacade.wrapS = THREE.RepeatWrapping;
+  cityFacade.wrapT = THREE.RepeatWrapping;
+  cityFacade.anisotropy = maxAnisotropy;
+
   return {
     groundTile,
     roadAsphalt,
@@ -537,6 +588,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     cosmicHalo,
     cuuNguSeal,
     whiteDragonSeaSeal,
+    cityFacade,
     soTanShirt,
     soHienVienPortrait,
     truongSinhPortrait,
@@ -552,6 +604,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       cosmicHalo.dispose();
       cuuNguSeal.dispose();
       whiteDragonSeaSeal.dispose();
+      cityFacade.dispose();
       soTanShirt.dispose();
       soHienVienPortrait.dispose();
       truongSinhPortrait.dispose();

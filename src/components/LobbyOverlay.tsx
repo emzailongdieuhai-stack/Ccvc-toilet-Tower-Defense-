@@ -16,6 +16,7 @@ import {
   MapPin,
   MessageSquare,
   Music,
+  Navigation,
   Play,
   Plus,
   Send,
@@ -36,6 +37,9 @@ import {
   formatCompactDamage,
   GACHA_COST_MULTI,
   GACHA_COST_SINGLE,
+  GEM_GACHA_COST_MULTI,
+  GEM_GACHA_COST_SINGLE,
+  GEM_GACHA_POOL,
   MAPS,
   MAX_EQUIP_SLOTS,
   RARITY_META,
@@ -46,6 +50,7 @@ import {
   AdminSessionInfo,
   ChatMessage,
   GachaResultItem,
+  LobbyTeleportTarget,
   LobbyZoneId,
   MapConfig,
   OnlinePlayerSummary,
@@ -81,6 +86,7 @@ interface LobbyOverlayProps {
   bgmEnabled: boolean;
   onCloseGachaResults: () => void;
   onRollGacha: (count: 1 | 5) => void;
+  onRollGemGacha: (count: 1 | 5) => void;
   onToggleEquip: (unitId: UnitId) => void;
   onSelectMap: (mapId: MapConfig['id']) => void;
   onToggleEndlessMode: () => void;
@@ -104,9 +110,54 @@ interface LobbyOverlayProps {
   onOpenLeaderboard: () => void;
   onOpenAdminPanel: () => void;
   onOpenChristmasModal: () => void;
+  onTeleportZone: (target: LobbyTeleportTarget) => void;
 }
 
 type LobbyPanel = 'none' | 'gacha' | 'equip' | 'online' | 'trade' | 'chat';
+
+const TELEPORT_ZONES: {
+  id: LobbyTeleportTarget;
+  label: string;
+  activeClass: string;
+  idleDot: string;
+}[] = [
+  {
+    id: 'center',
+    label: 'Trung Tâm',
+    activeClass: 'border-sky-400 bg-sky-500/25 text-sky-100',
+    idleDot: 'bg-sky-400',
+  },
+  {
+    id: 'gacha',
+    label: 'Triệu Hồi',
+    activeClass: 'border-amber-400 bg-amber-500/25 text-amber-100',
+    idleDot: 'bg-amber-400',
+  },
+  {
+    id: 'christmas_gacha',
+    label: 'Giáng Sinh',
+    activeClass: 'border-cyan-400 bg-cyan-500/25 text-cyan-100',
+    idleDot: 'bg-cyan-300',
+  },
+  {
+    id: 'armory',
+    label: 'Trang Bị',
+    activeClass: 'border-indigo-400 bg-indigo-500/25 text-indigo-100',
+    idleDot: 'bg-indigo-400',
+  },
+  {
+    id: 'online',
+    label: 'Co-op',
+    activeClass: 'border-emerald-400 bg-emerald-500/25 text-emerald-100',
+    idleDot: 'bg-emerald-400',
+  },
+  {
+    id: 'battle',
+    label: 'Xuất Chiến',
+    activeClass: 'border-rose-400 bg-rose-500/25 text-rose-100',
+    idleDot: 'bg-rose-400',
+  },
+];
 
 export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   progress,
@@ -131,6 +182,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   bgmEnabled,
   onCloseGachaResults,
   onRollGacha,
+  onRollGemGacha,
   onToggleEquip,
   onSelectMap,
   onToggleEndlessMode,
@@ -154,6 +206,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onOpenLeaderboard,
   onOpenAdminPanel,
   onOpenChristmasModal,
+  onTeleportZone,
 }) => {
   const [activePanel, setActivePanel] = useState<LobbyPanel>('none');
   const [joinCode, setJoinCode] = useState('');
@@ -162,6 +215,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [tradeTargetInput, setTradeTargetInput] = useState('');
   const [roomEndless, setRoomEndless] = useState(false);
+  const [gachaCurrency, setGachaCurrency] = useState<'coins' | 'gems'>('coins');
 
   const selectedMap = MAPS.find((m) => m.id === progress.selectedMapId) || MAPS[0];
   const isChristmasSelected = selectedMap.id === 'christmas_wonderland';
@@ -408,7 +462,36 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         <CharacterPad onMove={onMoveCharacter} showSkill={false} />
 
         {/* Compact Lobby Action Dock */}
-        <div className="pointer-events-auto flex max-w-[calc(100vw-160px)] flex-col items-end gap-2 sm:max-w-4xl">
+        <div className="pointer-events-auto flex max-w-[calc(100vw-134px)] flex-col items-end gap-1.5 sm:max-w-4xl sm:gap-2">
+          {/* Quick-Teleport Zone Bar */}
+          {activePanel === 'none' && (
+            <div className="flex flex-wrap items-center justify-end gap-1 rounded-xl border border-slate-700/80 bg-slate-950/90 px-2 py-1 shadow-xl">
+              <span className="mr-0.5 hidden items-center gap-1 text-[10px] font-bold text-slate-400 sm:flex">
+                <Navigation className="h-3 w-3 text-sky-400" />
+                Đến nhanh:
+              </span>
+              {TELEPORT_ZONES.map((z) => {
+                const isHere =
+                  z.id === 'center' ? activeZone === null : activeZone === z.id;
+                return (
+                  <button
+                    key={z.id}
+                    type="button"
+                    onClick={() => onTeleportZone(z.id)}
+                    className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-transform active:scale-95 sm:text-[11px] ${
+                      isHere
+                        ? z.activeClass
+                        : 'border-slate-700/80 bg-slate-900/90 text-slate-300 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${z.idleDot}`} />
+                    {z.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Expandable Drawer Content */}
           {activePanel !== 'none' && (
             <div className="w-[min(92vw,740px)] max-h-[54dvh] overflow-y-auto rounded-2xl border border-slate-700/90 bg-slate-950/95 p-3 shadow-2xl">
@@ -435,85 +518,201 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
 
               {/* GACHA TAB */}
               {activePanel === 'gacha' && (
-                <div className="grid gap-2.5 md:grid-cols-12">
-                  <div className="flex flex-col justify-between rounded-xl border border-amber-500/30 bg-slate-900 p-2.5 md:col-span-5">
-                    <div>
-                      <p className="text-[11px] text-slate-300">
-                        Quay ngẫu nhiên bằng Xu (xác thực ACID trên máy chủ) để nhận Unit kèm Index mới!
-                      </p>
-                      <div className="mt-2 grid grid-cols-2 gap-1 text-[10px]">
-                        <div className="rounded bg-slate-950 px-1.5 py-1 text-sky-300">Thường: 50%</div>
-                        <div className="rounded bg-slate-950 px-1.5 py-1 text-purple-300">Hiếm: 30%</div>
-                        <div className="rounded bg-slate-950 px-1.5 py-1 text-amber-300">Sử Thi: 15%</div>
-                        <div className="rounded bg-slate-950 px-1.5 py-1 text-rose-300">Thần Thoại: 5%</div>
-                        <div className="col-span-2 rounded border border-yellow-400/50 bg-yellow-500/10 px-1.5 py-1 text-center font-bold text-yellow-300">
-                          Secret (Sở Hiên Viên): 0.25%
-                        </div>
-                        <div className="col-span-2 rounded border border-sky-300/70 bg-gradient-to-r from-sky-500/20 via-amber-400/15 to-emerald-400/20 px-1.5 py-1 text-center font-black text-sky-200">
-                          Divine (Trường Sinh Điếu Đế / Long Điếu Thiên): 0.08%
-                        </div>
-                        <div className="col-span-2 rounded border border-amber-300/90 bg-gradient-to-r from-amber-500/25 via-fuchsia-500/20 to-cyan-500/20 px-1.5 py-1 text-center font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]">
-                          Super Divine (Sở Tân · Max LV 500): 0.02%
-                        </div>
-                      </div>
-                      {gachaError && (
-                        <div className="mt-2 rounded-lg border border-rose-500/50 bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-200">
-                          {gachaError}
-                        </div>
-                      )}
-                    </div>
-                    <div className="mt-2.5 flex gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onRollGacha(1)}
-                        disabled={gachaBusy || wallet.coins < GACHA_COST_SINGLE}
-                        className="flex flex-1 flex-col items-center rounded-xl border border-sky-400/60 bg-sky-500/15 py-1.5 hover:bg-sky-500/25 disabled:opacity-40"
-                      >
-                        <span className="text-xs font-extrabold text-white">Quay x1</span>
-                        <span className="font-mono-num text-[10px] font-bold text-amber-300">
-                          {GACHA_COST_SINGLE} Xu
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRollGacha(5)}
-                        disabled={gachaBusy || wallet.coins < GACHA_COST_MULTI}
-                        className="flex flex-1 flex-col items-center rounded-xl border border-amber-400 bg-amber-500 py-1.5 text-slate-950 hover:bg-amber-400 disabled:opacity-40"
-                      >
-                        <span className="text-xs font-black">Quay x5</span>
-                        <span className="font-mono-num text-[10px] font-extrabold">
-                          {GACHA_COST_MULTI} Xu
-                        </span>
-                      </button>
-                    </div>
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setGachaCurrency('coins')}
+                      className={`flex items-center gap-1.5 rounded-xl border px-3 py-1 text-[11px] font-black transition ${
+                        gachaCurrency === 'coins'
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                          : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      <Coins className="h-3.5 w-3.5 text-amber-400" />
+                      Random Xu
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setGachaCurrency('gems')}
+                      className={`flex items-center gap-1.5 rounded-xl border px-3 py-1 text-[11px] font-black transition ${
+                        gachaCurrency === 'gems'
+                          ? 'border-fuchsia-400 bg-fuchsia-500/25 text-fuchsia-100'
+                          : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      <Gem className="h-3.5 w-3.5 text-fuchsia-300" />
+                      Random Gems · Dj Tv Man 0.1%
+                    </button>
                   </div>
 
-                  <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3 md:col-span-7">
-                    {UNIT_LIST.filter((u) => u.status === 'available').map((u) => {
-                      const meta = RARITY_META[u.rarity];
-                      const owned = progress.ownedUnits[u.id] > 0;
-                      return (
-                        <div
-                          key={u.id}
-                          className={`flex items-center gap-2 rounded-xl border p-1.5 ${meta.bgClass} ${meta.borderClass}`}
-                        >
-                          <UnitPortrait unitId={u.id} size={30} />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between">
-                              <span className={`text-[9px] font-black uppercase ${meta.textClass}`}>
-                                {meta.label} · {u.metaTier}
-                              </span>
-                              {owned && <Check className="h-3 w-3 text-emerald-400" />}
+                  {gachaCurrency === 'coins' ? (
+                    <div className="grid gap-2.5 md:grid-cols-12">
+                      <div className="flex flex-col justify-between rounded-xl border border-amber-500/30 bg-slate-900 p-2.5 md:col-span-5">
+                        <div>
+                          <p className="text-[11px] text-slate-300">
+                            Quay ngẫu nhiên bằng Xu (xác thực ACID trên máy chủ) để nhận Unit kèm Index mới!
+                          </p>
+                          <div className="mt-2 grid grid-cols-2 gap-1 text-[10px]">
+                            <div className="rounded bg-slate-950 px-1.5 py-1 text-sky-300">Thường: 50%</div>
+                            <div className="rounded bg-slate-950 px-1.5 py-1 text-purple-300">Hiếm: 30%</div>
+                            <div className="rounded bg-slate-950 px-1.5 py-1 text-amber-300">Sử Thi: 15%</div>
+                            <div className="rounded bg-slate-950 px-1.5 py-1 text-rose-300">Thần Thoại: 5%</div>
+                            <div className="col-span-2 rounded border border-yellow-400/50 bg-yellow-500/10 px-1.5 py-1 text-center font-bold text-yellow-300">
+                              Secret (Sở Hiên Viên): 0.25%
                             </div>
-                            <div className="truncate text-[11px] font-bold text-white">{u.name}</div>
-                            <div className="font-mono-num text-[9px] text-slate-300">
-                              DMG {formatCompactDamage(u.baseDamage)} · ${u.deployCost}
+                            <div className="col-span-2 rounded border border-sky-300/70 bg-gradient-to-r from-sky-500/20 via-amber-400/15 to-emerald-400/20 px-1.5 py-1 text-center font-black text-sky-200">
+                              Divine (Trường Sinh Điếu Đế / Long Điếu Thiên): 0.08%
+                            </div>
+                            <div className="col-span-2 rounded border border-amber-300/90 bg-gradient-to-r from-amber-500/25 via-fuchsia-500/20 to-cyan-500/20 px-1.5 py-1 text-center font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]">
+                              Super Divine (Sở Tân · Max LV 500): 0.02%
                             </div>
                           </div>
+                          {gachaError && (
+                            <div className="mt-2 rounded-lg border border-rose-500/50 bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-200">
+                              {gachaError}
+                            </div>
+                          )}
                         </div>
-                      );
-                    })}
-                  </div>
+                        <div className="mt-2.5 flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onRollGacha(1)}
+                            disabled={gachaBusy || wallet.coins < GACHA_COST_SINGLE}
+                            className="flex flex-1 flex-col items-center rounded-xl border border-sky-400/60 bg-sky-500/15 py-1.5 hover:bg-sky-500/25 disabled:opacity-40"
+                          >
+                            <span className="text-xs font-extrabold text-white">Quay x1</span>
+                            <span className="font-mono-num text-[10px] font-bold text-amber-300">
+                              {GACHA_COST_SINGLE} Xu
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRollGacha(5)}
+                            disabled={gachaBusy || wallet.coins < GACHA_COST_MULTI}
+                            className="flex flex-1 flex-col items-center rounded-xl border border-amber-400 bg-amber-500 py-1.5 text-slate-950 hover:bg-amber-400 disabled:opacity-40"
+                          >
+                            <span className="text-xs font-black">Quay x5</span>
+                            <span className="font-mono-num text-[10px] font-extrabold">
+                              {GACHA_COST_MULTI} Xu
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3 md:col-span-7">
+                        {UNIT_LIST.filter((u) => u.status === 'available' && !u.isGemRandomOnly).map((u) => {
+                          const meta = RARITY_META[u.rarity];
+                          const owned = progress.ownedUnits[u.id] > 0;
+                          return (
+                            <div
+                              key={u.id}
+                              className={`flex items-center gap-2 rounded-xl border p-1.5 ${meta.bgClass} ${meta.borderClass}`}
+                            >
+                              <UnitPortrait unitId={u.id} size={30} />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between">
+                                  <span className={`text-[9px] font-black uppercase ${meta.textClass}`}>
+                                    {meta.label} · {u.metaTier}
+                                  </span>
+                                  {owned && <Check className="h-3 w-3 text-emerald-400" />}
+                                </div>
+                                <div className="truncate text-[11px] font-bold text-white">{u.name}</div>
+                                <div className="font-mono-num text-[9px] text-slate-300">
+                                  DMG {formatCompactDamage(u.baseDamage)} · ${u.deployCost}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid gap-2.5 md:grid-cols-12">
+                      <div className="flex flex-col justify-between rounded-xl border border-fuchsia-500/40 bg-slate-900 p-2.5 md:col-span-5">
+                        <div>
+                          <p className="text-[11px] text-slate-300">
+                            Dùng <strong className="text-cyan-300">Gems</strong> để Random Unit đặc biệt! Cơ hội sở hữu{' '}
+                            <strong className="text-fuchsia-300">Dj Tv Man (Booster)</strong> với tỉ lệ{' '}
+                            <strong className="text-amber-300">0,1%</strong>.
+                          </p>
+                          <div className="mt-2 space-y-1 text-[10px]">
+                            <div className="rounded border border-fuchsia-400/70 bg-fuchsia-500/20 px-2 py-1 font-black text-fuchsia-200">
+                              Dj Tv Man (Booster · 5 Cấp): 0.1% · $300 (Bán $150)
+                            </div>
+                            <div className="rounded bg-slate-950 px-2 py-1 text-fuchsia-300">
+                              Buff Aura: Giảm CD 3–15% · Tăng Damage 4–20%
+                            </div>
+                            <div className="rounded bg-slate-950 px-2 py-1 text-cyan-300">
+                              Titan / Godly / Mythic Pool: 99.9%
+                            </div>
+                          </div>
+                          {gachaError && (
+                            <div className="mt-2 rounded-lg border border-rose-500/50 bg-rose-500/15 px-2 py-1 text-[10px] font-bold text-rose-200">
+                              {gachaError}
+                            </div>
+                          )}
+                        </div>
+                        <div className="mt-2.5 flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onRollGemGacha(1)}
+                            disabled={gachaBusy || wallet.gemsAvailable < GEM_GACHA_COST_SINGLE}
+                            className="flex flex-1 flex-col items-center rounded-xl border border-cyan-400/60 bg-cyan-500/15 py-1.5 hover:bg-cyan-500/25 disabled:opacity-40"
+                          >
+                            <span className="text-xs font-extrabold text-white">Quay x1</span>
+                            <span className="font-mono-num text-[10px] font-bold text-cyan-300">
+                              {GEM_GACHA_COST_SINGLE} Gems
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onRollGemGacha(5)}
+                            disabled={gachaBusy || wallet.gemsAvailable < GEM_GACHA_COST_MULTI}
+                            className="flex flex-1 flex-col items-center rounded-xl border border-fuchsia-400 bg-fuchsia-500 py-1.5 text-slate-950 hover:bg-fuchsia-400 disabled:opacity-40"
+                          >
+                            <span className="text-xs font-black">Quay x5</span>
+                            <span className="font-mono-num text-[10px] font-extrabold">
+                              {GEM_GACHA_COST_MULTI} Gems
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid max-h-48 grid-cols-2 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-3 md:col-span-7">
+                        {GEM_GACHA_POOL.map((entry) => {
+                          const u = UNITS[entry.unitId];
+                          const meta = RARITY_META[u.rarity];
+                          const owned = progress.ownedUnits[u.id] > 0;
+                          const pct = ((entry.weight / 1000) * 100).toFixed(entry.weight < 10 ? 1 : 0);
+                          return (
+                            <div
+                              key={u.id}
+                              className={`flex items-center gap-2 rounded-xl border p-1.5 ${
+                                u.id === 'dj_tv_man'
+                                  ? 'border-fuchsia-400 bg-fuchsia-950/50'
+                                  : `${meta.bgClass} ${meta.borderClass}`
+                              }`}
+                            >
+                              <UnitPortrait unitId={u.id} size={30} />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className={`text-[9px] font-black uppercase ${meta.textClass}`}>
+                                    {pct}% · {u.unitClass}
+                                  </span>
+                                  {owned && <Check className="h-3 w-3 text-emerald-400" />}
+                                </div>
+                                <div className="truncate text-[11px] font-bold text-white">{u.name}</div>
+                                <div className="font-mono-num text-[9px] text-slate-300">
+                                  {u.isBooster ? 'Buff 3-15% CD · 4-20% ST' : `DMG ${formatCompactDamage(u.baseDamage)}`} · ${u.deployCost}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 

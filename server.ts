@@ -290,6 +290,19 @@ async function startServer() {
     }
   });
 
+  // Server-authoritative Gem Random roll (Dj Tv Man 0.1%)
+  app.post('/api/gems/random', requireAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const pid = req.playerId!;
+      const count = req.body?.count === 5 ? 5 : 1;
+      const idempotencyKey = String(req.body?.idempotencyKey || '');
+      const result = await tradeStore.rollGemsRandom(pid, count, idempotencyKey);
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
   app.post('/api/gameplay/gacha-grant', requireAuth, async (req: AuthedRequest, res: Response) => {
     try {
       const pid = req.playerId!;

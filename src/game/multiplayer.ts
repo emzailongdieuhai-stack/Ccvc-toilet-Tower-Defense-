@@ -13,6 +13,7 @@ import {
   ChristmasRollRecord,
   ChristmasRollResponse,
   CoinRandomResponse,
+  GemRandomResponse,
   InventoryItemRecord,
   LeaderboardEntry,
   LeaderboardResponse,
@@ -222,6 +223,13 @@ export class MultiplayerClient {
 
   public rollCoinsRandom(count: 1 | 5, idempotencyKey: string) {
     return this.apiRequest<CoinRandomResponse>('/api/coins/random', {
+      method: 'POST',
+      body: JSON.stringify({ count, idempotencyKey }),
+    });
+  }
+
+  public rollGemsRandom(count: 1 | 5, idempotencyKey: string) {
+    return this.apiRequest<GemRandomResponse>('/api/gems/random', {
       method: 'POST',
       body: JSON.stringify({ count, idempotencyKey }),
     });

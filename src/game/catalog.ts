@@ -5,6 +5,7 @@ import {
   EndlessMilestoneReward,
   EnemyDef,
   EnemyType,
+  GemRandomPoolEntry,
   MapConfig,
   MetaTier,
   Rarity,
@@ -23,6 +24,8 @@ export const MAX_UNIT_LEVEL = 5;
 export const MAX_EQUIP_SLOTS = 5;
 export const GACHA_COST_SINGLE = 100;
 export const GACHA_COST_MULTI = 450;
+export const GEM_GACHA_COST_SINGLE = 100;
+export const GEM_GACHA_COST_MULTI = 450;
 export const HELL_MAP_WIN_GEMS = 120;
 export const DAILY_CHECKIN_GEMS = 30;
 export const DAILY_GEMS_CAP = 5000;
@@ -210,6 +213,8 @@ interface SeedSpec {
   unitClass?: string;
   sourceLabel?: string;
   isFarm?: boolean;
+  isBooster?: boolean;
+  isGemRandomOnly?: boolean;
   isLineAoe?: boolean;
   isSpawner?: boolean;
   splashRadius?: number;
@@ -250,6 +255,8 @@ function makeUnit(spec: SeedSpec): UnitDef {
     unitClass: spec.unitClass,
     sourceLabel: spec.sourceLabel,
     isFarm: spec.isFarm,
+    isBooster: spec.isBooster,
+    isGemRandomOnly: spec.isGemRandomOnly,
     isLineAoe: spec.isLineAoe,
     isSpawner: spec.isSpawner,
     splashRadius: spec.splashRadius,
@@ -1219,6 +1226,36 @@ export const UNITS: Record<UnitId, UnitDef> = {
     isTradeable: true,
     status: 'available',
     recruitGemCost: 18888,
+  }),
+
+  // === Gem Random Exclusive Booster Unit ===
+  dj_tv_man: makeUnit({
+    id: 'dj_tv_man',
+    name: 'Dj Tv Man',
+    rarity: 'godly',
+    metaTier: 'Special',
+    role: 'Booster · Giảm CD 3–15% & Tăng ST 4–20%',
+    unitClass: 'Booster',
+    sourceLabel: 'Random Gems (0.1%)',
+    isBooster: true,
+    isGemRandomOnly: true,
+    description:
+      'DJ TV Man tối thượng đứng trên bục âm thanh đôi loa bay phản trọng lực. Phát sóng Bass Neon giúp giảm 3–15% thời gian hồi chiêu và tăng 4–20% sát thương cho toàn bộ đồng minh trong tầm (5 cấp). Chỉ sở hữu qua Random Gems tỉ lệ 0,1% hoặc Trade.',
+    ability:
+      'Booster 5 cấp: Giảm Cooldown 3–15% & Tăng Sát Thương 4–20% cho đồng minh trong phạm vi (Giá đặt $300 · Giá bán $150).',
+    deployCost: 300,
+    baseDamage: 0,
+    baseRange: 10.5,
+    baseFireRate: 1.0,
+    projectileColor: 0xd946ef,
+    accentColor: '#c084fc',
+    upgradeCosts: [350, 550, 850, 1250],
+    maxLevel: 5,
+    estimatedValue: 6500,
+    isTradeable: true,
+    status: 'available',
+    eventTag: null,
+    recruitGemCost: null,
   }),
 
   // =====================================================================
@@ -2273,6 +2310,23 @@ export const UNIT_SKILLS: Record<UnitId, UnitSkillDef> = {
     accentHex: '#fbbf24',
   },
 
+  // === Booster Exclusive Unit Skill ===
+  dj_tv_man: {
+    name: 'Neon Bass Drop · Sân Khấu Tối Thượng',
+    description:
+      'Kích hoạt xung Bass Neon tím rực làm chậm Skibidi 35% trong tầm và khuếch đại nhiệt huyết sân khấu (+$75 tiền mặt).',
+    effectType: 'dj_bass_drop',
+    maxLevelDamage: 0,
+    cooldownSec: 12,
+    aoeRadius: 8.5,
+    slowFactor: 0.35,
+    slowDuration: 3.0,
+    bonusCash: 75,
+    primaryColor: 0xd946ef,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#e879f9',
+  },
+
   // === Christmas Event Unit Skills (15 Units) ===
   jolly_cameraman: {
     name: 'Pháo Bông Tuyết Vui Nhộn',
@@ -2707,16 +2761,51 @@ export function getUnitStatsAtLevel(unitId: UnitId, level: number, customMaxCap 
   };
 }
 
-export function rollGachaUnit(): UnitId {
-  // Only roll non-event ('available') units in regular gacha; event units are trade-only
-  const pool = UNIT_LIST.filter((u) => u.status === 'available');
+export function getDjTvManBuffAtLevel(level: number): {
+  cdReductionPct: number;
+  damageBoostPct: number;
+} {
+  const lv = Math.max(1, Math.min(MAX_UNIT_LEVEL, Math.floor(level)));
+  return {
+    cdReductionPct: lv * 3, // 3% -> 6% -> 9% -> 12% -> 15%
+    damageBoostPct: lv * 4, // 4% -> 8% -> 12% -> 16% -> 20%
+  };
+}
+
+export function rollGachaUnit(rng: () => number = Math.random): UnitId {
+  // Only roll non-event ('available') & non-Gem-exclusive units in Coin Random
+  const pool = UNIT_LIST.filter((u) => u.status === 'available' && !u.isGemRandomOnly);
   const totalWeight = pool.reduce((acc, u) => acc + RARITY_META[u.rarity].weight, 0);
-  let r = Math.random() * totalWeight;
+  let r = rng() * totalWeight;
   for (const unit of pool) {
     r -= RARITY_META[unit.rarity].weight;
     if (r <= 0) return unit.id;
   }
   return 'cameraman_basic';
+}
+
+export const GEM_GACHA_POOL: GemRandomPoolEntry[] = [
+  { unitId: 'dj_tv_man', probabilityPct: 0.1, weight: 1 },
+  { unitId: 'titan_clockman', probabilityPct: 4.0, weight: 40 },
+  { unitId: 'upgraded_titan_cinemaman', probabilityPct: 4.9, weight: 49 },
+  { unitId: 'upgraded_titan_speakerman', probabilityPct: 5.0, weight: 50 },
+  { unitId: 'upgraded_titan_cameraman', probabilityPct: 5.0, weight: 50 },
+  { unitId: 'quantum_cameraman', probabilityPct: 6.0, weight: 60 },
+  { unitId: 'titan_tvman', probabilityPct: 8.0, weight: 80 },
+  { unitId: 'titan_speakerman', probabilityPct: 10.0, weight: 100 },
+  { unitId: 'corrupted_cameraman', probabilityPct: 12.0, weight: 120 },
+  { unitId: 'glitch_cameraman', probabilityPct: 15.0, weight: 150 },
+  { unitId: 'large_scientist_cameraman', probabilityPct: 30.0, weight: 300 },
+];
+
+export function rollGemRandomUnit(rng: () => number = Math.random): UnitId {
+  const totalWeight = GEM_GACHA_POOL.reduce((acc, entry) => acc + entry.weight, 0);
+  let r = rng() * totalWeight;
+  for (const entry of GEM_GACHA_POOL) {
+    r -= entry.weight;
+    if (r <= 0) return entry.unitId;
+  }
+  return 'large_scientist_cameraman';
 }
 
 // =========================================================================
