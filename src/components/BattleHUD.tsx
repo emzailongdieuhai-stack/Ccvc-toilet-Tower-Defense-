@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   ArrowUpCircle,
+  Candy,
   Coins,
   Crosshair,
   DollarSign,
@@ -16,6 +17,7 @@ import {
   RotateCcw,
   Shield,
   ShieldAlert,
+  Skull,
   Snowflake,
   Sparkles,
   Star,
@@ -152,6 +154,11 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
             <span className="font-mono-num text-xs font-black text-sky-300 sm:text-sm">
               W{snapshot.wave}/{snapshot.endlessMode ? '∞' : snapshot.totalWaves}
             </span>
+            {snapshot.christmasMode && (
+              <span className="rounded bg-cyan-500/20 px-1 py-0.5 text-[9px] font-black text-cyan-200">
+                Noel
+              </span>
+            )}
             {snapshot.endlessMode && (
               <span className="rounded bg-amber-500/20 px-1 py-0.5 text-[9px] font-black text-amber-300">
                 Endless
@@ -170,6 +177,15 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
               +{snapshot.earnedCoins}
             </span>
           </div>
+
+          {(snapshot.christmasMode || snapshot.earnedCandy > 0) && (
+            <div className="flex items-center gap-1 border-l border-slate-800 pl-2">
+              <Candy className="h-3.5 w-3.5 text-rose-400" />
+              <span className="font-mono-num text-[11px] font-extrabold text-rose-300 sm:text-xs">
+                +{snapshot.earnedCandy}
+              </span>
+            </div>
+          )}
 
           {snapshot.isOnlineMatch && snapshot.roomCode && (
             <div className="hidden items-center gap-1 border-l border-slate-800 pl-2 text-[10px] font-bold text-emerald-300 sm:flex">
@@ -301,8 +317,56 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
         </div>
       </div>
 
-      {/* Transient Announcement & Unit Skill Impact Banner */}
-      <div className="pointer-events-none mx-auto mt-1 flex flex-col items-center gap-1">
+      {/* Boss HP Bar & Transient Announcement / Skill Banners */}
+      <div className="pointer-events-none mx-auto mt-1 flex w-full max-w-xl flex-col items-center gap-1.5 px-2">
+        {snapshot.activeBoss && (
+          <div className="w-full rounded-2xl border border-cyan-400/75 bg-slate-950/94 px-3.5 py-2 shadow-[0_0_26px_rgba(56,189,248,0.3)] backdrop-blur-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <Skull className="h-4 w-4 text-cyan-300" />
+                <span className="font-black tracking-wide text-white uppercase">
+                  {snapshot.activeBoss.name}
+                </span>
+                {snapshot.activeBoss.slowedPct > 0 && (
+                  <span className="rounded bg-sky-500/25 px-1.5 py-0.5 font-mono-num text-[9px] font-black text-sky-200">
+                    -{snapshot.activeBoss.slowedPct}% Tốc
+                  </span>
+                )}
+                {snapshot.activeBoss.vulnerablePct > 0 && (
+                  <span className="rounded bg-rose-500/25 px-1.5 py-0.5 font-mono-num text-[9px] font-black text-rose-200">
+                    +{snapshot.activeBoss.vulnerablePct}% ST nhận
+                  </span>
+                )}
+              </div>
+              <div className="font-mono-num text-[11px] font-black text-cyan-200">
+                {formatCompactDamage(snapshot.activeBoss.hp)} /{' '}
+                {formatCompactDamage(snapshot.activeBoss.maxHp)} (
+                {Math.max(
+                  0,
+                  Math.min(100, (snapshot.activeBoss.hp / Math.max(1, snapshot.activeBoss.maxHp)) * 100),
+                ).toFixed(1)}
+                %)
+              </div>
+            </div>
+            <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full border border-slate-700 bg-slate-900">
+              <div
+                className="h-full bg-gradient-to-r from-rose-500 via-fuchsia-500 to-cyan-400 transition-all duration-150"
+                style={{
+                  width: `${Math.max(
+                    0,
+                    Math.min(100, (snapshot.activeBoss.hp / Math.max(1, snapshot.activeBoss.maxHp)) * 100),
+                  )}%`,
+                }}
+              />
+            </div>
+            {snapshot.activeBoss.abilityBanner && (
+              <div className="mt-1 text-center text-[10px] font-black tracking-wide text-amber-300 uppercase">
+                {snapshot.activeBoss.abilityBanner}
+              </div>
+            )}
+          </div>
+        )}
+
         {snapshot.announcement && (
           <div className="rounded-xl border border-sky-400/50 bg-slate-950/90 px-3 py-1 text-center text-[11px] font-extrabold text-sky-200 shadow-lg sm:text-xs">
             {snapshot.announcement}
@@ -869,6 +933,11 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
                 {snapshot.earnedGems > 0 && (
                   <div className="mt-0.5 flex items-center justify-center gap-1 font-mono-num text-xs font-black text-cyan-300">
                     <Gem className="h-3 w-3" /> +{snapshot.earnedGems} Gems
+                  </div>
+                )}
+                {snapshot.earnedCandy > 0 && (
+                  <div className="mt-0.5 flex items-center justify-center gap-1 font-mono-num text-xs font-black text-rose-300">
+                    <Candy className="h-3 w-3" /> +{snapshot.earnedCandy} Candy
                   </div>
                 )}
               </div>

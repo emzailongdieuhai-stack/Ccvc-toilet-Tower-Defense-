@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ArrowLeftRight,
+  Candy,
   Check,
   ChevronDown,
   Coins,
@@ -14,10 +15,12 @@ import {
   Mail,
   MapPin,
   MessageSquare,
+  Music,
   Play,
   Plus,
   Send,
   Shield,
+  Snowflake,
   Sparkles,
   Swords,
   Trophy,
@@ -74,6 +77,8 @@ interface LobbyOverlayProps {
   endlessMode: boolean;
   unreadMailCount: number;
   adminSession: AdminSessionInfo | null;
+  candyBalance: number;
+  bgmEnabled: boolean;
   onCloseGachaResults: () => void;
   onRollGacha: (count: 1 | 5) => void;
   onToggleEquip: (unitId: UnitId) => void;
@@ -81,6 +86,7 @@ interface LobbyOverlayProps {
   onToggleEndlessMode: () => void;
   onStartSoloBattle: () => void;
   onToggleMute: () => void;
+  onToggleBgm: () => void;
   onResetCamera: () => void;
   onMoveCharacter: (x: number, z: number) => void;
   onUpdatePlayerName: (name: string) => void;
@@ -97,6 +103,7 @@ interface LobbyOverlayProps {
   onOpenMailbox: () => void;
   onOpenLeaderboard: () => void;
   onOpenAdminPanel: () => void;
+  onOpenChristmasModal: () => void;
 }
 
 type LobbyPanel = 'none' | 'gacha' | 'equip' | 'online' | 'trade' | 'chat';
@@ -120,6 +127,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   endlessMode,
   unreadMailCount,
   adminSession,
+  candyBalance,
+  bgmEnabled,
   onCloseGachaResults,
   onRollGacha,
   onToggleEquip,
@@ -127,6 +136,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onToggleEndlessMode,
   onStartSoloBattle,
   onToggleMute,
+  onToggleBgm,
   onResetCamera,
   onMoveCharacter,
   onUpdatePlayerName,
@@ -143,6 +153,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onOpenMailbox,
   onOpenLeaderboard,
   onOpenAdminPanel,
+  onOpenChristmasModal,
 }) => {
   const [activePanel, setActivePanel] = useState<LobbyPanel>('none');
   const [joinCode, setJoinCode] = useState('');
@@ -153,9 +164,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   const [roomEndless, setRoomEndless] = useState(false);
 
   const selectedMap = MAPS.find((m) => m.id === progress.selectedMapId) || MAPS[0];
+  const isChristmasSelected = selectedMap.id === 'christmas_wonderland';
 
   const handleZoneTrigger = () => {
     if (activeZone === 'gacha') setActivePanel('gacha');
+    else if (activeZone === 'christmas_gacha') onOpenChristmasModal();
     else if (activeZone === 'armory') setActivePanel('equip');
     else if (activeZone === 'online') setActivePanel('online');
     else if (activeZone === 'battle') onStartSoloBattle();
@@ -164,13 +177,15 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   const zoneLabel =
     activeZone === 'gacha'
       ? 'Đang ở Cổng Triệu Hồi — Bấm để Random Unit'
-      : activeZone === 'armory'
-        ? 'Đang ở Kho Vũ Khí — Bấm để Trang Bị Đội Hình'
-        : activeZone === 'online'
-          ? 'Đang ở Cổng Online — Bấm để Ghép Phòng Co-op'
-          : activeZone === 'battle'
-            ? 'Đang ở Cổng Xuất Kích — Bấm để Vào Trận'
-            : null;
+      : activeZone === 'christmas_gacha'
+        ? 'Đang ở Khu Vực Random Unit Christmas — Bấm để Quay Rương Noel'
+        : activeZone === 'armory'
+          ? 'Đang ở Kho Vũ Khí — Bấm để Trang Bị Đội Hình'
+          : activeZone === 'online'
+            ? 'Đang ở Cổng Online — Bấm để Ghép Phòng Co-op'
+            : activeZone === 'battle'
+              ? 'Đang ở Cổng Xuất Kích — Bấm để Vào Trận'
+              : null;
 
   return (
     <div className="pointer-events-none safe-pad fixed inset-0 z-10 flex flex-col justify-between">
@@ -247,6 +262,19 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
 
           <button
             type="button"
+            onClick={onOpenChristmasModal}
+            title="Candy Christmas — Mở bảng Quay Rương Giáng Sinh, Pass & Shop"
+            className="flex items-center gap-1.5 rounded-xl border border-rose-400/60 bg-gradient-to-r from-rose-950/90 to-slate-950/95 px-2.5 py-1.5 shadow-lg hover:brightness-110"
+          >
+            <Candy className="h-3.5 w-3.5 text-rose-400 sm:h-4 sm:w-4" />
+            <span className="font-mono-num text-xs font-extrabold text-rose-200 sm:text-sm">
+              {candyBalance.toLocaleString('vi-VN')}
+            </span>
+            <span className="text-[10px] font-semibold text-rose-300/90">Candy</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenLeaderboard}
             title="Bảng Xếp Hạng Wave Endless"
             className="flex items-center gap-1 rounded-xl border border-amber-500/40 bg-slate-950/92 px-2.5 py-1.5 text-xs font-extrabold text-amber-300 hover:bg-slate-900"
@@ -288,6 +316,20 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-700 bg-slate-950/92 text-slate-200 hover:bg-slate-800 sm:h-9 sm:w-9"
           >
             <Focus className="h-4 w-4 text-sky-400" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleBgm}
+            title={bgmEnabled ? 'Tắt nhạc nền Giáng Sinh' : 'Bật nhạc nền Giáng Sinh'}
+            className={`flex h-8 items-center gap-1 rounded-xl border px-2 text-[11px] font-bold sm:h-9 ${
+              bgmEnabled && !progress.muted
+                ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500/25'
+                : 'border-slate-700 bg-slate-950/92 text-slate-400 hover:bg-slate-800'
+            }`}
+          >
+            <Music className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Noel</span>
           </button>
 
           <button
@@ -408,7 +450,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                           Secret (Sở Hiên Viên): 0.25%
                         </div>
                         <div className="col-span-2 rounded border border-sky-300/70 bg-gradient-to-r from-sky-500/20 via-amber-400/15 to-emerald-400/20 px-1.5 py-1 text-center font-black text-sky-200">
-                          Divine (Trường Sinh Điếu Đế): 0.08%
+                          Divine (Trường Sinh Điếu Đế / Long Điếu Thiên): 0.08%
                         </div>
                         <div className="col-span-2 rounded border border-amber-300/90 bg-gradient-to-r from-amber-500/25 via-fuchsia-500/20 to-cyan-500/20 px-1.5 py-1 text-center font-black text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.35)]">
                           Super Divine (Sở Tân · Max LV 500): 0.02%
@@ -907,6 +949,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
 
             <button
               type="button"
+              onClick={onOpenChristmasModal}
+              title="Random Unit Christmas (Rương Tuyết, Krampus, Pass & Shop)"
+              className="flex items-center gap-1 rounded-xl border border-cyan-400/70 bg-gradient-to-r from-sky-500/20 to-rose-500/20 px-2.5 py-1.5 text-[11px] font-black text-cyan-100 hover:brightness-110 sm:text-xs"
+            >
+              <Snowflake className="h-3.5 w-3.5 text-cyan-300" />
+              Noel
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActivePanel(activePanel === 'equip' ? 'none' : 'equip')}
               className={`flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[11px] font-bold sm:text-xs ${
                 activePanel === 'equip'
@@ -985,7 +1037,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
               <MessageSquare className="h-3.5 w-3.5 text-purple-400" />
             </button>
 
-            <div className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 p-0.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 p-0.5">
               <MapPin className="ml-1 hidden h-3.5 w-3.5 text-emerald-400 sm:block" />
               {MAPS.map((m) => (
                 <button
@@ -997,37 +1049,58 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     progress.selectedMapId === m.id
                       ? m.id === 'hell_abyss'
                         ? 'bg-rose-500 font-black text-white'
-                        : 'bg-emerald-500 font-bold text-slate-950'
+                        : m.id === 'christmas_wonderland'
+                          ? 'bg-gradient-to-r from-cyan-400 to-sky-500 font-black text-slate-950'
+                          : 'bg-emerald-500 font-bold text-slate-950'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  {m.id === 'hell_abyss' ? 'Tử Địa (+120G)' : m.name}
+                  {m.id === 'hell_abyss'
+                    ? 'Tử Địa (+120G)'
+                    : m.id === 'christmas_wonderland'
+                      ? 'Xứ Tuyết (50W · +500 Candy)'
+                      : m.name}
                 </button>
               ))}
             </div>
 
             <button
               type="button"
+              disabled={isChristmasSelected}
               onClick={onToggleEndlessMode}
-              title="Bật/Tắt chế độ Endless Wave Vô Tận"
+              title={
+                isChristmasSelected
+                  ? 'Map Giáng Sinh sử dụng chế độ 50 Wave + Boss Frost Skull Toilet'
+                  : 'Bật/Tắt chế độ Endless Wave Vô Tận'
+              }
               className={`flex items-center gap-1 rounded-xl border px-2 py-1.5 text-[10px] font-extrabold sm:text-[11px] ${
-                endlessMode
-                  ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                  : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                isChristmasSelected
+                  ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                  : endlessMode
+                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
               }`}
             >
-              <InfinityIcon className="h-3.5 w-3.5 text-amber-400" />
-              {endlessMode ? 'Endless ∞' : '10 Wave'}
+              {isChristmasSelected ? (
+                <Snowflake className="h-3.5 w-3.5 text-cyan-300" />
+              ) : (
+                <InfinityIcon className="h-3.5 w-3.5 text-amber-400" />
+              )}
+              {isChristmasSelected ? '50W Boss' : endlessMode ? 'Endless ∞' : '10 Wave'}
             </button>
 
             <button
               type="button"
               onClick={onStartSoloBattle}
               disabled={progress.equippedUnits.length === 0}
-              className="flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-1.5 text-xs font-black text-slate-950 shadow-lg hover:bg-sky-400 active:scale-95 disabled:opacity-50 sm:px-4 sm:text-sm"
+              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black shadow-lg active:scale-95 disabled:opacity-50 sm:px-4 sm:text-sm ${
+                isChristmasSelected
+                  ? 'bg-gradient-to-r from-cyan-400 to-rose-400 text-slate-950 hover:brightness-110'
+                  : 'bg-sky-500 text-slate-950 hover:bg-sky-400'
+              }`}
             >
               <Play className="h-3.5 w-3.5 fill-current" />
-              {endlessMode ? 'VÀO ENDLESS' : 'VÀO TRẬN'}
+              {isChristmasSelected ? 'VÀO NOEL 50W' : endlessMode ? 'VÀO ENDLESS' : 'VÀO TRẬN'}
             </button>
           </div>
         </div>

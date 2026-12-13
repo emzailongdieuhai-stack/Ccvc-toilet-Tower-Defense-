@@ -51,7 +51,9 @@ export function loadProgress(): PlayerProgress {
     }
 
     const selectedMapId =
-      parsed.selectedMapId === 'reactor_yard' || parsed.selectedMapId === 'hell_abyss'
+      parsed.selectedMapId === 'reactor_yard' ||
+      parsed.selectedMapId === 'hell_abyss' ||
+      parsed.selectedMapId === 'christmas_wonderland'
         ? parsed.selectedMapId
         : 'city_avenue';
 

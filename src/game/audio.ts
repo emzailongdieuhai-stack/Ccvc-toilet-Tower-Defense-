@@ -3,13 +3,30 @@ import { SkillEffectType } from './types';
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private bgmEnabled = true;
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
 
   setMuted(muted: boolean) {
     this.muted = muted;
+    if (muted) {
+      this.stopChristmasBgm();
+    }
   }
 
   isMuted(): boolean {
     return this.muted;
+  }
+
+  setBgmEnabled(enabled: boolean) {
+    this.bgmEnabled = enabled;
+    if (!enabled) {
+      this.stopChristmasBgm();
+    }
+  }
+
+  isBgmEnabled(): boolean {
+    return this.bgmEnabled;
   }
 
   private ensureContext(): AudioContext | null {
@@ -24,6 +41,44 @@ class SoundEngine {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  // Cheerful Christmas chime loop (Jingle Bells + Deck the Halls motif)
+  private readonly xmasMelody: Array<[number, number, number?]> = [
+    [659.25, 0.24, 130.81], [659.25, 0.24], [659.25, 0.45, 196.0], [0, 0.05],
+    [659.25, 0.24, 130.81], [659.25, 0.24], [659.25, 0.45, 196.0], [0, 0.05],
+    [659.25, 0.24, 174.61], [783.99, 0.24], [523.25, 0.32, 130.81], [587.33, 0.18], [659.25, 0.55, 196.0],
+    [698.46, 0.24, 174.61], [698.46, 0.24], [698.46, 0.3], [698.46, 0.18],
+    [698.46, 0.24, 130.81], [659.25, 0.24], [659.25, 0.24], [659.25, 0.2],
+    [659.25, 0.24, 196.0], [587.33, 0.24], [587.33, 0.24], [659.25, 0.28], [587.33, 0.32], [783.99, 0.52, 196.0],
+  ];
+
+  startChristmasBgm() {
+    if (this.muted || !this.bgmEnabled || this.bgmTimer !== null) return;
+    const scheduleNext = () => {
+      if (this.muted || !this.bgmEnabled) {
+        this.bgmTimer = null;
+        return;
+      }
+      const [freq, dur, bass] = this.xmasMelody[this.bgmStep % this.xmasMelody.length];
+      this.bgmStep = (this.bgmStep + 1) % this.xmasMelody.length;
+      if (freq > 0 && this.ctx && this.ctx.state === 'running') {
+        this.playTone(freq, freq * 1.003, Math.min(0.45, dur * 0.92), 'sine', 0.036);
+        this.playTone(freq * 2, freq * 2, Math.min(0.18, dur * 0.4), 'triangle', 0.014);
+        if (bass) {
+          this.playTone(bass, bass, dur * 1.15, 'triangle', 0.024);
+        }
+      }
+      this.bgmTimer = window.setTimeout(scheduleNext, Math.max(120, Math.round(dur * 950)));
+    };
+    this.bgmTimer = window.setTimeout(scheduleNext, 250);
+  }
+
+  stopChristmasBgm() {
+    if (this.bgmTimer !== null) {
+      clearTimeout(this.bgmTimer);
+      this.bgmTimer = null;
+    }
   }
 
   private playTone(
@@ -92,8 +147,26 @@ class SoundEngine {
     this.playTone(180, 900, 0.22, 'sine', 0.12, 0.04);
   }
 
+  playBossSkill() {
+    this.playTone(120, 34, 0.72, 'sawtooth', 0.2);
+    this.playTone(920, 260, 0.48, 'triangle', 0.14, 0.05);
+  }
+
   playUnitSkill(effectType: SkillEffectType) {
-    if (effectType === 'so_tan_cosmic_rod') {
+    if (effectType === 'blizzard') {
+      // Roaring arctic blizzard wind + crystalline frost chimes
+      this.playTone(980, 210, 0.52, 'sawtooth', 0.12);
+      this.playTone(1318.5, 2093, 0.44, 'sine', 0.14, 0.04);
+      this.playTone(1567.98, 2637, 0.5, 'sine', 0.12, 0.12);
+      this.playTone(140, 48, 0.65, 'triangle', 0.18, 0.08);
+    } else if (effectType === 'chrono_overwind') {
+      this.playTone(440, 880, 0.26, 'triangle', 0.14);
+      this.playTone(880, 1760, 0.3, 'sine', 0.13, 0.06);
+      this.playTone(1320, 660, 0.36, 'triangle', 0.12, 0.14);
+    } else if (effectType === 'gift_bomb' || effectType === 'frost_line') {
+      this.playTone(523.25, 1046.5, 0.22, 'sine', 0.13);
+      this.playTone(220, 65, 0.36, 'triangle', 0.16, 0.08);
+    } else if (effectType === 'so_tan_cosmic_rod') {
       // Cosmic descent whoosh + Heavenly thunder boom + crystalline time-freeze chime
       this.playTone(1240, 95, 0.42, 'sawtooth', 0.14);
       this.playTone(95, 36, 0.85, 'triangle', 0.22, 0.28);
@@ -123,6 +196,14 @@ class SoundEngine {
       this.playTone(523.25, 1046.5, 0.48, 'sine', 0.16, 0.05);
       this.playTone(783.99, 1567.98, 0.5, 'sine', 0.15, 0.12);
       this.playTone(1046.5, 2093, 0.55, 'triangle', 0.13, 0.2);
+    } else if (effectType === 'white_dragon_sea_cleave') {
+      // Deep White Dragon roar + crashing ocean-cleaving tidal wave + soaring silver dragon chimes
+      this.playTone(92, 32, 0.92, 'triangle', 0.23);
+      this.playTone(1180, 175, 0.56, 'sawtooth', 0.14);
+      this.playTone(659.25, 1318.5, 0.48, 'sine', 0.15, 0.04);
+      this.playTone(987.77, 1975.53, 0.5, 'sine', 0.14, 0.12);
+      this.playTone(1318.5, 2637, 0.55, 'triangle', 0.12, 0.2);
+      this.playTone(1760, 440, 0.42, 'sawtooth', 0.1, 0.28);
     } else if (effectType === 'divine_trinity') {
       this.playTone(110, 48, 0.72, 'triangle', 0.2);
       this.playTone(440, 880, 0.5, 'sine', 0.14, 0.02);

@@ -975,6 +975,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <option value="UNIT">UNIT</option>
                     <option value="GEMS">GEMS</option>
                     <option value="COINS">COINS</option>
+                    <option value="CANDY">CANDY</option>
                     <option value="ADMIN">ADMIN</option>
                     <option value="MAIL">MAIL</option>
                   </select>

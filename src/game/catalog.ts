@@ -1,4 +1,7 @@
 import {
+  ChristmasCrateDef,
+  ChristmasCrateType,
+  ChristmasPassTier,
   EndlessMilestoneReward,
   EnemyDef,
   EnemyType,
@@ -23,6 +26,11 @@ export const GACHA_COST_MULTI = 450;
 export const HELL_MAP_WIN_GEMS = 120;
 export const DAILY_CHECKIN_GEMS = 30;
 export const DAILY_GEMS_CAP = 5000;
+export const CHRISTMAS_TOTAL_WAVES = 50;
+export const CHRISTMAS_WIN_CANDY = 500;
+export const CHRISTMAS_PARTIAL_CANDY_PER_WAVE = 10;
+export const CHRISTMAS_SNOW_CRATE_COST = 100;
+export const CHRISTMAS_KRAMPUS_CRATE_COST = 200;
 
 export const RARITY_META: Record<
   Rarity,
@@ -111,10 +119,46 @@ export const RARITY_META: Record<
     dupBonus: 450,
     upgradeGemBase: 180,
   },
+  godly: {
+    label: 'Godly',
+    engLabel: 'Godly',
+    rank: 7,
+    colorHex: '#f97316',
+    bgClass: 'bg-gradient-to-br from-orange-950/95 via-amber-950/85 to-rose-950/90',
+    borderClass: 'border-orange-400/95 shadow-[0_0_14px_rgba(249,115,22,0.35)]',
+    textClass: 'text-orange-300',
+    weight: 0.4,
+    dupBonus: 800,
+    upgradeGemBase: 240,
+  },
+  ultimate: {
+    label: 'Ultimate',
+    engLabel: 'Ultimate',
+    rank: 8,
+    colorHex: '#38bdf8',
+    bgClass: 'bg-gradient-to-br from-cyan-950/95 via-sky-950/90 to-indigo-950/95',
+    borderClass: 'border-cyan-300/95 shadow-[0_0_18px_rgba(56,189,248,0.45)]',
+    textClass: 'text-cyan-200',
+    weight: 0.15,
+    dupBonus: 1800,
+    upgradeGemBase: 360,
+  },
+  celestial: {
+    label: 'Celestial',
+    engLabel: 'Celestial',
+    rank: 9,
+    colorHex: '#e879f9',
+    bgClass: 'bg-gradient-to-br from-fuchsia-950/95 via-rose-950/90 to-amber-950/90',
+    borderClass: 'border-fuchsia-300 shadow-[0_0_22px_rgba(232,121,249,0.5)]',
+    textClass: 'text-fuchsia-200',
+    weight: 0.05,
+    dupBonus: 4000,
+    upgradeGemBase: 550,
+  },
   secret: {
     label: 'Secret',
     engLabel: 'Secret',
-    rank: 7,
+    rank: 10,
     colorHex: '#fde047',
     bgClass: 'bg-gradient-to-br from-amber-950/95 via-slate-950 to-cyan-950/95',
     borderClass: 'border-yellow-300/95 shadow-[0_0_16px_rgba(253,224,71,0.35)]',
@@ -126,7 +170,7 @@ export const RARITY_META: Record<
   divine: {
     label: 'Divine',
     engLabel: 'Divine',
-    rank: 8,
+    rank: 11,
     colorHex: '#38bdf8',
     bgClass: 'bg-gradient-to-br from-emerald-950/95 via-amber-950/85 to-sky-950/95',
     borderClass: 'border-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.45)]',
@@ -138,7 +182,7 @@ export const RARITY_META: Record<
   super_divine: {
     label: 'Super Divine',
     engLabel: 'Super Divine',
-    rank: 9,
+    rank: 12,
     colorHex: '#f59e0b',
     bgClass: 'bg-gradient-to-br from-amber-950/95 via-fuchsia-950/90 to-slate-950/95',
     borderClass: 'border-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.55)]',
@@ -163,6 +207,12 @@ interface SeedSpec {
   rarity: Rarity;
   metaTier: MetaTier;
   role: string;
+  unitClass?: string;
+  sourceLabel?: string;
+  isFarm?: boolean;
+  isLineAoe?: boolean;
+  isSpawner?: boolean;
+  splashRadius?: number;
   description: string;
   ability: string;
   deployCost: number;
@@ -197,6 +247,12 @@ function makeUnit(spec: SeedSpec): UnitDef {
     rarity: spec.rarity,
     metaTier: spec.metaTier,
     role: spec.role,
+    unitClass: spec.unitClass,
+    sourceLabel: spec.sourceLabel,
+    isFarm: spec.isFarm,
+    isLineAoe: spec.isLineAoe,
+    isSpawner: spec.isSpawner,
+    splashRadius: spec.splashRadius,
     description: spec.description,
     ability: spec.ability,
     deployCost: spec.deployCost,
@@ -1112,6 +1168,32 @@ export const UNITS: Record<UnitId, UnitDef> = {
     recruitGemCost: 8888,
   }),
 
+  long_dieu_thien: makeUnit({
+    id: 'long_dieu_thien',
+    name: 'Long Điếu Thiên',
+    rarity: 'divine',
+    metaTier: 'S',
+    role: 'Bạch Long Divine · 500 Tỉ / 1,25 Triệu Tỉ ST',
+    unitClass: 'AoE + Slowing · Bạch Long Hộ Pháp',
+    description:
+      'Ngư Tôn bạch phát vô song với thần thú Bạch Long cuộn mình phía sau trợ chiến. Phẩm chất Divine đạt 500 Tỉ sát thương cơ bản và tuyệt kỹ Long Hồn Đoạn Hải lên tới 1,25 Triệu Tỉ!',
+    ability:
+      'Bạch Long Hộ Pháp phía sau · Long Hồn Đoạn Hải (500 Tỉ ST thường · 1,25 Triệu Tỉ ST Skill · Làm chậm 95%).',
+    deployCost: 2100,
+    baseDamage: 140_845_070_423,
+    baseRange: 17.0,
+    baseFireRate: 2.8,
+    aoeRadius: 7.0,
+    slowFactor: 0.8,
+    slowDuration: 3.8,
+    projectileColor: 0x7dd3fc,
+    accentColor: '#7dd3fc',
+    estimatedValue: 16000,
+    isTradeable: true,
+    status: 'available',
+    recruitGemCost: 11888,
+  }),
+
   // === Super Divine Unit (Lv Max 500) ===
   so_tan: makeUnit({
     id: 'so_tan',
@@ -1137,6 +1219,382 @@ export const UNITS: Record<UnitId, UnitDef> = {
     isTradeable: true,
     status: 'available',
     recruitGemCost: 18888,
+  }),
+
+  // =====================================================================
+  // === CHRISTMAS EVENT UNITS (15 Units — Snow, Krampus, Pass, Shop) ===
+  // =====================================================================
+
+  // ► Nhóm Snow Crate (Rương Tuyết)
+  jolly_cameraman: makeUnit({
+    id: 'jolly_cameraman',
+    name: 'Jolly Cameraman',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Christmas · Snow Crate (52.8%)',
+    unitClass: 'AoE',
+    sourceLabel: 'Snow Crate (52.8%)',
+    description: 'Chiến binh Cameraman đội mũ Noel bắn pháo tuyết diện rộng ổn định, rất hợp dọn wave đầu.',
+    ability: 'Bắn pháo tuyết AoE 3.2m ổn định đầu trận.',
+    deployCost: 180,
+    baseDamage: 1_800,
+    baseRange: 12,
+    baseFireRate: 1.0,
+    aoeRadius: 3.2,
+    projectileColor: 0xf87171,
+    accentColor: '#ef4444',
+    estimatedValue: 180,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  festive_speakerman: makeUnit({
+    id: 'festive_speakerman',
+    name: 'Festive Speakerman',
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Christmas · Snow Crate (30%)',
+    unitClass: 'AoE',
+    sourceLabel: 'Snow Crate (30%)',
+    description: 'Chiến binh loa lễ hội phát xung âm Giáng sinh lan rộng, chuyên dọn bầy quái đông đúc.',
+    ability: 'Sóng âm Giáng sinh AoE lan rộng 4.5m.',
+    deployCost: 360,
+    baseDamage: 5_500,
+    baseRange: 16,
+    baseFireRate: 1.25,
+    aoeRadius: 4.5,
+    projectileColor: 0x22c55e,
+    accentColor: '#22c55e',
+    estimatedValue: 360,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  snowboard_cameraman: makeUnit({
+    id: 'snowboard_cameraman',
+    name: 'Snowboard Cameraman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Christmas · Snow Crate (15%)',
+    unitClass: 'AoE + Slowing',
+    sourceLabel: 'Snow Crate (15%)',
+    description: 'Cameraman lướt ván tuyết tốc độ cao, hất tung bão tuyết gây sát thương AoE và làm chậm 45% kẻ địch.',
+    ability: 'Trượt tuyết AoE 5.0m + Làm chậm kẻ địch 45% (3s).',
+    deployCost: 620,
+    baseDamage: 12_500,
+    baseRange: 20,
+    baseFireRate: 1.43,
+    aoeRadius: 5.0,
+    slowFactor: 0.45,
+    slowDuration: 3.0,
+    projectileColor: 0x38bdf8,
+    accentColor: '#38bdf8',
+    estimatedValue: 780,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  snowglobe_tv_man: makeUnit({
+    id: 'snowglobe_tv_man',
+    name: 'Snowglobe TV Man',
+    rarity: 'godly',
+    metaTier: 'S',
+    role: 'Christmas · Snow Crate (2%)',
+    unitClass: 'AoE + Slowing',
+    sourceLabel: 'Snow Crate (2%)',
+    description: 'TV Man mang quả cầu tuyết pha lê, ném bão tuyết AoE với sát thương 25,000 và tốc độ hồi chiêu cực nhanh 0.5s.',
+    ability: 'Quả cầu tuyết AoE 6.0m + Làm chậm 55% · Damage 25,000 · Cooldown 0.5s.',
+    deployCost: 1100,
+    baseDamage: 25_000,
+    baseRange: 26,
+    baseFireRate: 2.0, // 0.5s cooldown
+    aoeRadius: 6.0,
+    slowFactor: 0.55,
+    slowDuration: 3.5,
+    projectileColor: 0x67e8f9,
+    accentColor: '#67e8f9',
+    estimatedValue: 2600,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  titan_yeti_tv_man: makeUnit({
+    id: 'titan_yeti_tv_man',
+    name: 'Titan Yeti TV Man',
+    rarity: 'ultimate',
+    metaTier: 'S',
+    role: 'Christmas · Snow Crate (0.2%)',
+    unitClass: 'AoE + Line AoE + Slowing',
+    sourceLabel: 'Snow Crate (0.2%)',
+    isLineAoe: true,
+    description:
+      'Quái thú Yeti TV Man khổng lồ với kỹ năng "Blizzard" kéo dài 20s: đóng băng quái thường, làm chậm Boss 75% và khiến mục tiêu chịu thêm +25% sát thương.',
+    ability: 'Blizzard (20s bão tuyết, đóng băng quái thường, chậm Boss 75%, +25% ST nhận vào, CD 200s).',
+    deployCost: 1850,
+    baseDamage: 48_000,
+    baseRange: 32,
+    baseFireRate: 1.25,
+    aoeRadius: 7.5,
+    slowFactor: 0.6,
+    slowDuration: 4.0,
+    projectileColor: 0x7dd3fc,
+    accentColor: '#38bdf8',
+    estimatedValue: 8500,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+
+  // ► Nhóm Krampus Crate (Rương Krampus)
+  coal_cameraman: makeUnit({
+    id: 'coal_cameraman',
+    name: 'Coal Cameraman',
+    rarity: 'mythic',
+    metaTier: 'A',
+    role: 'Christmas · Krampus Crate (84.9%)',
+    unitClass: 'Ranged Heavy',
+    sourceLabel: 'Krampus Crate (84.9%)',
+    description: 'Unit than đá rực lửa tầm xa 45m với hỏa lực ổn định 25,000 sát thương.',
+    ability: 'Ném khối than nóng rực tầm xa 45m (Damage 25,000).',
+    deployCost: 700,
+    baseDamage: 25_000,
+    baseRange: 45,
+    baseFireRate: 1.0,
+    projectileColor: 0xf97316,
+    accentColor: '#f97316',
+    estimatedValue: 920,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  krampus_cameraman: makeUnit({
+    id: 'krampus_cameraman',
+    name: 'Krampus Cameraman',
+    rarity: 'godly',
+    metaTier: 'S',
+    role: 'Christmas · Krampus Crate (15%)',
+    unitClass: 'AoE',
+    sourceLabel: 'Krampus Crate (15%)',
+    description: 'Ác ma Krampus Cameraman tung chuỗi xích băng lửa diện rộng với 25,000 damage mỗi 0.5s.',
+    ability: 'Tấn công AoE xích quỷ (Damage 25,000 · Cooldown 0.5s).',
+    deployCost: 1200,
+    baseDamage: 25_000,
+    baseRange: 28,
+    baseFireRate: 2.0, // 0.5s cooldown
+    aoeRadius: 6.2,
+    projectileColor: 0xe11d48,
+    accentColor: '#f43f5e',
+    estimatedValue: 2800,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  titan_krampus: makeUnit({
+    id: 'titan_krampus',
+    name: 'Titan Krampus',
+    rarity: 'celestial',
+    metaTier: 'S',
+    role: 'Christmas · Krampus Crate (0.1%)',
+    unitClass: 'AoE + Splash + Slowing',
+    sourceLabel: 'Krampus Crate (0.1%)',
+    splashRadius: 6.0,
+    description:
+      'Unit mạnh nhất sự kiện Giáng Sinh! Max Level đạt 630,000 Damage, tầm 56, cooldown 1.5s, kèm nổ Splash và làm chậm cực mạnh.',
+    ability: 'Max Lv5: 630,000 DMG · Range 56 · Cooldown 1.5s · Splash + Slowing 65%.',
+    deployCost: 2400,
+    baseDamage: 180_000,
+    baseRange: 52,
+    baseFireRate: 0.67, // 1.5s cooldown
+    aoeRadius: 8.5,
+    slowFactor: 0.65,
+    slowDuration: 4.0,
+    projectileColor: 0xe879f9,
+    accentColor: '#e879f9',
+    estimatedValue: 18000,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+
+  // ► Nhóm Christmas Pass (Mốc miễn phí)
+  hot_cocoa_speakerwoman: makeUnit({
+    id: 'hot_cocoa_speakerwoman',
+    name: 'Hot Cocoa Speakerwoman',
+    rarity: 'epic',
+    metaTier: 'Special',
+    role: 'Christmas Pass · Tier 10 (Farm)',
+    unitClass: 'Farm',
+    sourceLabel: 'Christmas Pass — Tier 10',
+    isFarm: true,
+    description: 'Pha chế cacao nóng tạo thu nhập tiền mặt ($) đều đặn mỗi đợt & mỗi giây để nuôi Titan.',
+    ability: 'Farm tiền: Tự động sinh +$180 mỗi wave & +$25/s thu nhập.',
+    deployCost: 250,
+    baseDamage: 400,
+    baseRange: 10,
+    baseFireRate: 0.4,
+    projectileColor: 0xd97706,
+    accentColor: '#f59e0b',
+    estimatedValue: 320,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  christmas_lights_speakerman: makeUnit({
+    id: 'christmas_lights_speakerman',
+    name: 'Christmas Lights Speakerman',
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Christmas Pass · Tier 25',
+    unitClass: 'AoE',
+    sourceLabel: 'Christmas Pass — Tier 25',
+    description: 'Bắn dây đèn LED Giáng sinh phát nổ ánh sáng cầu vồng gây sát thương diện rộng.',
+    ability: 'Bắn đèn Giáng sinh nổ AoE 4.8m rực rỡ.',
+    deployCost: 440,
+    baseDamage: 7_200,
+    baseRange: 18,
+    baseFireRate: 1.4,
+    aoeRadius: 4.8,
+    projectileColor: 0xfacc15,
+    accentColor: '#facc15',
+    estimatedValue: 540,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  wreath_camerawoman: makeUnit({
+    id: 'wreath_camerawoman',
+    name: 'Wreath Camerawoman',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Christmas Pass · Tier 50',
+    unitClass: 'Line AoE',
+    sourceLabel: 'Christmas Pass — Tier 50',
+    isLineAoe: true,
+    description: 'Phóng vòng nguyệt quế ánh sáng quét xuyên thẳng cả một làn đường cùng lúc.',
+    ability: 'Line AoE: Xuyên phá toàn bộ quái trên một đường thẳng.',
+    deployCost: 760,
+    baseDamage: 22_000,
+    baseRange: 26,
+    baseFireRate: 1.5,
+    aoeRadius: 3.6,
+    projectileColor: 0x4ade80,
+    accentColor: '#4ade80',
+    estimatedValue: 1350,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  nutcracker_cameraman: makeUnit({
+    id: 'nutcracker_cameraman',
+    name: 'Nutcracker Cameraman',
+    rarity: 'godly',
+    metaTier: 'S',
+    role: 'Christmas Pass · Tier 75',
+    unitClass: 'Single Target',
+    sourceLabel: 'Christmas Pass — Tier 75',
+    description: 'Chiến binh Kẹp Hạt Dẻ hoàng gia với hỏa lực đơn mục tiêu cực đại chuyên diệt Boss.',
+    ability: 'Sát thương đơn mục tiêu cực mạnh (Base 68,000 DMG).',
+    deployCost: 1250,
+    baseDamage: 68_000,
+    baseRange: 28,
+    baseFireRate: 1.6,
+    projectileColor: 0xef4444,
+    accentColor: '#f87171',
+    estimatedValue: 3200,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  titan_clockmaker: makeUnit({
+    id: 'titan_clockmaker',
+    name: 'Titan Clockmaker',
+    rarity: 'ultimate',
+    metaTier: 'S',
+    role: 'Christmas Pass · Tier 100',
+    unitClass: 'Spawner',
+    sourceLabel: 'Christmas Pass — Tier 100',
+    isSpawner: true,
+    description:
+      'Thợ Đồng Hồ Tối Thượng triệu hồi lính đồng hồ tuần tra làn đường và kích hoạt "Chrono Overwind" làm chậm 50% trong 8s.',
+    ability: 'Spawner + "Chrono Overwind" (Làm chậm 50% 8s & tăng tốc triệu hồi lính).',
+    deployCost: 1900,
+    baseDamage: 42_000,
+    baseRange: 34,
+    baseFireRate: 1.4,
+    aoeRadius: 6.0,
+    slowFactor: 0.5,
+    slowDuration: 4.0,
+    projectileColor: 0xfbbf24,
+    accentColor: '#fbbf24',
+    estimatedValue: 9200,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+
+  // ► Nhóm Robux Shop (Mua trực tiếp — 599 Robux)
+  titan_santa_tv_man: makeUnit({
+    id: 'titan_santa_tv_man',
+    name: 'Titan Santa TV Man',
+    rarity: 'godly',
+    metaTier: 'S',
+    role: 'Christmas Shop (599 Robux)',
+    unitClass: 'AoE + Economy',
+    sourceLabel: 'Robux Shop (599 Robux)',
+    description: 'Ông già Noel TV Man khổng lồ tung mưa quà tặng nổ AoE 6.8m kèm thưởng tiền mặt chiến trường.',
+    ability: 'Tặng quà AoE 6.8m + Kích hoạt mưa quà thưởng tiền mặt.',
+    deployCost: 1450,
+    baseDamage: 38_000,
+    baseRange: 30,
+    baseFireRate: 1.6,
+    aoeRadius: 6.8,
+    projectileColor: 0xef4444,
+    accentColor: '#ef4444',
+    estimatedValue: 4800,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
+  }),
+  northern_titan_clockman: makeUnit({
+    id: 'northern_titan_clockman',
+    name: 'Northern Titan Clockman',
+    rarity: 'godly',
+    metaTier: 'S',
+    role: 'Christmas Shop (599 Robux)',
+    unitClass: 'AoE + Splash + Slowing',
+    sourceLabel: 'Robux Shop (599 Robux)',
+    splashRadius: 5.5,
+    description:
+      'Titan Đồng Hồ Phương Bắc phủ băng tuyết. Max Level đạt 56,000 Damage, cooldown 0.4s, tầm 52, DPS 140,000 kèm Splash và Slowing.',
+    ability: 'Max Lv5: 56,000 DMG · Cooldown 0.4s · Range 52 · DPS 140,000 + Splash & Slow.',
+    deployCost: 1650,
+    baseDamage: 16_000,
+    baseRange: 48,
+    baseFireRate: 2.5, // 0.4s cooldown at Lv5
+    aoeRadius: 7.2,
+    slowFactor: 0.6,
+    slowDuration: 3.5,
+    projectileColor: 0x38bdf8,
+    accentColor: '#60a5fa',
+    estimatedValue: 5600,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Christmas',
+    recruitGemCost: null,
   }),
 };
 
@@ -1784,6 +2242,21 @@ export const UNIT_SKILLS: Record<UnitId, UnitSkillDef> = {
     accentHex: '#38bdf8',
   },
 
+  long_dieu_thien: {
+    name: 'Long Hồn Đoạn Hải',
+    description:
+      'Thần thú Bạch Long gầm vang lao xuống xẻ đôi biển trời bằng hàng loạt trảm kích hải triều bạc lam, gây sát thương hủy diệt lên tới 1,25 TRIỆU TỈ và áp chế làm chậm 95%!',
+    effectType: 'white_dragon_sea_cleave',
+    maxLevelDamage: 1_250_000_000_000_000,
+    cooldownSec: 12,
+    aoeRadius: 13.5,
+    slowFactor: 0.95,
+    slowDuration: 5.5,
+    primaryColor: 0xe0f2fe,
+    secondaryColor: 0x0ea5e9,
+    accentHex: '#7dd3fc',
+  },
+
   // === Super Divine Unit Skill ===
   so_tan: {
     name: 'Sở Tân Điếu · Tứ Thánh · Đóng Băng Thời Gian',
@@ -1798,6 +2271,196 @@ export const UNIT_SKILLS: Record<UnitId, UnitSkillDef> = {
     primaryColor: 0xfacc15,
     secondaryColor: 0xa855f7,
     accentHex: '#fbbf24',
+  },
+
+  // === Christmas Event Unit Skills (15 Units) ===
+  jolly_cameraman: {
+    name: 'Pháo Bông Tuyết Vui Nhộn',
+    description: 'Ném chùm pháo hoa Giáng sinh nổ diện rộng dọn quái đầu game.',
+    effectType: 'gift_bomb',
+    maxLevelDamage: 45_000,
+    cooldownSec: 10,
+    aoeRadius: 4.5,
+    primaryColor: 0xef4444,
+    secondaryColor: 0xfacc15,
+    accentHex: '#ef4444',
+  },
+  festive_speakerman: {
+    name: 'Hợp Xướng Chuông Vàng',
+    description: 'Phát sóng âm chuông ngân vang lan tỏa dọn sạch bầy quái đông.',
+    effectType: 'electro_chain',
+    maxLevelDamage: 140_000,
+    cooldownSec: 10,
+    aoeRadius: 6.0,
+    primaryColor: 0x22c55e,
+    secondaryColor: 0xfef08a,
+    accentHex: '#22c55e',
+  },
+  snowboard_cameraman: {
+    name: 'Cú Trượt Bão Tuyết',
+    description: 'Tạo lốc tuyết xoáy gây sát thương AoE và làm chậm 50% mục tiêu.',
+    effectType: 'blizzard',
+    maxLevelDamage: 280_000,
+    cooldownSec: 12,
+    aoeRadius: 6.2,
+    slowFactor: 0.5,
+    slowDuration: 3.5,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0xe0f2fe,
+    accentHex: '#38bdf8',
+  },
+  snowglobe_tv_man: {
+    name: 'Cầu Tuyết Vĩnh Cửu',
+    description: 'Triệu hồi quả cầu tuyết pha lê khổng lồ nổ AoE và làm chậm 60%.',
+    effectType: 'blizzard',
+    maxLevelDamage: 520_000,
+    cooldownSec: 11,
+    aoeRadius: 7.0,
+    slowFactor: 0.6,
+    slowDuration: 4.0,
+    primaryColor: 0x67e8f9,
+    secondaryColor: 0xffffff,
+    accentHex: '#67e8f9',
+  },
+  titan_yeti_tv_man: {
+    name: 'Blizzard',
+    description:
+      'Tạo bão tuyết 20 giây gây sát thương liên tục diện rộng, đóng băng quái thường, làm chậm Boss 75% và tăng +25% sát thương mục tiêu phải chịu!',
+    effectType: 'blizzard',
+    maxLevelDamage: 3_500_000,
+    cooldownSec: 200,
+    aoeRadius: 11.5,
+    slowFactor: 0.75,
+    slowDuration: 20,
+    durationSec: 20,
+    freezeNonBossSec: 20,
+    bossSlowFactor: 0.75,
+    vulnerabilityBonus: 0.25,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0xf0f9ff,
+    accentHex: '#7dd3fc',
+  },
+  coal_cameraman: {
+    name: 'Mưa Than Đá Cháy Bỏng',
+    description: 'Nã loạt than đá nóng rực xuyên giáp tầm xa 45m.',
+    effectType: 'barrage',
+    maxLevelDamage: 480_000,
+    cooldownSec: 12,
+    aoeRadius: 4.5,
+    primaryColor: 0xf97316,
+    secondaryColor: 0xfef08a,
+    accentHex: '#f97316',
+  },
+  krampus_cameraman: {
+    name: 'Xiềng Xích Krampus Đêm Đông',
+    description: 'Quất xích quỷ băng lửa diện rộng làm chậm và thiêu đốt kẻ địch.',
+    effectType: 'void_exec',
+    maxLevelDamage: 650_000,
+    cooldownSec: 12,
+    aoeRadius: 7.2,
+    slowFactor: 0.45,
+    slowDuration: 3.0,
+    primaryColor: 0xe11d48,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#f43f5e',
+  },
+  titan_krampus: {
+    name: 'Phán Quyết Đêm Krampus',
+    description: 'Vung chùy Krampus tạo vụ nổ Splash cực đại 630K+ và làm chậm toàn vùng!',
+    effectType: 'nuke',
+    maxLevelDamage: 6_300_000,
+    cooldownSec: 14,
+    aoeRadius: 9.5,
+    slowFactor: 0.7,
+    slowDuration: 4.5,
+    primaryColor: 0xe879f9,
+    secondaryColor: 0xf43f5e,
+    accentHex: '#e879f9',
+  },
+  hot_cocoa_speakerwoman: {
+    name: 'Tiệc Cacao Ấm Áp',
+    description: 'Pha chế cacao đặc biệt nhận ngay +$320 tiền mặt xây dựng đội hình!',
+    effectType: 'economy_surge',
+    maxLevelDamage: 0,
+    cooldownSec: 10,
+    aoeRadius: 4.0,
+    bonusCash: 320,
+    primaryColor: 0xd97706,
+    secondaryColor: 0xfef3c7,
+    accentHex: '#f59e0b',
+  },
+  christmas_lights_speakerman: {
+    name: 'Bùng Nổ Đèn LED Noel',
+    description: 'Kích hoạt hàng trăm bóng đèn Giáng sinh nổ lan rộng rực rỡ.',
+    effectType: 'electro_chain',
+    maxLevelDamage: 185_000,
+    cooldownSec: 11,
+    aoeRadius: 6.0,
+    primaryColor: 0xfacc15,
+    secondaryColor: 0xef4444,
+    accentHex: '#facc15',
+  },
+  wreath_camerawoman: {
+    name: 'Nguyệt Quế Xuyên Tuyến',
+    description: 'Phóng vòng nguyệt quế năng lượng quét sạch toàn bộ làn đường.',
+    effectType: 'frost_line',
+    maxLevelDamage: 420_000,
+    cooldownSec: 11,
+    aoeRadius: 6.5,
+    primaryColor: 0x4ade80,
+    secondaryColor: 0xef4444,
+    accentHex: '#4ade80',
+  },
+  nutcracker_cameraman: {
+    name: 'Cú Kẹp Hạt Dẻ Chí Mạng',
+    description: 'Tung đòn xuyên phá đơn mục tiêu sát thương khủng khiếp vào Boss.',
+    effectType: 'void_exec',
+    maxLevelDamage: 1_250_000,
+    cooldownSec: 11,
+    aoeRadius: 3.5,
+    primaryColor: 0xef4444,
+    secondaryColor: 0xfde047,
+    accentHex: '#f87171',
+  },
+  titan_clockmaker: {
+    name: 'Chrono Overwind',
+    description: 'Làm chậm kẻ địch 50% trong 8 giây và tăng tốc triệu hồi lính đồng hồ tuần tra!',
+    effectType: 'chrono_overwind',
+    maxLevelDamage: 2_200_000,
+    cooldownSec: 18,
+    aoeRadius: 9.0,
+    slowFactor: 0.5,
+    slowDuration: 8.0,
+    durationSec: 8.0,
+    spawnerBoostSec: 8.0,
+    primaryColor: 0xfbbf24,
+    secondaryColor: 0x38bdf8,
+    accentHex: '#fbbf24',
+  },
+  titan_santa_tv_man: {
+    name: 'Mưa Quà Siêu Cấp Santa',
+    description: 'Rải hộp quà khổng lồ gây sát thương AoE + tặng +$600 tiền mặt!',
+    effectType: 'gift_bomb',
+    maxLevelDamage: 1_650_000,
+    cooldownSec: 12,
+    aoeRadius: 8.0,
+    bonusCash: 600,
+    primaryColor: 0xef4444,
+    secondaryColor: 0x22c55e,
+    accentHex: '#ef4444',
+  },
+  northern_titan_clockman: {
+    name: 'Băng Ngưng Bắc Cực',
+    description: 'Đóng băng thời gian vùng cực bắc, gây sát thương Splash và làm chậm 70%!',
+    effectType: 'time_stop',
+    maxLevelDamage: 2_400_000,
+    cooldownSec: 13,
+    aoeRadius: 8.5,
+    slowFactor: 0.7,
+    slowDuration: 4.5,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0xfbbf24,
+    accentHex: '#60a5fa',
   },
 };
 
@@ -1903,6 +2566,12 @@ export function getUnitAllSkills(unitId: UnitId): UnitSkillVariant[] {
     aoeRadius: base.aoeRadius,
     slowFactor: base.slowFactor,
     slowDuration: base.slowDuration,
+    freezeNonBossSec: base.freezeNonBossSec,
+    bossSlowFactor: base.bossSlowFactor,
+    vulnerabilityBonus: base.vulnerabilityBonus,
+    durationSec: base.durationSec,
+    spawnerBoostSec: base.spawnerBoostSec,
+    bonusCash: base.bonusCash,
     requiresForm2: false,
     primaryColor: base.primaryColor,
     secondaryColor: base.secondaryColor,
@@ -1935,6 +2604,14 @@ export function formatCompactDamage(value: number): string {
   if (!Number.isFinite(value)) return '∞';
   if (value >= 1e17) {
     return value.toExponential(2).replace(/(?:\.?0+)?e\+/, 'e');
+  }
+  if (value >= 1_000_000_000_000_000) {
+    const tt = value / 1_000_000_000_000_000;
+    const rounded = Number(tt.toFixed(2));
+    const txt = Number.isInteger(rounded)
+      ? String(Math.round(rounded))
+      : String(rounded).replace('.', ',');
+    return `${txt} Triệu Tỉ`;
   }
   if (value >= 10_000_000_000_000) {
     const vt = value / 10_000_000_000_000;
@@ -1987,7 +2664,27 @@ export function getUnitStatsAtLevel(unitId: UnitId, level: number, customMaxCap 
         ? 125_000_000
         : unitId === 'truong_sinh_dieu_de' && clamped === 5
           ? 50_000_000_000
-          : Math.round(def.baseDamage * dmgMultiplier);
+          : unitId === 'long_dieu_thien' && clamped === 5
+            ? 500_000_000_000
+            : unitId === 'titan_krampus' && clamped === 5
+              ? 630_000
+              : unitId === 'northern_titan_clockman' && clamped === 5
+                ? 56_000
+                : Math.round(def.baseDamage * dmgMultiplier);
+
+  const computedRange =
+    unitId === 'titan_krampus' && clamped === 5
+      ? 56
+      : unitId === 'northern_titan_clockman' && clamped === 5
+        ? 52
+        : Number((def.baseRange + rangeBonus).toFixed(1));
+
+  const computedRate =
+    unitId === 'titan_krampus' && clamped === 5
+      ? 0.67 // 1.5s cooldown
+      : unitId === 'northern_titan_clockman' && clamped === 5
+        ? 2.5 // 0.4s cooldown -> 140,000 DPS
+        : Number((def.baseFireRate * rateMultiplier).toFixed(2));
 
   const aoeBonus = unitMax > MAX_UNIT_LEVEL ? progress * 5.0 : Math.min(4, (clamped - 1) * 0.28);
   const upgradeCost =
@@ -1999,8 +2696,8 @@ export function getUnitStatsAtLevel(unitId: UnitId, level: number, customMaxCap 
 
   return {
     damage: computedDamage,
-    range: Number((def.baseRange + rangeBonus).toFixed(1)),
-    fireRate: Number((def.baseFireRate * rateMultiplier).toFixed(2)),
+    range: computedRange,
+    fireRate: computedRate,
     aoeRadius: def.aoeRadius ? Number((def.aoeRadius + aoeBonus).toFixed(1)) : 0,
     slowFactor: def.slowFactor ?? 0,
     upgradeCost,
@@ -2021,6 +2718,112 @@ export function rollGachaUnit(): UnitId {
   }
   return 'cameraman_basic';
 }
+
+// =========================================================================
+// === CHRISTMAS CRATES, PASS & SHOP DEFINITIONS ===========================
+// =========================================================================
+
+export const CHRISTMAS_CRATES: Record<ChristmasCrateType, ChristmasCrateDef> = {
+  snow: {
+    id: 'snow',
+    name: 'Snow Crate (Rương Tuyết)',
+    subtitle: 'Chứa Jolly, Festive, Snowboard, Snowglobe & Titan Yeti TV Man',
+    costCandySingle: CHRISTMAS_SNOW_CRATE_COST,
+    costCandyMulti: CHRISTMAS_SNOW_CRATE_COST * 5,
+    accentColor: '#38bdf8',
+    pool: [
+      { unitId: 'jolly_cameraman', probabilityPct: 52.8, weight: 528 },
+      { unitId: 'festive_speakerman', probabilityPct: 30.0, weight: 300 },
+      { unitId: 'snowboard_cameraman', probabilityPct: 15.0, weight: 150 },
+      { unitId: 'snowglobe_tv_man', probabilityPct: 2.0, weight: 20 },
+      { unitId: 'titan_yeti_tv_man', probabilityPct: 0.2, weight: 2 },
+    ],
+  },
+  krampus: {
+    id: 'krampus',
+    name: 'Krampus Crate (Rương Krampus)',
+    subtitle: 'Chứa Coal Cameraman, Krampus Cameraman & Celestial Titan Krampus',
+    costCandySingle: CHRISTMAS_KRAMPUS_CRATE_COST,
+    costCandyMulti: CHRISTMAS_KRAMPUS_CRATE_COST * 5,
+    accentColor: '#e879f9',
+    pool: [
+      { unitId: 'coal_cameraman', probabilityPct: 84.9, weight: 849 },
+      { unitId: 'krampus_cameraman', probabilityPct: 15.0, weight: 150 },
+      { unitId: 'titan_krampus', probabilityPct: 0.1, weight: 1 },
+    ],
+  },
+};
+
+export function rollChristmasCrateUnit(crateType: ChristmasCrateType, rng: () => number = Math.random): UnitId {
+  const crate = CHRISTMAS_CRATES[crateType] || CHRISTMAS_CRATES.snow;
+  const totalWeight = crate.pool.reduce((acc, entry) => acc + entry.weight, 0);
+  let r = rng() * totalWeight;
+  for (const entry of crate.pool) {
+    r -= entry.weight;
+    if (r <= 0) return entry.unitId;
+  }
+  return crate.pool[0].unitId;
+}
+
+export const CHRISTMAS_PASS_TIERS: ChristmasPassTier[] = [
+  {
+    tier: 10,
+    requiredPoints: 100,
+    unitId: 'hot_cocoa_speakerwoman',
+    label: 'Mốc Tier 10',
+    description: 'Unit Farm tạo tiền mặt đều đặn mỗi wave.',
+  },
+  {
+    tier: 25,
+    requiredPoints: 250,
+    unitId: 'christmas_lights_speakerman',
+    label: 'Mốc Tier 25',
+    description: 'Unit Legendary bắn đèn Giáng sinh AoE.',
+  },
+  {
+    tier: 50,
+    requiredPoints: 500,
+    unitId: 'wreath_camerawoman',
+    label: 'Mốc Tier 50',
+    description: 'Unit Mythic Line AoE quét sạch cả làn đường.',
+  },
+  {
+    tier: 75,
+    requiredPoints: 750,
+    unitId: 'nutcracker_cameraman',
+    label: 'Mốc Tier 75',
+    description: 'Unit Godly kẹp hạt dẻ sát thương đơn cực đại.',
+  },
+  {
+    tier: 100,
+    requiredPoints: 1000,
+    unitId: 'titan_clockmaker',
+    label: 'Mốc Tier 100',
+    description: 'Unit Ultimate Spawner với tuyệt chiêu Chrono Overwind.',
+  },
+];
+
+export interface ChristmasShopItemDef {
+  unitId: UnitId;
+  robuxDisplay: string;
+  gemCost: number;
+  candyCost: number;
+}
+
+export const CHRISTMAS_SHOP_ITEMS: ChristmasShopItemDef[] = [
+  {
+    unitId: 'titan_santa_tv_man',
+    robuxDisplay: '599 Robux',
+    gemCost: 599,
+    candyCost: 350,
+  },
+  {
+    unitId: 'northern_titan_clockman',
+    robuxDisplay: '599 Robux',
+    gemCost: 599,
+    candyCost: 400,
+  },
+];
 
 export const ENEMIES: Record<EnemyType, EnemyDef> = {
   basic: {
@@ -2082,6 +2885,60 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     rewardCoins: 85,
     damageToBase: 45,
     scale: 1.85,
+    isBoss: true,
+  },
+
+  // === Christmas Event Enemies ===
+  skibidi_krampus: {
+    type: 'skibidi_krampus',
+    name: 'Skibidi Krampus',
+    maxHp: 4_500,
+    speed: 2.6,
+    rewardCash: 48,
+    rewardCoins: 10,
+    damageToBase: 12,
+    scale: 1.15,
+  },
+  caroler_trio: {
+    type: 'caroler_trio',
+    name: 'Caroler Trio Toilet',
+    maxHp: 2_800,
+    speed: 3.4,
+    rewardCash: 40,
+    rewardCoins: 8,
+    damageToBase: 10,
+    scale: 1.05,
+  },
+  xmas_jetpack_trio: {
+    type: 'xmas_jetpack_trio',
+    name: 'Christmas Jetpack Trio Toilet',
+    maxHp: 6_500,
+    speed: 4.3,
+    rewardCash: 70,
+    rewardCoins: 14,
+    damageToBase: 16,
+    scale: 1.2,
+  },
+  frost_toilet: {
+    type: 'frost_toilet',
+    name: 'Frost Toilet',
+    maxHp: 18_000,
+    speed: 2.0,
+    rewardCash: 105,
+    rewardCoins: 22,
+    damageToBase: 22,
+    scale: 1.35,
+  },
+  frost_skull_boss: {
+    type: 'frost_skull_boss',
+    name: 'Frost Skull Toilet',
+    maxHp: 520_000_000,
+    speed: 1.05,
+    rewardCash: 5_000,
+    rewardCoins: 350,
+    damageToBase: 100,
+    scale: 2.6,
+    isBoss: true,
   },
 };
 
@@ -2354,4 +3211,84 @@ export const MAPS: MapConfig[] = [
       [-15, 13],
     ],
   },
+  {
+    id: 'christmas_wonderland',
+    name: 'Xứ Sở Tuyết Giáng Sinh (50 Waves)',
+    subtitle: 'Sự Kiện Noel · Wave 50 Boss Frost Skull Toilet (500M+ HP) · Thắng nhận +500 Candy!',
+    difficulty: 'Sự Kiện (+500 Candy)',
+    hpMultiplier: 1.0,
+    speedMultiplier: 1.04,
+    winGemsReward: 0,
+    groundColor: 0xcbd5e1,
+    roadColor: 0x334155,
+    fogColor: 0x172554,
+    skyColor: 0x0f172a,
+    waypoints: [
+      [-18, -12],
+      [-4, -12],
+      [-4, 4],
+      [-13, 4],
+      [-13, 12],
+      [8, 12],
+      [8, -11],
+      [16, -11],
+      [16, 13],
+    ],
+  },
 ];
+
+export function getChristmasWaveHpMultiplier(wave: number): number {
+  if (wave <= 1) return 0.15;
+  if (wave <= 10) return Number((0.15 * Math.pow(1.42, wave - 1)).toFixed(2));
+  if (wave <= 30) return Number((3.5 * Math.pow(1.22, wave - 10)).toFixed(2));
+  return Number((186 * Math.pow(1.18, wave - 30)).toFixed(2));
+}
+
+export function generateChristmasWaveConfig(waveNumber: number): WaveConfig {
+  const w = Math.max(1, Math.min(CHRISTMAS_TOTAL_WAVES, Math.floor(waveNumber)));
+  if (w === CHRISTMAS_TOTAL_WAVES) {
+    return {
+      waveNumber: 50,
+      title: 'WAVE 50 — ĐẠI BOSS FROST SKULL TOILET (520M HP)',
+      clearCashBonus: 5000,
+      clearCoinBonus: 500,
+      groups: [
+        { enemyType: 'frost_toilet', count: 6, interval: 1.1, delayBefore: 0.3 },
+        { enemyType: 'xmas_jetpack_trio', count: 8, interval: 0.8, delayBefore: 0.6 },
+        { enemyType: 'frost_skull_boss', count: 1, interval: 1.0, delayBefore: 1.8 },
+      ],
+    };
+  }
+
+  const groups: WaveSpawnGroup[] = [];
+  if (w <= 8) {
+    groups.push({ enemyType: 'caroler_trio', count: 4 + w, interval: 1.0, delayBefore: 0.3 });
+    if (w >= 3) {
+      groups.push({ enemyType: 'skibidi_krampus', count: 2 + Math.floor(w / 2), interval: 1.2, delayBefore: 0.8 });
+    }
+  } else if (w <= 20) {
+    groups.push({ enemyType: 'caroler_trio', count: 8 + Math.floor(w / 2), interval: 0.75, delayBefore: 0.25 });
+    groups.push({ enemyType: 'skibidi_krampus', count: 5 + Math.floor(w / 2), interval: 0.9, delayBefore: 0.5 });
+    groups.push({ enemyType: 'xmas_jetpack_trio', count: 2 + Math.floor((w - 8) / 2), interval: 1.0, delayBefore: 0.6 });
+  } else if (w <= 35) {
+    groups.push({ enemyType: 'xmas_jetpack_trio', count: 8 + Math.floor((w - 18) / 2), interval: 0.7, delayBefore: 0.25 });
+    groups.push({ enemyType: 'skibidi_krampus', count: 8 + Math.floor((w - 18) / 2), interval: 0.75, delayBefore: 0.4 });
+    groups.push({ enemyType: 'frost_toilet', count: 3 + Math.floor((w - 18) / 3), interval: 1.1, delayBefore: 0.5 });
+  } else {
+    groups.push({ enemyType: 'xmas_jetpack_trio', count: 14, interval: 0.55, delayBefore: 0.25 });
+    groups.push({ enemyType: 'skibidi_krampus', count: 12, interval: 0.65, delayBefore: 0.35 });
+    groups.push({ enemyType: 'frost_toilet', count: 6 + Math.floor((w - 35) / 2), interval: 0.85, delayBefore: 0.45 });
+  }
+
+  const isMiniBoss = w % 10 === 0;
+  return {
+    waveNumber: w,
+    title: isMiniBoss
+      ? `Christmas Wave ${w} — Đợt Bão Tuyết Cấp Cao`
+      : `Christmas Wave ${w}/${CHRISTMAS_TOTAL_WAVES}`,
+    groups,
+    clearCashBonus: Math.min(2400, 120 + w * 42),
+    clearCoinBonus: Math.min(250, 20 + w * 4),
+  };
+}
+

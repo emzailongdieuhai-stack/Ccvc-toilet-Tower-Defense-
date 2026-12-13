@@ -4,7 +4,14 @@ import {
   AuditLogCategory,
   AuditLogPage,
   AuditLogRecord,
+  CandyLogRecord,
+  CandyWalletSnapshot,
   ChatMessage,
+  ChristmasCrateType,
+  ChristmasLeaderboardEntry,
+  ChristmasPassState,
+  ChristmasRollRecord,
+  ChristmasRollResponse,
   CoinRandomResponse,
   InventoryItemRecord,
   LeaderboardEntry,
@@ -260,10 +267,96 @@ export class MultiplayerClient {
     waveReached = 0,
     unbankedCoins = 0,
   ) {
-    return this.apiRequest<{ gemsAwarded: number; coinsAwarded: number; wallet: WalletSnapshot }>(
-      '/api/gameplay/match-complete',
-      { method: 'POST', body: JSON.stringify({ matchToken, won, waveReached, unbankedCoins }) },
+    return this.apiRequest<{
+      gemsAwarded: number;
+      coinsAwarded: number;
+      candyAwarded: number;
+      wallet: WalletSnapshot;
+    }>('/api/gameplay/match-complete', {
+      method: 'POST',
+      body: JSON.stringify({ matchToken, won, waveReached, unbankedCoins }),
+    });
+  }
+
+  // --- Christmas Event APIs ---
+
+  public getCandyBalance() {
+    return this.apiRequest<{
+      wallet: WalletSnapshot;
+      candyWallet: CandyWalletSnapshot;
+      passState: ChristmasPassState;
+      logs: CandyLogRecord[];
+    }>('/christmas/candy/balance');
+  }
+
+  public addChristmasMatchCandy(opts: {
+    amount?: number;
+    source?: string;
+    requestId: string;
+    matchToken?: string;
+    won?: boolean;
+    waveReached?: number;
+  }) {
+    return this.apiRequest<{
+      candyWallet: CandyWalletSnapshot;
+      wallet: WalletSnapshot;
+      amountDelta: number;
+      deduplicated: boolean;
+    }>('/christmas/candy/add', {
+      method: 'POST',
+      body: JSON.stringify({
+        amount: opts.amount ?? 0,
+        source: opts.source || 'wave_christmas',
+        request_id: opts.requestId,
+        matchToken: opts.matchToken,
+        won: opts.won,
+        waveReached: opts.waveReached,
+      }),
+    });
+  }
+
+  public rollChristmasUnit(crateType: ChristmasCrateType, count: 1 | 5, requestId: string) {
+    return this.apiRequest<ChristmasRollResponse>('/christmas/roll', {
+      method: 'POST',
+      body: JSON.stringify({ crateType, count, request_id: requestId }),
+    });
+  }
+
+  public getChristmasRollHistory(limit = 30) {
+    return this.apiRequest<{ items: ChristmasRollRecord[] }>(
+      `/christmas/roll/history?limit=${limit}`,
     );
+  }
+
+  public getChristmasLeaderboard(limit = 50) {
+    return this.apiRequest<{ entries: ChristmasLeaderboardEntry[] }>(
+      `/christmas/leaderboard?limit=${limit}`,
+    );
+  }
+
+  public claimChristmasPassTier(tier: number) {
+    return this.apiRequest<{
+      item: InventoryItemRecord;
+      wallet: WalletSnapshot;
+      passState: ChristmasPassState;
+      inventory: InventoryItemRecord[];
+    }>('/christmas/pass/claim', {
+      method: 'POST',
+      body: JSON.stringify({ tier }),
+    });
+  }
+
+  public purchaseChristmasShopUnit(unitId: UnitId, currency: 'candy' | 'gems') {
+    return this.apiRequest<{
+      item: InventoryItemRecord;
+      wallet: WalletSnapshot;
+      candyWallet: CandyWalletSnapshot;
+      passState: ChristmasPassState;
+      inventory: InventoryItemRecord[];
+    }>('/christmas/shop/buy', {
+      method: 'POST',
+      body: JSON.stringify({ unitId, currency }),
+    });
   }
 
   public buySpell(spellId: SpellId) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Gem, Layers, Mail, ShieldAlert, X } from 'lucide-react';
 import { AdminPanelModal } from './components/AdminPanelModal';
 import { BattleHUD } from './components/BattleHUD';
+import { ChristmasRandomModal } from './components/ChristmasRandomModal';
 import { LandscapeGuard } from './components/LandscapeGuard';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { LobbyOverlay } from './components/LobbyOverlay';
@@ -19,7 +20,10 @@ import {
   AdminSessionInfo,
   AppNotification,
   BattleSnapshot,
+  CandyWalletSnapshot,
   ChatMessage,
+  ChristmasCrateType,
+  ChristmasPassState,
   GachaResultItem,
   GameScreen,
   InventoryItemRecord,
@@ -62,10 +66,12 @@ const INITIAL_BATTLE_SNAPSHOT: BattleSnapshot = {
   wave: 0,
   totalWaves: 10,
   endlessMode: false,
+  christmasMode: false,
   waveActive: false,
   enemiesRemaining: 0,
   earnedCoins: 0,
   earnedGems: 0,
+  earnedCandy: 0,
   kills: 0,
   speedMultiplier: 1,
   autoWave: false,
@@ -82,6 +88,7 @@ const INITIAL_BATTLE_SNAPSHOT: BattleSnapshot = {
     heal_citadel: 0,
   },
   commanderBuffActive: false,
+  activeBoss: null,
   announcement: null,
   isOnlineMatch: false,
   roomCode: null,
@@ -92,6 +99,7 @@ const INITIAL_BATTLE_SNAPSHOT: BattleSnapshot = {
 const INITIAL_WALLET: WalletSnapshot = {
   playerId: 'local',
   coins: 500,
+  candy: 0,
   gemsAvailable: 0,
   gemsFrozen: 0,
   dailyEarned: 0,
@@ -105,6 +113,22 @@ const INITIAL_WALLET: WalletSnapshot = {
     cash_boost: 0,
     heal_citadel: 0,
   },
+};
+
+const INITIAL_CANDY_WALLET: CandyWalletSnapshot = {
+  playerId: 'local',
+  candyBalance: 0,
+  totalCandyEarned: 0,
+  totalCandySpent: 0,
+  christmasBestWave: 0,
+  christmasWins: 0,
+  updatedAt: 0,
+};
+
+const INITIAL_CHRISTMAS_PASS: ChristmasPassState = {
+  points: 0,
+  claimedTiers: [],
+  purchasedShopUnits: [],
 };
 
 export default function App() {
@@ -150,6 +174,10 @@ export default function App() {
   const [showMailbox, setShowMailbox] = useState(false);
   const [unreadMailCount, setUnreadMailCount] = useState(0);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [showChristmasModal, setShowChristmasModal] = useState(false);
+  const [candyWallet, setCandyWallet] = useState<CandyWalletSnapshot>(INITIAL_CANDY_WALLET);
+  const [christmasPass, setChristmasPass] = useState<ChristmasPassState>(INITIAL_CHRISTMAS_PASS);
+  const [bgmEnabled, setBgmEnabled] = useState(() => soundEngine.isBgmEnabled());
   const [endlessMode, setEndlessMode] = useState(false);
   const [gachaBusy, setGachaBusy] = useState(false);
   const [gachaError, setGachaError] = useState<string | null>(null);
@@ -158,6 +186,7 @@ export default function App() {
   const rewardBankedRef = useRef(false);
   const matchTokenRef = useRef<string | null>(null);
   const endlessMatchRef = useRef(false);
+  const prevLobbyZoneRef = useRef<LobbyZoneId>(null);
   const inventoryRef = useRef<InventoryItemRecord[]>([]);
   inventoryRef.current = inventory;
   const progressRef = useRef(progress);
@@ -264,11 +293,24 @@ export default function App() {
           mp.completeMatchTicket(ticket, won, waveReached, unbankedCoins)
             .then((res) => {
               syncWalletToProgress(res.wallet);
+              mp.getCandyBalance()
+                .then((cRes) => {
+                  setCandyWallet(cRes.candyWallet);
+                  setChristmasPass(cRes.passState);
+                })
+                .catch(() => {});
               if (res.gemsAwarded > 0) {
                 pushNotification(
                   'gems',
                   `+${res.gemsAwarded} Gems thưởng trận đấu`,
                   `Số dư mới: ${res.wallet.gemsAvailable.toLocaleString('vi-VN')} Gems`,
+                );
+              }
+              if (res.candyAwarded > 0) {
+                pushNotification(
+                  'unit',
+                  `+${res.candyAwarded} Candy Christmas!`,
+                  `Tổng Candy: ${res.wallet.candy.toLocaleString('vi-VN')} Candy`,
                 );
               }
             })
@@ -312,6 +354,12 @@ export default function App() {
           .then((res) => {
             syncInventoryOwned(res.inventory);
             syncWalletToProgress(res.wallet);
+          })
+          .catch(() => {});
+        mp.getCandyBalance()
+          .then((res) => {
+            setCandyWallet(res.candyWallet);
+            setChristmasPass(res.passState);
           })
           .catch(() => {});
       } else if (ev.type === 'player:joined') {
@@ -475,6 +523,12 @@ export default function App() {
       } else if (ev.type === 'wallet:updated') {
         if (ev.playerId === mp.playerId) {
           syncWalletToProgress(ev.wallet);
+          mp.getCandyBalance()
+            .then((res) => {
+              setCandyWallet(res.candyWallet);
+              setChristmasPass(res.passState);
+            })
+            .catch(() => {});
         }
       } else if (ev.type === 'inventory:updated') {
         if (ev.playerId === mp.playerId) {
@@ -523,6 +577,38 @@ export default function App() {
       engineRef.current?.updateLobbyLoadout(progress.equippedUnits);
     }
   }, [progress.equippedUnits, screen]);
+
+  // Auto-open Christmas Random UI when walking into the Christmas zone
+  useEffect(() => {
+    if (
+      screen === 'lobby' &&
+      activeLobbyZone === 'christmas_gacha' &&
+      prevLobbyZoneRef.current !== 'christmas_gacha'
+    ) {
+      setShowChristmasModal(true);
+    }
+    prevLobbyZoneRef.current = activeLobbyZone;
+  }, [activeLobbyZone, screen]);
+
+  // Christmas Lobby Background Music lifecycle
+  useEffect(() => {
+    if (screen === 'lobby' && !progress.muted && bgmEnabled) {
+      soundEngine.startChristmasBgm();
+      const wakeAudio = () => {
+        if (screenRef.current === 'lobby' && !progressRef.current.muted && soundEngine.isBgmEnabled()) {
+          soundEngine.startChristmasBgm();
+        }
+      };
+      window.addEventListener('pointerdown', wakeAudio, { once: true });
+      window.addEventListener('keydown', wakeAudio, { once: true });
+      return () => {
+        window.removeEventListener('pointerdown', wakeAudio);
+        window.removeEventListener('keydown', wakeAudio);
+      };
+    }
+    soundEngine.stopChristmasBgm();
+    return undefined;
+  }, [screen, progress.muted, bgmEnabled]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -611,6 +697,82 @@ export default function App() {
     });
   };
 
+  const handleToggleBgm = () => {
+    setBgmEnabled((prev) => {
+      const next = !prev;
+      soundEngine.setBgmEnabled(next);
+      if (next && screenRef.current === 'lobby' && !progressRef.current.muted) {
+        soundEngine.startChristmasBgm();
+      } else {
+        soundEngine.stopChristmasBgm();
+      }
+      return next;
+    });
+  };
+
+  const handleRollChristmasCrate = async (
+    crateType: ChristmasCrateType,
+    count: 1 | 5,
+    requestId: string,
+  ) => {
+    if (!mpRef.current) throw new Error('Chưa kết nối máy chủ.');
+    soundEngine.playGachaSpin();
+    const res = await mpRef.current.rollChristmasUnit(crateType, count, requestId);
+    syncWalletToProgress(res.wallet);
+    setCandyWallet(res.candyWallet);
+    syncInventoryOwned(res.inventory);
+
+    const hasHigh = res.createdItems.some(
+      (u) =>
+        u.rarity === 'mythic' ||
+        u.rarity === 'godly' ||
+        u.rarity === 'ultimate' ||
+        u.rarity === 'celestial',
+    );
+    window.setTimeout(() => {
+      soundEngine.playGachaReveal(hasHigh);
+    }, 150);
+
+    if (res.createdItems.length > 0) {
+      const newest = res.createdItems[res.createdItems.length - 1];
+      pushNotification(
+        'unit',
+        `Quay Noel -${res.costCandy} Candy`,
+        `Nhận ${res.createdItems.length} Unit (${newest.unitIndex} ${newest.name}) · Còn ${res.balanceAfter.toLocaleString('vi-VN')} Candy`,
+      );
+    }
+    return res;
+  };
+
+  const handleClaimChristmasPass = async (tier: number) => {
+    if (!mpRef.current) return;
+    const res = await mpRef.current.claimChristmasPassTier(tier);
+    syncWalletToProgress(res.wallet);
+    setChristmasPass(res.passState);
+    syncInventoryOwned(res.inventory);
+    soundEngine.playGachaReveal(true);
+    pushNotification(
+      'unit',
+      `Nhận Christmas Pass Tier ${tier}`,
+      `Đã mở khóa ${res.item.unitIndex} ${res.item.name}!`,
+    );
+  };
+
+  const handlePurchaseChristmasShop = async (unitId: UnitId, currency: 'candy' | 'gems') => {
+    if (!mpRef.current) return;
+    const res = await mpRef.current.purchaseChristmasShopUnit(unitId, currency);
+    syncWalletToProgress(res.wallet);
+    setCandyWallet(res.candyWallet);
+    setChristmasPass(res.passState);
+    syncInventoryOwned(res.inventory);
+    soundEngine.playGachaReveal(true);
+    pushNotification(
+      'unit',
+      `Mua thành công ${res.item.name}`,
+      `Đã thêm ${res.item.unitIndex} vào Kho Unit Index.`,
+    );
+  };
+
   const handleUpdatePlayerName = (name: string) => {
     const clean = name.trim().slice(0, 18);
     if (!clean) return;
@@ -627,12 +789,14 @@ export default function App() {
       mpRef.current?.leaveRoom();
       setCurrentRoom(null);
     }
-    endlessMatchRef.current = endlessMode;
+    const effectiveEndless = progress.selectedMapId === 'christmas_wonderland' ? false : endlessMode;
+    endlessMatchRef.current = effectiveEndless;
     rewardBankedRef.current = false;
     setGachaResults(null);
+    setShowChristmasModal(false);
     setScreen('playing');
     mpRef.current
-      ?.startMatchTicket(progress.selectedMapId, endlessMode)
+      ?.startMatchTicket(progress.selectedMapId, effectiveEndless)
       .then((res) => {
         matchTokenRef.current = res.matchToken;
       })
@@ -644,7 +808,7 @@ export default function App() {
       false,
       null,
       1,
-      endlessMode,
+      effectiveEndless,
       computeUnitBattleOverrides(inventoryRef.current),
     );
   };
@@ -677,7 +841,23 @@ export default function App() {
       rewardBankedRef.current = true;
       mpRef.current
         ?.completeMatchTicket(prevTicket, false, Math.max(0, battleSnapshot.wave - 1), unbanked)
-        .then((res) => syncWalletToProgress(res.wallet))
+        .then((res) => {
+          syncWalletToProgress(res.wallet);
+          mpRef.current
+            ?.getCandyBalance()
+            .then((cRes) => {
+              setCandyWallet(cRes.candyWallet);
+              setChristmasPass(cRes.passState);
+            })
+            .catch(() => {});
+          if (res.candyAwarded > 0) {
+            pushNotification(
+              'unit',
+              `+${res.candyAwarded} Candy Christmas!`,
+              `Tổng Candy: ${res.wallet.candy.toLocaleString('vi-VN')} Candy`,
+            );
+          }
+        })
         .catch(() => {});
     }
     if (currentRoomRef.current) {
@@ -936,6 +1116,8 @@ export default function App() {
           endlessMode={endlessMode}
           unreadMailCount={unreadMailCount}
           adminSession={adminSession}
+          candyBalance={candyWallet.candyBalance}
+          bgmEnabled={bgmEnabled}
           onCloseGachaResults={() => setGachaResults(null)}
           onRollGacha={handleRollGacha}
           onToggleEquip={handleToggleEquip}
@@ -943,10 +1125,17 @@ export default function App() {
           onToggleEndlessMode={() => setEndlessMode((v) => !v)}
           onStartSoloBattle={handleStartSoloBattle}
           onToggleMute={handleToggleMute}
+          onToggleBgm={handleToggleBgm}
           onResetCamera={() => engineRef.current?.resetCameraToCommander()}
           onMoveCharacter={(x, z) => engineRef.current?.setVirtualMove(x, z)}
           onUpdatePlayerName={handleUpdatePlayerName}
-          onCreateRoom={(name, mapId, endless) => mpRef.current?.createRoom(name, mapId, endless)}
+          onCreateRoom={(name, mapId, endless) =>
+            mpRef.current?.createRoom(
+              name,
+              mapId,
+              mapId === 'christmas_wonderland' ? false : endless,
+            )
+          }
           onJoinRoom={(code) => mpRef.current?.joinRoom(code)}
           onLeaveRoom={() => mpRef.current?.leaveRoom()}
           onStartOnlineMatch={() => mpRef.current?.startRoomMatch()}
@@ -964,6 +1153,7 @@ export default function App() {
           onOpenAdminPanel={() => {
             if (adminSession) setShowAdminPanel(true);
           }}
+          onOpenChristmasModal={() => setShowChristmasModal(true)}
         />
       ) : (
         <BattleHUD
@@ -1097,6 +1287,25 @@ export default function App() {
           localPlayerId={localPlayerId}
           onClose={() => setShowLeaderboard(false)}
           onFetchLeaderboard={(seasonId, limit) => mpRef.current!.fetchLeaderboard(seasonId, limit)}
+        />
+      )}
+
+      {/* Christmas Event Random, Pass, Shop & Leaderboard Modal */}
+      {showChristmasModal && mpRef.current && (
+        <ChristmasRandomModal
+          localPlayerId={localPlayerId}
+          wallet={wallet}
+          candyWallet={candyWallet}
+          passState={christmasPass}
+          equippedUnits={progress.equippedUnits}
+          onClose={() => setShowChristmasModal(false)}
+          onRollCrate={handleRollChristmasCrate}
+          onFetchHistory={(limit) => mpRef.current!.getChristmasRollHistory(limit)}
+          onFetchLeaderboard={(limit) => mpRef.current!.getChristmasLeaderboard(limit)}
+          onClaimPassTier={handleClaimChristmasPass}
+          onPurchaseShopUnit={handlePurchaseChristmasShop}
+          onToggleEquip={handleToggleEquip}
+          onSelectChristmasMap={() => handleSelectMap('christmas_wonderland')}
         />
       )}
 

@@ -234,7 +234,7 @@ function handleApiError(res: Response, err: unknown) {
 }
 
 function parseMapId(raw: unknown): MapConfig['id'] {
-  if (raw === 'reactor_yard' || raw === 'hell_abyss') return raw;
+  if (raw === 'reactor_yard' || raw === 'hell_abyss' || raw === 'christmas_wonderland') return raw;
   return 'city_avenue';
 }
 
@@ -469,7 +469,12 @@ async function startServer() {
       const pid = req.playerId!;
       const catRaw = String(req.query.category || 'ALL').toUpperCase();
       const category =
-        catRaw === 'UNIT' || catRaw === 'GEMS' || catRaw === 'COINS' || catRaw === 'ADMIN' || catRaw === 'MAIL'
+        catRaw === 'UNIT' ||
+        catRaw === 'GEMS' ||
+        catRaw === 'COINS' ||
+        catRaw === 'CANDY' ||
+        catRaw === 'ADMIN' ||
+        catRaw === 'MAIL'
           ? catRaw
           : 'ALL';
       const from = req.query.from ? Number(req.query.from) : undefined;
@@ -614,7 +619,12 @@ async function startServer() {
       const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query.limit || 20))));
       const catRaw = String(req.query.category || 'ALL').toUpperCase();
       const category =
-        catRaw === 'UNIT' || catRaw === 'GEMS' || catRaw === 'COINS' || catRaw === 'ADMIN' || catRaw === 'MAIL'
+        catRaw === 'UNIT' ||
+        catRaw === 'GEMS' ||
+        catRaw === 'COINS' ||
+        catRaw === 'CANDY' ||
+        catRaw === 'ADMIN' ||
+        catRaw === 'MAIL'
           ? catRaw
           : 'ALL';
       res.json(tradeStore.getAuditLogs(targetId, { page, limit, category }));
@@ -867,6 +877,124 @@ async function startServer() {
         trade,
         wallet: tradeStore.getWallet(req.playerId!),
         inventory: tradeStore.getPlayerInventory(req.playerId!),
+      });
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  // --- Christmas Event APIs ---
+
+  app.get('/christmas/candy/balance', requireAuth, (req: AuthedRequest, res: Response) => {
+    try {
+      res.json(tradeStore.getCandyBalance(req.playerId!));
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/christmas/candy/add', requireAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const pid = req.playerId!;
+      const requestId = String(req.body?.request_id || req.body?.idempotencyKey || '').trim();
+      const matchToken = typeof req.body?.matchToken === 'string' ? req.body.matchToken.trim() : undefined;
+      const adminToken = String(req.headers['x-admin-token'] || '').trim();
+      const amount = Number(req.body?.amount ?? 0);
+
+      let verifiedAdminId: string | undefined;
+      if (adminToken) {
+        tradeStore.verifyAdminToken(pid, adminToken);
+        verifiedAdminId = pid;
+      }
+
+      // Prevent untrusted clients from arbitrarily minting positive Candy without matchToken or admin session
+      if (!matchToken && !verifiedAdminId && amount > 0) {
+        res.status(403).json({
+          error: 'Cần matchToken trận Christmas hợp lệ hoặc quyền Admin để cộng Candy.',
+          code: 'UNAUTHORIZED_CANDY_CREDIT',
+        });
+        return;
+      }
+
+      const targetId =
+        verifiedAdminId && typeof req.body?.targetPlayerId === 'string' && req.body.targetPlayerId.trim()
+          ? req.body.targetPlayerId.trim()
+          : pid;
+
+      const result = await tradeStore.adjustCandy(targetId, {
+        amount,
+        source: String(req.body?.source || 'wave_christmas'),
+        requestId,
+        matchToken,
+        won: Boolean(req.body?.won),
+        waveReached: Number(req.body?.waveReached || 0),
+        adminId: verifiedAdminId,
+      });
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/christmas/roll', requireAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const pid = req.playerId!;
+      const crateType = req.body?.crateType === 'krampus' ? 'krampus' : 'snow';
+      const count = req.body?.count === 5 ? 5 : 1;
+      const requestId = String(req.body?.request_id || req.body?.idempotencyKey || '');
+      const result = await tradeStore.rollChristmasUnit(pid, crateType, count, requestId);
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.get('/christmas/roll/history', requireAuth, (req: AuthedRequest, res: Response) => {
+    try {
+      const pid = req.playerId!;
+      const limit = Number(req.query.limit || 30);
+      res.json({
+        items: tradeStore.getChristmasRollHistory(pid, limit),
+      });
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.get('/christmas/leaderboard', requireAuth, (req: AuthedRequest, res: Response) => {
+    try {
+      const limit = Number(req.query.limit || 50);
+      res.json({
+        entries: tradeStore.getChristmasLeaderboard(limit),
+      });
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/christmas/pass/claim', requireAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const pid = req.playerId!;
+      const tier = Number(req.body?.tier || 0);
+      const result = await tradeStore.claimChristmasPassTier(pid, tier);
+      res.json({
+        ...result,
+        inventory: tradeStore.getPlayerInventory(pid, 120),
+      });
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/christmas/shop/buy', requireAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const pid = req.playerId!;
+      const unitId = String(req.body?.unitId || '') as UnitId;
+      const currency = req.body?.currency === 'gems' ? 'gems' : 'candy';
+      const result = await tradeStore.purchaseChristmasShopUnit(pid, unitId, currency);
+      res.json({
+        ...result,
+        inventory: tradeStore.getPlayerInventory(pid, 120),
       });
     } catch (err) {
       handleApiError(res, err);
@@ -1197,7 +1325,8 @@ async function startServer() {
         const room = rooms.get(session.roomCode);
         if (!room) return;
         const waveNumber = Number(msg.wave) || room.wave + 1;
-        if (waveNumber > room.wave && (room.endlessMode || waveNumber <= 10)) {
+        const maxWave = room.mapId === 'christmas_wonderland' ? 50 : 10;
+        if (waveNumber > room.wave && (room.endlessMode || waveNumber <= maxWave)) {
           room.wave = waveNumber;
           broadcastRoom(room, { type: 'match:wave_started', wave: waveNumber, byName: session.name }, session.id);
         }

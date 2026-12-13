@@ -5,6 +5,9 @@ export type Rarity =
   | 'legendary'
   | 'mythic'
   | 'special'
+  | 'godly'
+  | 'ultimate'
+  | 'celestial'
   | 'secret'
   | 'divine'
   | 'super_divine';
@@ -34,7 +37,12 @@ export type SkillEffectType =
   | 'so_tan_tuong_van'
   | 'so_tan_form2_dragon'
   | 'so_tan_form2_phoenix_tiger'
-  | 'so_tan_form2_supreme';
+  | 'so_tan_form2_supreme'
+  | 'blizzard'
+  | 'chrono_overwind'
+  | 'gift_bomb'
+  | 'frost_line'
+  | 'white_dragon_sea_cleave';
 
 export interface UnitSkillDef {
   name: string;
@@ -45,6 +53,11 @@ export interface UnitSkillDef {
   aoeRadius: number;
   slowFactor?: number;
   slowDuration?: number;
+  freezeNonBossSec?: number;
+  bossSlowFactor?: number;
+  vulnerabilityBonus?: number;
+  durationSec?: number;
+  spawnerBoostSec?: number;
   bonusCash?: number;
   primaryColor: number;
   secondaryColor: number;
@@ -61,6 +74,12 @@ export interface UnitSkillVariant {
   aoeRadius: number;
   slowFactor?: number;
   slowDuration?: number;
+  freezeNonBossSec?: number;
+  bossSlowFactor?: number;
+  vulnerabilityBonus?: number;
+  durationSec?: number;
+  spawnerBoostSec?: number;
+  bonusCash?: number;
   requiresForm2?: boolean;
   primaryColor: number;
   secondaryColor: number;
@@ -146,11 +165,39 @@ export type UnitId =
   // Secret, Divine & Super Divine Units
   | 'so_hien_vien'
   | 'truong_sinh_dieu_de'
-  | 'so_tan';
+  | 'long_dieu_thien'
+  | 'so_tan'
+  // Christmas Event Units (15 Units)
+  | 'jolly_cameraman'
+  | 'festive_speakerman'
+  | 'snowboard_cameraman'
+  | 'snowglobe_tv_man'
+  | 'titan_yeti_tv_man'
+  | 'coal_cameraman'
+  | 'krampus_cameraman'
+  | 'titan_krampus'
+  | 'hot_cocoa_speakerwoman'
+  | 'christmas_lights_speakerman'
+  | 'wreath_camerawoman'
+  | 'nutcracker_cameraman'
+  | 'titan_clockmaker'
+  | 'titan_santa_tv_man'
+  | 'northern_titan_clockman';
 
 export type SpellId = 'meteor_strike' | 'time_freeze' | 'cash_boost' | 'heal_citadel';
 
-export type EnemyType = 'basic' | 'speed' | 'armor' | 'rocket' | 'astro' | 'boss';
+export type EnemyType =
+  | 'basic'
+  | 'speed'
+  | 'armor'
+  | 'rocket'
+  | 'astro'
+  | 'boss'
+  | 'skibidi_krampus'
+  | 'caroler_trio'
+  | 'xmas_jetpack_trio'
+  | 'frost_toilet'
+  | 'frost_skull_boss';
 
 export type TargetMode = 'first' | 'strongest' | 'closest';
 
@@ -158,7 +205,7 @@ export type GameScreen = 'lobby' | 'playing';
 
 export type PlayStatus = 'idle' | 'active' | 'paused' | 'victory' | 'gameover';
 
-export type LobbyZoneId = 'gacha' | 'armory' | 'online' | 'battle' | null;
+export type LobbyZoneId = 'gacha' | 'christmas_gacha' | 'armory' | 'online' | 'battle' | null;
 
 export interface UnitDef {
   id: UnitId;
@@ -166,6 +213,12 @@ export interface UnitDef {
   rarity: Rarity;
   metaTier: MetaTier;
   role: string;
+  unitClass?: string;
+  sourceLabel?: string;
+  isFarm?: boolean;
+  isLineAoe?: boolean;
+  isSpawner?: boolean;
+  splashRadius?: number;
   description: string;
   ability: string;
   deployCost: number;
@@ -204,6 +257,7 @@ export interface EnemyDef {
   rewardCoins: number;
   damageToBase: number;
   scale: number;
+  isBoss?: boolean;
 }
 
 export interface WaveSpawnGroup {
@@ -222,7 +276,7 @@ export interface WaveConfig {
 }
 
 export interface MapConfig {
-  id: 'city_avenue' | 'reactor_yard' | 'hell_abyss';
+  id: 'city_avenue' | 'reactor_yard' | 'hell_abyss' | 'christmas_wonderland';
   name: string;
   subtitle: string;
   difficulty: string;
@@ -274,6 +328,15 @@ export interface PlacedUnitInfo {
   skillSlots?: PlacedUnitSkillSlot[];
 }
 
+export interface ActiveBossHUD {
+  name: string;
+  hp: number;
+  maxHp: number;
+  abilityBanner: string | null;
+  slowedPct: number;
+  vulnerablePct: number;
+}
+
 export interface BattleSnapshot {
   status: PlayStatus;
   cash: number;
@@ -282,10 +345,12 @@ export interface BattleSnapshot {
   wave: number;
   totalWaves: number;
   endlessMode: boolean;
+  christmasMode: boolean;
   waveActive: boolean;
   enemiesRemaining: number;
   earnedCoins: number;
   earnedGems: number;
+  earnedCandy: number;
   kills: number;
   speedMultiplier: SpeedMultiplier;
   autoWave: boolean;
@@ -296,6 +361,7 @@ export interface BattleSnapshot {
   skillMaxCooldown: number;
   spellCooldowns: Record<SpellId, number>;
   commanderBuffActive: boolean;
+  activeBoss: ActiveBossHUD | null;
   announcement: string | null;
   lastSkillBanner: SkillCastBanner | null;
   isOnlineMatch: boolean;
@@ -413,6 +479,7 @@ export interface InventoryItemRecord {
 export interface WalletSnapshot {
   playerId: string;
   coins: number;
+  candy: number;
   gemsAvailable: number;
   gemsFrozen: number;
   dailyEarned: number;
@@ -423,7 +490,7 @@ export interface WalletSnapshot {
   spells: Record<SpellId, number>;
 }
 
-export type AuditLogCategory = 'UNIT' | 'GEMS' | 'COINS' | 'ADMIN' | 'MAIL';
+export type AuditLogCategory = 'UNIT' | 'GEMS' | 'COINS' | 'CANDY' | 'ADMIN' | 'MAIL';
 
 export interface AuditLogRecord {
   id: string;
@@ -632,6 +699,7 @@ export interface AdminPlayerOverview {
   ip: string;
   device: string;
   coins: number;
+  candy: number;
   gemsAvailable: number;
   gemsFrozen: number;
   unitCount: number;
@@ -645,4 +713,97 @@ export interface UnitBattleOverride {
   levelBonus?: number;
   attackCooldownSec?: number | null;
 }
+
+// --- Christmas Event System ---
+
+export type ChristmasCrateType = 'snow' | 'krampus';
+
+export interface ChristmasCratePoolEntry {
+  unitId: UnitId;
+  probabilityPct: number;
+  weight: number;
+}
+
+export interface ChristmasCrateDef {
+  id: ChristmasCrateType;
+  name: string;
+  subtitle: string;
+  costCandySingle: number;
+  costCandyMulti: number;
+  accentColor: string;
+  pool: ChristmasCratePoolEntry[];
+}
+
+export interface CandyWalletSnapshot {
+  playerId: string;
+  candyBalance: number;
+  totalCandyEarned: number;
+  totalCandySpent: number;
+  christmasBestWave: number;
+  christmasWins: number;
+  updatedAt: number;
+}
+
+export interface CandyLogRecord {
+  id: string;
+  playerId: string;
+  amountDelta: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  source: string;
+  requestId: string | null;
+  timestamp: number;
+}
+
+export interface ChristmasRollRecord {
+  id: string;
+  playerId: string;
+  crateType: ChristmasCrateType;
+  unitId: UnitId;
+  unitName: string;
+  rarity: Rarity;
+  unitIndex: string;
+  costCandy: number;
+  requestId: string;
+  timestamp: number;
+}
+
+export interface ChristmasRollResponse {
+  wallet: WalletSnapshot;
+  candyWallet: CandyWalletSnapshot;
+  crateType: ChristmasCrateType;
+  results: GachaResultItem[];
+  createdItems: InventoryItemRecord[];
+  inventory: InventoryItemRecord[];
+  history: ChristmasRollRecord[];
+  costCandy: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  deduplicated: boolean;
+}
+
+export interface ChristmasPassTier {
+  tier: number;
+  requiredPoints: number;
+  unitId: UnitId;
+  label: string;
+  description: string;
+}
+
+export interface ChristmasPassState {
+  points: number;
+  claimedTiers: number[];
+  purchasedShopUnits: UnitId[];
+}
+
+export interface ChristmasLeaderboardEntry {
+  rank: number;
+  playerId: string;
+  playerName: string;
+  bestWave: number;
+  wins: number;
+  totalCandyEarned: number;
+  achievedAt: number;
+}
+
 

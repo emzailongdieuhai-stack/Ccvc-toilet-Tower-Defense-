@@ -3,9 +3,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { soundEngine } from './audio';
 import {
+  CHRISTMAS_PARTIAL_CANDY_PER_WAVE,
+  CHRISTMAS_TOTAL_WAVES,
+  CHRISTMAS_WIN_CANDY,
   ENEMIES,
   formatCompactDamage,
+  generateChristmasWaveConfig,
   generateEndlessWaveConfig,
+  getChristmasWaveHpMultiplier,
   getEndlessDamageMultiplier,
   getEndlessHpMultiplier,
   getEndlessMilestoneForWave,
@@ -76,6 +81,12 @@ interface PlacedUnitEntity {
   buffed: boolean;
   recoil: number;
   spawnAnim: number;
+  farmTimer: number;
+  spawnerTimer: number;
+  stunTimer: number;
+  chillTimer: number;
+  hasteTimer: number;
+  hasteFactor: number;
   rig: AnimatedUnitRig;
 }
 
@@ -89,9 +100,30 @@ interface EnemyEntity {
   distanceTraveled: number;
   slowTimer: number;
   slowAmount: number;
+  freezeTimer: number;
+  vulnerabilityTimer: number;
+  vulnerabilityMultiplier: number;
+  bossSkillTimer: number;
+  bossAbilityBanner: string | null;
+  bossAbilityBannerTimer: number;
+  bossSkillToggle: boolean;
   hitFlashTimer: number;
   bobPhase: number;
   rig: AnimatedEnemyRig;
+}
+
+interface ActiveBlizzardZone {
+  x: number;
+  z: number;
+  radius: number;
+  remainingSec: number;
+  tickTimer: number;
+  vfxTimer: number;
+  damagePerTick: number;
+  freezeNonBossSec: number;
+  bossSlowFactor: number;
+  vulnerabilityBonus: number;
+  sourceUnitUid: string;
 }
 
 interface ProjectileEntity {
@@ -226,6 +258,25 @@ interface PooledBeastStrike {
   orbitSpin: number;
 }
 
+interface PooledWhiteDragonCleave {
+  active: boolean;
+  group: THREE.Group;
+  seaSealMesh: THREE.Mesh;
+  leftWaveWall: THREE.Group;
+  rightWaveWall: THREE.Group;
+  cleaveArcMesh: THREE.Mesh;
+  dragonDiveGroup: THREE.Group;
+  dragonSegments: THREE.Mesh[];
+  age: number;
+  maxAge: number;
+  maxRadius: number;
+  startX: number;
+  startZ: number;
+  targetX: number;
+  targetZ: number;
+  dirAngle: number;
+}
+
 interface SpawnQueueItem {
   enemyType: EnemyType;
   waitTime: number;
@@ -344,7 +395,11 @@ export class ThreeEngine {
   private battleGroup = new THREE.Group();
   private lobbyPortalRings: THREE.Mesh[] = [];
   private lobbyPedestalUnits: THREE.Group[] = [];
+  private lobbyPedestalRigs: AnimatedUnitRig[] = [];
   private lobbyRelicAnchor: THREE.Group | null = null;
+  private lobbyTwinkleBulbs: THREE.Mesh[] = [];
+  private lobbySnowPoints: THREE.Points | null = null;
+  private battleSnowPoints: THREE.Points | null = null;
   private externalMixers: THREE.AnimationMixer[] = [];
   private battlePortalRings: THREE.Mesh[] = [];
   private battleCoreCrystal: THREE.Mesh | null = null;
@@ -390,6 +445,7 @@ export class ThreeEngine {
   private earnedCoins = 0;
   private bankedCoins = 0;
   private earnedGems = 0;
+  private earnedCandy = 0;
   private kills = 0;
   private spellCooldowns: Record<SpellId, number> = {
     meteor_strike: 0,
@@ -408,6 +464,7 @@ export class ThreeEngine {
   // Entities & Object Pools
   private placedUnits: PlacedUnitEntity[] = [];
   private enemies: EnemyEntity[] = [];
+  private activeBlizzards: ActiveBlizzardZone[] = [];
   private nextEnemyId = 1;
   private nextUnitNum = 1;
   private spawnQueue: SpawnQueueItem[] = [];
@@ -424,6 +481,7 @@ export class ThreeEngine {
   private auspiciousCloudPool: PooledAuspiciousCloudRod[] = [];
   private cuuNguSealPool: PooledCuuNguSeal[] = [];
   private beastStrikePool: PooledBeastStrike[] = [];
+  private whiteDragonCleavePool: PooledWhiteDragonCleave[] = [];
 
   // Placement & Selection visuals
   private placingUnitId: UnitId | null = null;
@@ -1161,6 +1219,174 @@ export class ThreeEngine {
       });
     }
 
+    // Pre-allocate Long Hồn Đoạn Hải (White Dragon Ocean-Cleaving) Pool (4)
+    const wdSealGeo = new THREE.PlaneGeometry(2, 2);
+    const wdWaveBodyGeo = new THREE.BoxGeometry(1.15, 3.2, 12.0);
+    const wdWaveCrestGeo = new THREE.CylinderGeometry(0.42, 0.72, 12.2, 10);
+    const wdCleaveArcGeo = new THREE.RingGeometry(0.68, 1.0, 32, 1, 0, Math.PI * 1.45);
+    const wdDiveHeadGeo = new THREE.BoxGeometry(0.95, 0.72, 1.15);
+    const wdDiveSnoutGeo = new THREE.BoxGeometry(0.62, 0.44, 0.85);
+    const wdDiveHornGeo = new THREE.ConeGeometry(0.14, 1.15, 7);
+    const wdDiveHaloGeo = new THREE.TorusGeometry(1.35, 0.11, 8, 28);
+    const wdDiveSegGeo = new THREE.SphereGeometry(0.55, 12, 10);
+    for (let i = 0; i < 4; i++) {
+      const group = new THREE.Group();
+
+      const seaSealMesh = new THREE.Mesh(
+        wdSealGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.textures.whiteDragonSeaSeal,
+          transparent: true,
+          opacity: 0.96,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      seaSealMesh.rotation.x = -Math.PI / 2;
+      seaSealMesh.position.y = 0.12;
+      group.add(seaSealMesh);
+
+      const makeWaveWall = (side: -1 | 1) => {
+        const wall = new THREE.Group();
+        const body = new THREE.Mesh(
+          wdWaveBodyGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0x0ea5e9,
+            transparent: true,
+            opacity: 0.62,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        body.position.y = 1.5;
+        body.rotation.z = side * 0.24;
+        const foam = new THREE.Mesh(
+          wdWaveCrestGeo,
+          new THREE.MeshBasicMaterial({
+            color: 0xf8fafc,
+            transparent: true,
+            opacity: 0.92,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        foam.rotation.x = Math.PI / 2;
+        foam.position.set(side * 0.35, 3.05, 0);
+        wall.add(body, foam);
+        return wall;
+      };
+      const leftWaveWall = makeWaveWall(-1);
+      const rightWaveWall = makeWaveWall(1);
+      group.add(leftWaveWall, rightWaveWall);
+
+      const cleaveArcMesh = new THREE.Mesh(
+        wdCleaveArcGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xe0f2fe,
+          transparent: true,
+          opacity: 0.96,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      cleaveArcMesh.rotation.x = -Math.PI / 2;
+      cleaveArcMesh.position.y = 0.45;
+      group.add(cleaveArcMesh);
+
+      const dragonDiveGroup = new THREE.Group();
+      const dHead = new THREE.Mesh(
+        wdDiveHeadGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xf8fafc,
+          transparent: true,
+          opacity: 0.98,
+        }),
+      );
+      const dSnout = new THREE.Mesh(
+        wdDiveSnoutGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xbae6fd,
+          transparent: true,
+          opacity: 0.96,
+        }),
+      );
+      dSnout.position.set(0, -0.04, 0.85);
+      const dHornL = new THREE.Mesh(
+        wdDiveHornGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.95,
+        }),
+      );
+      dHornL.position.set(-0.3, 0.72, -0.25);
+      dHornL.rotation.set(-0.65, 0, 0.28);
+      const dHornR = new THREE.Mesh(
+        wdDiveHornGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfde047,
+          transparent: true,
+          opacity: 0.95,
+        }),
+      );
+      dHornR.position.set(0.3, 0.72, -0.25);
+      dHornR.rotation.set(-0.65, 0, -0.28);
+      const dHalo = new THREE.Mesh(
+        wdDiveHaloGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.92,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      dHalo.position.set(0, 0.1, -0.35);
+      dragonDiveGroup.add(dHead, dSnout, dHornL, dHornR, dHalo);
+
+      const dragonSegments: THREE.Mesh[] = [];
+      for (let s = 1; s <= 7; s++) {
+        const seg = new THREE.Mesh(
+          wdDiveSegGeo,
+          new THREE.MeshBasicMaterial({
+            color: s % 2 === 0 ? 0x7dd3fc : 0xf8fafc,
+            transparent: true,
+            opacity: 0.95 - s * 0.06,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        seg.scale.setScalar(1.05 - s * 0.1);
+        seg.position.set(0, s * 0.18, -s * 0.92);
+        dragonDiveGroup.add(seg);
+        dragonSegments.push(seg);
+      }
+      group.add(dragonDiveGroup);
+
+      group.visible = false;
+      this.scene.add(group);
+      this.whiteDragonCleavePool.push({
+        active: false,
+        group,
+        seaSealMesh,
+        leftWaveWall,
+        rightWaveWall,
+        cleaveArcMesh,
+        dragonDiveGroup,
+        dragonSegments,
+        age: 0,
+        maxAge: 1.55,
+        maxRadius: 12,
+        startX: 0,
+        startZ: 0,
+        targetX: 0,
+        targetZ: 0,
+        dirAngle: 0,
+      });
+    }
+
     this.scene.add(this.lobbyGroup);
     this.lobbyGroup.add(this.lobbyPedestalGroup);
     this.lobbyGroup.add(this.lobbyExternalGroup);
@@ -1427,6 +1653,7 @@ export class ThreeEngine {
   public updateLobbyLoadout(equippedUnits: UnitId[]) {
     this.clearGroupChildren(this.lobbyPedestalGroup);
     this.lobbyPedestalUnits = [];
+    this.lobbyPedestalRigs = [];
 
     // 5 Grand Pedestals in West Armory Zone (-15, 0) facing East (+X)
     const pedMat = new THREE.MeshStandardMaterial({
@@ -1451,6 +1678,7 @@ export class ThreeEngine {
         rig.group.lookAt(0, 0.28, pz);
         this.lobbyPedestalGroup.add(rig.group);
         this.lobbyPedestalUnits.push(rig.group);
+        this.lobbyPedestalRigs.push(rig);
       }
     }
   }
@@ -1469,10 +1697,18 @@ export class ThreeEngine {
     return Math.max(0, this.earnedCoins - this.bankedCoins);
   }
 
+  private isChristmasMap(): boolean {
+    return this.mapConfig.id === 'christmas_wonderland';
+  }
+
+  private getActiveTotalWaves(): number {
+    return this.isChristmasMap() ? CHRISTMAS_TOTAL_WAVES : WAVES.length;
+  }
+
   public startNextWave(fromRemote = false, forcedWave?: number) {
     if (this.screen !== 'playing' || this.waveActive) return;
     if (this.status === 'victory' || this.status === 'gameover') return;
-    if (!this.endlessMode && this.wave >= WAVES.length) return;
+    if (!this.endlessMode && this.wave >= this.getActiveTotalWaves()) return;
 
     this.status = 'active';
     this.wave = forcedWave ?? this.wave + 1;
@@ -1483,7 +1719,9 @@ export class ThreeEngine {
       this.callbacks.onOnlineAction?.waveStart(this.wave);
     }
 
-    const waveCfg = generateEndlessWaveConfig(this.wave);
+    const waveCfg = this.isChristmasMap()
+      ? generateChristmasWaveConfig(this.wave)
+      : generateEndlessWaveConfig(this.wave);
     this.spawnQueue = [];
     for (const grp of waveCfg.groups) {
       for (let i = 0; i < grp.count; i++) {
@@ -1877,6 +2115,12 @@ export class ThreeEngine {
       buffed: false,
       recoil: 0,
       spawnAnim: 1.0,
+      farmTimer: 6.5,
+      spawnerTimer: 8.5,
+      stunTimer: 0,
+      chillTimer: 0,
+      hasteTimer: 0,
+      hasteFactor: 1.0,
       rig,
     };
     this.refreshUnitLevelVisuals(entity);
@@ -2182,6 +2426,179 @@ export class ThreeEngine {
     }
     bldgMesh.computeBoundingSphere();
     this.lobbyGroup.add(bldgMesh);
+
+    // 8. Christmas Event Decorations: Giant Christmas Tree, Twinkling Lights, Gifts & Christmas Random Zone!
+    const buildGiftBox = (x: number, z: number, scale: number, boxHex: number, ribbonHex: number) => {
+      const gift = new THREE.Group();
+      gift.position.set(x, 0.42 * scale, z);
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.84 * scale, 0.84 * scale, 0.84 * scale),
+        new THREE.MeshStandardMaterial({ color: boxHex, roughness: 0.45, metalness: 0.15 }),
+      );
+      box.castShadow = true;
+      gift.add(box);
+      const ribMat = new THREE.MeshStandardMaterial({ color: ribbonHex, roughness: 0.3, metalness: 0.5 });
+      const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.88 * scale, 0.86 * scale, 0.16 * scale), ribMat);
+      const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.16 * scale, 0.86 * scale, 0.88 * scale), ribMat);
+      gift.add(rib1, rib2);
+      this.lobbyGroup.add(gift);
+    };
+
+    const buildChristmasTree = (tx: number, tz: number, treeScale = 1.0) => {
+      const tree = new THREE.Group();
+      tree.position.set(tx, 0, tz);
+      tree.scale.setScalar(treeScale);
+      const tTrunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.46, 1.4, 10),
+        new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 }),
+      );
+      tTrunk.position.y = 0.7;
+      tree.add(tTrunk);
+      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 });
+      const tierWidths = [2.2, 1.75, 1.25, 0.78];
+      const tierHeights = [1.85, 1.6, 1.4, 1.15];
+      const tierY = [2.0, 3.15, 4.15, 5.0];
+      for (let i = 0; i < 4; i++) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(tierWidths[i], tierHeights[i], 12), foliageMat);
+        cone.position.y = tierY[i];
+        cone.castShadow = true;
+        tree.add(cone);
+      }
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.45, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0xfacc15,
+          emissive: 0xeab308,
+          emissiveIntensity: 1.1,
+          roughness: 0.2,
+          metalness: 0.85,
+        }),
+      );
+      star.position.y = 5.85;
+      tree.add(star);
+
+      const bulbColors = [0xef4444, 0xfacc15, 0x38bdf8, 0x22c55e, 0xf472b6];
+      const bulbGeo = new THREE.SphereGeometry(0.11, 8, 6);
+      for (let b = 0; b < 14; b++) {
+        const layer = b % 4;
+        const angle = b * 1.45;
+        const rad = tierWidths[layer] * 0.72;
+        const bulb = new THREE.Mesh(
+          bulbGeo,
+          new THREE.MeshStandardMaterial({
+            color: bulbColors[b % bulbColors.length],
+            emissive: bulbColors[b % bulbColors.length],
+            emissiveIntensity: 1.15,
+          }),
+        );
+        bulb.position.set(Math.cos(angle) * rad, tierY[layer] - 0.35, Math.sin(angle) * rad);
+        tree.add(bulb);
+        this.lobbyTwinkleBulbs.push(bulb);
+      }
+      this.lobbyGroup.add(tree);
+    };
+
+    buildChristmasTree(-9.0, -9.5, 1.25);
+    buildChristmasTree(9.2, 9.2, 0.95);
+    buildChristmasTree(-9.5, 9.2, 0.9);
+    buildGiftBox(-7.4, -8.2, 1.0, 0xdc2626, 0xfacc15);
+    buildGiftBox(-10.4, -8.0, 0.85, 0x16a34a, 0xf8fafc);
+    buildGiftBox(-8.5, -11.3, 1.15, 0x2563eb, 0xfde047);
+    buildGiftBox(2.8, 3.6, 0.75, 0xdc2626, 0xfde047);
+    buildGiftBox(-2.9, 3.8, 0.7, 0x059669, 0xf8fafc);
+
+    // 9. NORTHEAST ZONE (+10.5, -10.5): Dedicated "Random Unit Christmas" Portal Zone
+    const xmasGachaGroup = new THREE.Group();
+    xmasGachaGroup.position.set(10.5, 0, -10.5);
+    xmasGachaGroup.rotation.y = -Math.PI / 4;
+    this.lobbyGroup.add(xmasGachaGroup);
+
+    const xmasPadOuter = new THREE.Mesh(
+      new THREE.RingGeometry(3.2, 3.65, 36),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide }),
+    );
+    xmasPadOuter.rotation.x = -Math.PI / 2;
+    xmasPadOuter.position.y = 0.08;
+    xmasGachaGroup.add(xmasPadOuter);
+
+    const xmasPadInner = new THREE.Mesh(
+      new THREE.CircleGeometry(3.15, 32),
+      new THREE.MeshBasicMaterial({ color: 0x0c4a6e, transparent: true, opacity: 0.42, side: THREE.DoubleSide }),
+    );
+    xmasPadInner.rotation.x = -Math.PI / 2;
+    xmasPadInner.position.y = 0.05;
+    xmasGachaGroup.add(xmasPadInner);
+
+    const candyPillarMat = new THREE.MeshStandardMaterial({
+      color: 0xdc2626,
+      emissive: 0x7f1d1d,
+      emissiveIntensity: 0.35,
+      roughness: 0.35,
+      metalness: 0.3,
+    });
+    const xL = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 4.4, 12), candyPillarMat);
+    xL.position.set(-2.1, 2.2, 0);
+    const xR = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 4.4, 12), candyPillarMat);
+    xR.position.set(2.1, 2.2, 0);
+    xmasGachaGroup.add(xL, xR);
+
+    const xRing1 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.75, 0.08, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+    );
+    xRing1.position.set(0, 2.5, 0);
+    xmasGachaGroup.add(xRing1);
+    this.lobbyPortalRings.push(xRing1);
+
+    const xRing2 = new THREE.Mesh(
+      new THREE.TorusGeometry(1.35, 0.07, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 }),
+    );
+    xRing2.position.set(0, 2.5, 0);
+    xmasGachaGroup.add(xRing2);
+    this.lobbyPortalRings.push(xRing2);
+
+    buildGiftBox(10.5, -10.5, 0.95, 0x0ea5e9, 0xfde047);
+
+    // 10. Falling Snow Particles in Lobby
+    this.lobbySnowPoints = this.createSnowParticleSystem(260, 56);
+    this.lobbyGroup.add(this.lobbySnowPoints);
+  }
+
+  private createSnowParticleSystem(count: number, span: number): THREE.Points {
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * span;
+      positions[i * 3 + 1] = 0.5 + Math.random() * 18;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * span;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xe0f2fe,
+      size: 0.28,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    return new THREE.Points(geo, mat);
+  }
+
+  private updateSnowPoints(points: THREE.Points | null, dt: number, span: number) {
+    if (!points) return;
+    const attr = points.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    for (let i = 0; i < attr.count; i++) {
+      const idx = i * 3;
+      arr[idx + 1] -= (2.4 + (i % 5) * 0.45) * dt;
+      arr[idx] += Math.sin(arr[idx + 1] * 0.6 + i) * 0.55 * dt;
+      if (arr[idx + 1] < 0.2) {
+        arr[idx + 1] = 18.5;
+        arr[idx] = (Math.random() - 0.5) * span;
+        arr[idx + 2] = (Math.random() - 0.5) * span;
+      }
+    }
+    attr.needsUpdate = true;
   }
 
   private loadLobbyExternalModels() {
@@ -2366,6 +2783,31 @@ export class ThreeEngine {
     }
     bldgMesh.computeBoundingSphere();
     this.battleGroup.add(bldgMesh);
+
+    this.battleSnowPoints = null;
+    if (mapCfg.id === 'christmas_wonderland') {
+      this.battleSnowPoints = this.createSnowParticleSystem(240, 44);
+      this.battleGroup.add(this.battleSnowPoints);
+
+      // Festive pine trees & gift props around the snowy perimeter
+      const xPineMat = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.8 });
+      const xTrunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+      const spots: [number, number][] = [
+        [-17, -13],
+        [17, -13],
+        [-17, 13],
+        [17, 13],
+        [-17.5, 0],
+        [17.5, 0],
+      ];
+      for (const [px, pz] of spots) {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 1.1, 8), xTrunkMat);
+        trunk.position.set(px, 0.55, pz);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.7, 10), xPineMat);
+        cone.position.set(px, 2.1, pz);
+        this.battleGroup.add(trunk, cone);
+      }
+    }
   }
 
   private resetBattleState() {
@@ -2380,6 +2822,7 @@ export class ThreeEngine {
     this.earnedCoins = 0;
     this.bankedCoins = 0;
     this.earnedGems = 0;
+    this.earnedCandy = 0;
     this.kills = 0;
     this.skillCooldown = 0;
     this.spellCooldowns = {
@@ -2388,7 +2831,11 @@ export class ThreeEngine {
       cash_boost: 0,
       heal_citadel: 0,
     };
-    const modeLabel = this.endlessMode ? ' · ENDLESS VÔ TẬN' : '';
+    const modeLabel = this.endlessMode
+      ? ' · ENDLESS VÔ TẬN'
+      : this.isChristmasMap()
+        ? ' · 50 WAVES GIÁNG SINH (+500 CANDY)'
+        : '';
     this.announcement = this.isOnlineMatch
       ? `Phòng ${this.activeRoomCode} (${this.mapConfig.name}${modeLabel}) — Cùng đồng đội thủ thành!`
       : `${this.mapConfig.name} (${this.mapConfig.difficulty}${modeLabel}) — Đặt Unit rồi nhấn Bắt Đầu Wave`;
@@ -2397,6 +2844,7 @@ export class ThreeEngine {
     this.skillBannerTimer = 0;
     this.cameraShakeTimer = 0;
     this.cameraShakeStrength = 0;
+    this.activeBlizzards = [];
     this.setPlacingUnit(null);
     this.selectPlacedUnit(null);
   }
@@ -2411,6 +2859,7 @@ export class ThreeEngine {
       this.battleGroup.remove(e.rig.group);
     }
     this.enemies = [];
+    this.activeBlizzards = [];
     this.spawnQueue = [];
 
     for (const p of this.projectiles) {
@@ -2460,6 +2909,10 @@ export class ThreeEngine {
     for (const bs of this.beastStrikePool) {
       bs.active = false;
       bs.group.visible = false;
+    }
+    for (const wd of this.whiteDragonCleavePool) {
+      wd.active = false;
+      wd.group.visible = false;
     }
   }
 
@@ -2555,6 +3008,12 @@ export class ThreeEngine {
       buffed: false,
       recoil: 0,
       spawnAnim: 1.0,
+      farmTimer: 6.5,
+      spawnerTimer: 8.5,
+      stunTimer: 0,
+      chillTimer: 0,
+      hasteTimer: 0,
+      hasteFactor: 1.0,
       rig,
     };
     this.refreshUnitLevelVisuals(entity);
@@ -2605,9 +3064,20 @@ export class ThreeEngine {
     this.battleGroup.add(rig.group);
 
     const def = ENEMIES[type];
-    const waveScale = getEndlessHpMultiplier(this.wave);
     const coopHpScale = this.isOnlineMatch && this.teammatesCount > 1 ? 1 + (this.teammatesCount - 1) * 0.35 : 1;
-    const maxHp = Math.round(def.maxHp * waveScale * coopHpScale * this.mapConfig.hpMultiplier);
+    let maxHp: number;
+    if (type === 'frost_skull_boss') {
+      // Wave 50 Final Boss already defines its 520,000,000 HP directly
+      maxHp = Math.round(def.maxHp * coopHpScale * this.mapConfig.hpMultiplier);
+    } else if (this.isChristmasMap()) {
+      maxHp = Math.round(
+        def.maxHp * getChristmasWaveHpMultiplier(this.wave) * coopHpScale * this.mapConfig.hpMultiplier,
+      );
+    } else {
+      maxHp = Math.round(
+        def.maxHp * getEndlessHpMultiplier(this.wave) * coopHpScale * this.mapConfig.hpMultiplier,
+      );
+    }
 
     this.enemies.push({
       id: this.nextEnemyId++,
@@ -2619,6 +3089,13 @@ export class ThreeEngine {
       distanceTraveled: 0,
       slowTimer: 0,
       slowAmount: 0,
+      freezeTimer: 0,
+      vulnerabilityTimer: 0,
+      vulnerabilityMultiplier: 1.0,
+      bossSkillTimer: type === 'frost_skull_boss' ? 8.5 : 0,
+      bossAbilityBanner: null,
+      bossAbilityBannerTimer: 0,
+      bossSkillToggle: false,
       hitFlashTimer: 0,
       bobPhase: Math.random() * Math.PI * 2,
       rig,
@@ -2656,21 +3133,56 @@ export class ThreeEngine {
     );
     slot.mesh.visible = true;
 
+    // Line AoE units (e.g. Wreath Camerawoman, Titan Yeti TV Man) also cleave enemies along the beam corridor
+    if (def.isLineAoe) {
+      const tx = target.rig.group.position.x;
+      const tz = target.rig.group.position.z;
+      const dirX = tx - unit.x;
+      const dirZ = tz - unit.z;
+      const len = Math.max(0.01, Math.hypot(dirX, dirZ));
+      const endX = unit.x + (dirX / len) * Math.max(stats.range, len + 2.5);
+      const endZ = unit.z + (dirZ / len) * Math.max(stats.range, len + 2.5);
+      let cleaved = 0;
+      for (const e of this.enemies) {
+        if (e.id === target.id || e.hp <= 0) continue;
+        const dLine = distPointToSegment2D(
+          e.rig.group.position.x,
+          e.rig.group.position.z,
+          unit.x,
+          unit.z,
+          endX,
+          endZ,
+        );
+        if (dLine <= 1.75) {
+          this.damageEnemy(e, slot.damage * 0.72, unit.uid);
+          if (slot.slowFactor > 0) {
+            e.slowAmount = Math.max(e.slowAmount, slot.slowFactor);
+            e.slowTimer = Math.max(e.slowTimer, slot.slowDuration || 2.0);
+          }
+          cleaved++;
+          if (cleaved >= 6) break;
+        }
+      }
+      this.spawnShockRing(tx, tz, 1.9, def.projectileColor);
+    }
+
     unit.recoil = 1.0;
 
     if (unit.unitId.includes('speakerman')) soundEngine.playShot('sonic');
-    else if (unit.unitId.startsWith('titan_')) soundEngine.playShot('heavy');
+    else if (unit.unitId.startsWith('titan_') || unit.unitId.includes('titan')) soundEngine.playShot('heavy');
     else soundEngine.playShot('laser');
   }
 
   private damageEnemy(enemy: EnemyEntity, dmg: number, sourceUnitUid: string) {
     if (enemy.hp <= 0) return;
-    enemy.hp -= dmg;
+    const vuln = enemy.vulnerabilityTimer > 0 ? enemy.vulnerabilityMultiplier : 1.0;
+    const actualDmg = dmg * vuln;
+    enemy.hp -= actualDmg;
     enemy.hitFlashTimer = 0.09;
 
     const source = this.placedUnits.find((u) => u.uid === sourceUnitUid);
     if (source) {
-      source.totalDamageDealt += dmg;
+      source.totalDamageDealt += actualDmg;
     }
 
     if (enemy.hp <= 0) {
@@ -2688,13 +3200,30 @@ export class ThreeEngine {
       this.cash += def.rewardCash;
       this.earnedCoins += def.rewardCoins;
       this.kills += 1;
-      this.spawnBurst(
-        enemy.rig.group.position.x,
-        0.7,
-        enemy.rig.group.position.z,
-        enemy.type === 'boss' ? 0xfacc15 : 0xf8fafc,
-        enemy.type === 'boss' ? 14 : 6,
-      );
+      const ex = enemy.rig.group.position.x;
+      const ez = enemy.rig.group.position.z;
+      if (enemy.type === 'frost_skull_boss') {
+        // Massive Frost Skull Boss death explosion VFX!
+        this.spawnNova(ex, 1.8, ez, 8.5, 0x38bdf8, 0xffffff, 1.15, 0);
+        this.spawnNova(ex, 2.5, ez, 6.2, 0x0ea5e9, 0xfef08a, 1.0, 0.08);
+        this.spawnBeam(ex, ez, 2.4, 0x38bdf8, 0xffffff, 1.1, 0);
+        this.spawnShockRing(ex, ez, 12.0, 0x38bdf8);
+        this.spawnShockRing(ex, ez, 9.0, 0xffffff);
+        this.spawnShockRing(ex, ez, 6.0, 0xfacc15);
+        this.spawnBurst(ex, 1.8, ez, 0x38bdf8, 22);
+        this.spawnBurst(ex, 1.8, ez, 0xffffff, 16);
+        this.cameraShakeTimer = 0.75;
+        this.cameraShakeStrength = 0.6;
+        soundEngine.playBossSkill();
+      } else {
+        this.spawnBurst(
+          ex,
+          0.7,
+          ez,
+          enemy.type === 'boss' ? 0xfacc15 : 0xf8fafc,
+          enemy.type === 'boss' ? 14 : 6,
+        );
+      }
       soundEngine.playFlushDefeat();
     }
   }
@@ -2911,6 +3440,47 @@ export class ThreeEngine {
     (slot.trailMesh.material as THREE.MeshBasicMaterial).color.setHex(coreColor);
     (slot.trailMesh.material as THREE.MeshBasicMaterial).opacity = 0.78;
     slot.group.visible = delay <= 0;
+  }
+
+  private spawnWhiteDragonCleave(
+    sx: number,
+    sz: number,
+    tx: number,
+    tz: number,
+    maxRadius: number,
+  ) {
+    const slot = this.whiteDragonCleavePool.find((w) => !w.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 1.65;
+    slot.maxRadius = maxRadius;
+    slot.startX = sx;
+    slot.startZ = sz;
+    slot.targetX = tx;
+    slot.targetZ = tz;
+    slot.dirAngle = Math.atan2(tx - sx, tz - sz);
+
+    slot.group.position.set(0, 0, 0);
+    slot.seaSealMesh.position.set(tx, 0.12, tz);
+    slot.seaSealMesh.scale.setScalar(0.35);
+    (slot.seaSealMesh.material as THREE.MeshBasicMaterial).opacity = 0.98;
+
+    slot.cleaveArcMesh.position.set(tx, 0.55, tz);
+    slot.cleaveArcMesh.rotation.set(-Math.PI / 2, 0, slot.dirAngle);
+    slot.cleaveArcMesh.scale.setScalar(0.35);
+    (slot.cleaveArcMesh.material as THREE.MeshBasicMaterial).opacity = 0.98;
+
+    const midX = (sx + tx) * 0.5;
+    const midZ = (sz + tz) * 0.5;
+    slot.leftWaveWall.position.set(midX, 0, midZ);
+    slot.leftWaveWall.rotation.y = slot.dirAngle;
+    slot.rightWaveWall.position.set(midX, 0, midZ);
+    slot.rightWaveWall.rotation.y = slot.dirAngle;
+
+    slot.dragonDiveGroup.position.set(sx, 2.2, sz);
+    slot.dragonDiveGroup.scale.setScalar(1.0);
+    slot.group.visible = true;
   }
 
   private activateSoTanForm2(unit: PlacedUnitEntity) {
@@ -3207,6 +3777,71 @@ export class ThreeEngine {
       this.spawnBurst(tx, 1.9, tz, 0xfde047, 20);
       this.spawnBurst(tx, 1.9, tz, 0xf8fafc, 16);
       this.spawnBurst(tx, 1.7, tz, 0xc084fc, 14);
+    } else if (effectType === 'white_dragon_sea_cleave') {
+      // Phase 1: Bạch Long Khởi Hải — 3D White Dragon skyward dive + parting tidal walls + ocean seal
+      this.spawnWhiteDragonCleave(unit.x, unit.z, tx, tz, r);
+      this.spawnDivineMandala(tx, tz, r * 1.45, 1.55);
+      this.spawnTaiChiDomain(unit.x, unit.z, 4.6, 1.3);
+
+      // Phase 2: Long Hồn Đoạn Hải — Central soaring azure-white sky pillar + 6 twin sea-parting corridor pillars
+      this.spawnBeam(tx, tz, r * 0.54, 0x38bdf8, 0xffffff, 1.18, 0.18);
+      const dirX = tx - unit.x;
+      const dirZ = tz - unit.z;
+      const len = Math.max(0.1, Math.hypot(dirX, dirZ));
+      const nx = dirX / len;
+      const nz = dirZ / len;
+      const px = -nz;
+      const pz = nx;
+      for (let i = 1; i <= 3; i++) {
+        const stepDist = (len * i) / 3.4;
+        const lateral = 1.9 + i * 0.75;
+        const delay = 0.08 + i * 0.07;
+        const lx = unit.x + nx * stepDist + px * lateral;
+        const lz = unit.z + nz * stepDist + pz * lateral;
+        const rx = unit.x + nx * stepDist - px * lateral;
+        const rz = unit.z + nz * stepDist - pz * lateral;
+        this.spawnBeam(lx, lz, r * 0.24, 0x7dd3fc, 0xf8fafc, 0.72, delay);
+        this.spawnBeam(rx, rz, r * 0.24, 0x0ea5e9, 0xf8fafc, 0.72, delay);
+        this.spawnShockRing(lx, lz, r * 0.42, 0xe0f2fe);
+        this.spawnShockRing(rx, rz, r * 0.42, 0x38bdf8);
+      }
+
+      // Phase 3: Vạn Triều Trảm — Multi-angle silver-white & ocean-azure crescent slashes + twin novas
+      this.spawnNova(tx, 1.35, tz, r * 0.92, 0x38bdf8, 0xffffff, 0.95, 0.22);
+      this.spawnNova(tx, 2.05, tz, r * 0.62, 0xe0f2fe, 0xfde047, 0.85, 0.3);
+      this.spawnSlashArc(tx, 1.2, tz, r * 1.24, 0xf8fafc, 0.35, -0.45, 24, 0.14);
+      this.spawnSlashArc(tx, 1.7, tz, r * 1.12, 0x38bdf8, -0.35, 0.45, -24, 0.18);
+      this.spawnSlashArc(tx, 0.9, tz, r * 1.28, 0x7dd3fc, Math.PI / 2, 0, 18, 0.24);
+      this.spawnSlashArc(tx, 2.2, tz, r * 0.88, 0xfde047, 0.55, 0.3, -20, 0.28);
+      this.spawnSlashArc(tx, 1.45, tz, r * 1.0, 0xffffff, Math.PI / 2, 0, -22, 0.34);
+
+      // Phase 4: Bạch Long Chấn Hải — 4 Dragon Spirit Pearl Strikes + 4 Shockrings + Sea Foam Bursts
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + 0.35;
+        const sx = unit.x + Math.cos(ang) * 2.2;
+        const sz = unit.z + Math.sin(ang) * 2.2;
+        this.spawnBeastStrike(
+          sx,
+          2.6,
+          sz,
+          tx + Math.cos(ang + 1.1) * (r * 0.18),
+          1.1,
+          tz + Math.sin(ang + 1.1) * (r * 0.18),
+          i % 2 === 0 ? 0xf8fafc : 0x38bdf8,
+          0xfde047,
+          0.06 + i * 0.06,
+          i % 2 === 0 ? 1.4 : -1.4,
+        );
+      }
+
+      this.spawnShockRing(tx, tz, r * 1.48, 0x38bdf8);
+      this.spawnShockRing(tx, tz, r * 1.16, 0xf8fafc);
+      this.spawnShockRing(tx, tz, r * 0.84, 0x7dd3fc);
+      this.spawnShockRing(unit.x, unit.z, 4.8, 0xe0f2fe);
+
+      this.spawnBurst(tx, 1.6, tz, 0xf8fafc, 16);
+      this.spawnBurst(tx, 1.6, tz, 0x38bdf8, 16);
+      this.spawnBurst(tx, 1.8, tz, 0xfde047, 10);
     } else if (effectType === 'divine_trinity') {
       // Phase 1: Thái Cực Vô Địch + Divine Lotus Mandala counter-rotating realms on ground
       this.spawnTaiChiDomain(tx, tz, r * 1.25, 1.35);
@@ -3345,6 +3980,26 @@ export class ThreeEngine {
         this.spawnShockRing(bx, bz, r * 0.72, primaryColor);
       }
       this.spawnBurst(tx, 1.0, tz, secondaryColor, 20);
+    } else if (effectType === 'blizzard') {
+      this.spawnBeam(tx, tz, r * 0.45, 0x38bdf8, 0xffffff, 1.0, 0);
+      this.spawnNova(tx, 1.2, tz, r * 0.85, 0x38bdf8, 0xe0f2fe, 0.85, 0.05);
+      this.spawnShockRing(tx, tz, r * 1.15, 0x7dd3fc);
+      this.spawnShockRing(tx, tz, r * 0.75, 0xffffff);
+      this.spawnSlashArc(tx, 1.4, tz, r * 0.95, 0x38bdf8, Math.PI / 2, 0, 14, 0);
+      this.spawnBurst(tx, 1.5, tz, 0xe0f2fe, 24);
+    } else if (effectType === 'chrono_overwind') {
+      this.spawnDivineMandala(tx, tz, r * 1.1, 1.1);
+      this.spawnBeam(unit.x, unit.z, 1.5, 0xfacc15, 0x38bdf8, 0.8, 0);
+      this.spawnShockRing(tx, tz, r, 0xfacc15);
+      this.spawnShockRing(unit.x, unit.z, 9.5, 0x38bdf8);
+      this.spawnSlashArc(tx, 1.1, tz, r * 0.85, 0xfacc15, Math.PI / 2, 0, 18, 0);
+      this.spawnBurst(tx, 1.3, tz, 0xfde047, 20);
+    } else if (effectType === 'gift_bomb' || effectType === 'frost_line') {
+      this.spawnNova(tx, 0.9, tz, r * 0.68, primaryColor, secondaryColor, 0.65, 0);
+      this.spawnShockRing(tx, tz, r, primaryColor);
+      this.spawnShockRing(tx, tz, r * 0.65, secondaryColor);
+      this.spawnBurst(tx, 1.1, tz, primaryColor, 16);
+      this.spawnBurst(tx, 1.1, tz, secondaryColor, 12);
     } else {
       // beam
       this.spawnBeam(tx, tz, r * 0.36, primaryColor, secondaryColor, 0.58, 0);
@@ -3400,7 +4055,43 @@ export class ThreeEngine {
           enemy.slowAmount = Math.max(enemy.slowAmount, variant.slowFactor);
           enemy.slowTimer = Math.max(enemy.slowTimer, variant.slowDuration);
         }
+        if (variant.vulnerabilityBonus) {
+          enemy.vulnerabilityMultiplier = Math.max(
+            enemy.vulnerabilityMultiplier,
+            1 + variant.vulnerabilityBonus,
+          );
+          enemy.vulnerabilityTimer = Math.max(enemy.vulnerabilityTimer, variant.durationSec || 8);
+        }
         hitCount++;
+      }
+    }
+
+    // Titan Yeti TV Man's "Blizzard": persistent 20-second Arctic Snowstorm!
+    if (variant.effectType === 'blizzard') {
+      const durationSec = variant.durationSec || 20;
+      this.activeBlizzards.push({
+        x: tx,
+        z: tz,
+        radius: variant.aoeRadius,
+        remainingSec: durationSec,
+        tickTimer: 0.5,
+        vfxTimer: 0.4,
+        damagePerTick: Math.max(15000, Math.round(damage * 0.14)),
+        freezeNonBossSec: variant.freezeNonBossSec || 4.0,
+        bossSlowFactor: variant.bossSlowFactor || 0.75,
+        vulnerabilityBonus: variant.vulnerabilityBonus || 0.25,
+        sourceUnitUid: unit.uid,
+      });
+    }
+
+    // Titan Clockmaker's "Chrono Overwind": slows enemies 50% for 8s + hastens allied spawners & units!
+    if (variant.effectType === 'chrono_overwind') {
+      const boostDur = variant.spawnerBoostSec || 8.0;
+      for (const ally of this.placedUnits) {
+        if (Math.hypot(ally.x - unit.x, ally.z - unit.z) <= 11.5) {
+          ally.hasteTimer = Math.max(ally.hasteTimer, boostDur);
+          ally.hasteFactor = Math.max(ally.hasteFactor, 1.75);
+        }
       }
     }
 
@@ -3513,6 +4204,7 @@ export class ThreeEngine {
   private detectLobbyZone(): LobbyZoneId {
     const x = this.commanderPos.x;
     const z = this.commanderPos.z;
+    if (Math.hypot(x - 10.5, z - -10.5) < 4.2) return 'christmas_gacha';
     if (Math.hypot(x - 0, z - -14.5) < 4.5) return 'gacha';
     if (Math.hypot(x - -14.5, z - 0) < 5.5) return 'armory';
     if (Math.hypot(x - 14.5, z - 0) < 4.5) return 'online';
@@ -3910,6 +4602,79 @@ export class ThreeEngine {
         (bs.trailMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.76;
       }
     }
+
+    for (const wd of this.whiteDragonCleavePool) {
+      if (!wd.active) continue;
+      wd.age += realDt;
+      const t = wd.age / wd.maxAge;
+      if (t >= 1) {
+        wd.active = false;
+        wd.group.visible = false;
+      } else {
+        const easeOut = 1 - Math.pow(1 - t, 3);
+        const fade = t > 0.72 ? (1 - t) / 0.28 : 1;
+
+        // Expanding White Dragon Ocean Seal
+        wd.seaSealMesh.scale.setScalar(0.35 + easeOut * wd.maxRadius * 1.25);
+        wd.seaSealMesh.rotation.z -= realDt * 2.6;
+        (wd.seaSealMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.96;
+
+        // Sweeping Ocean-Cleaving Silver Crescent Blade
+        wd.cleaveArcMesh.scale.setScalar(0.4 + easeOut * wd.maxRadius * 1.35);
+        wd.cleaveArcMesh.rotation.z += realDt * 7.5;
+        (wd.cleaveArcMesh.material as THREE.MeshBasicMaterial).opacity = fade * 0.95;
+
+        // Twin Ocean Wave Walls Parting Left & Right ("Đoạn Hải")
+        const midX = (wd.startX + wd.targetX) * 0.5;
+        const midZ = (wd.startZ + wd.targetZ) * 0.5;
+        const perpX = -Math.cos(wd.dirAngle);
+        const perpZ = Math.sin(wd.dirAngle);
+        const partDist = 1.4 + easeOut * (wd.maxRadius * 0.72);
+        wd.leftWaveWall.position.set(midX + perpX * partDist, 0, midZ + perpZ * partDist);
+        wd.rightWaveWall.position.set(midX - perpX * partDist, 0, midZ - perpZ * partDist);
+        const wallScaleY = t < 0.25 ? t / 0.25 : 1 - (t - 0.25) * 0.55;
+        wd.leftWaveWall.scale.set(1, Math.max(0.1, wallScaleY * 1.3), 1.15);
+        wd.rightWaveWall.scale.set(1, Math.max(0.1, wallScaleY * 1.3), 1.15);
+        wd.leftWaveWall.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            ((obj as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = fade * 0.75;
+          }
+        });
+        wd.rightWaveWall.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            ((obj as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = fade * 0.75;
+          }
+        });
+
+        // Soaring 3D White Dragon Arch & Plunge onto Target
+        const diveProgress = Math.min(1, t / 0.58);
+        const archHeight = Math.sin(diveProgress * Math.PI) * 9.5;
+        const curX = THREE.MathUtils.lerp(wd.startX, wd.targetX, diveProgress);
+        const curZ = THREE.MathUtils.lerp(wd.startZ, wd.targetZ, diveProgress);
+        const curY = 2.0 + archHeight;
+        wd.dragonDiveGroup.position.set(curX, curY, curZ);
+
+        const nextP = Math.min(1, diveProgress + 0.06);
+        const nextY = 2.0 + Math.sin(nextP * Math.PI) * 9.5;
+        const lookX = THREE.MathUtils.lerp(wd.startX, wd.targetX, nextP);
+        const lookZ = THREE.MathUtils.lerp(wd.startZ, wd.targetZ, nextP);
+        wd.dragonDiveGroup.lookAt(lookX, Math.max(0.8, nextY), lookZ);
+        wd.dragonDiveGroup.scale.setScalar(1.0 + Math.sin(diveProgress * Math.PI) * 0.45);
+
+        for (let s = 0; s < wd.dragonSegments.length; s++) {
+          const seg = wd.dragonSegments[s];
+          seg.position.x = Math.sin(wd.age * 14 - s * 0.8) * 0.42;
+          seg.position.y = (s + 1) * 0.16 + Math.cos(wd.age * 12 - s * 0.7) * 0.2;
+          (seg.material as THREE.MeshBasicMaterial).opacity = fade * (0.95 - s * 0.06);
+        }
+        wd.dragonDiveGroup.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mat = (obj as THREE.Mesh).material as THREE.MeshBasicMaterial;
+            mat.opacity = Math.min(mat.opacity, fade * 0.98);
+          }
+        });
+      }
+    }
   }
 
   private updateBattleSimulation(simDt: number, realDt: number, elapsed: number) {
@@ -3946,7 +4711,7 @@ export class ThreeEngine {
       return;
     }
 
-    if (!this.waveActive && this.autoWave && this.wave > 0 && (this.endlessMode || this.wave < WAVES.length)) {
+    if (!this.waveActive && this.autoWave && this.wave > 0 && (this.endlessMode || this.wave < this.getActiveTotalWaves())) {
       this.autoWaveCountdown -= simDt;
       if (this.autoWaveCountdown <= 0) {
         this.startNextWave();
@@ -3964,6 +4729,46 @@ export class ThreeEngine {
       }
     }
 
+    // Active Blizzard 20-second Arctic Storms
+    for (let bi = this.activeBlizzards.length - 1; bi >= 0; bi--) {
+      const bliz = this.activeBlizzards[bi];
+      bliz.remainingSec -= simDt;
+      bliz.tickTimer -= simDt;
+      bliz.vfxTimer -= realDt;
+      if (bliz.vfxTimer <= 0) {
+        bliz.vfxTimer = 0.45;
+        this.spawnShockRing(bliz.x, bliz.z, bliz.radius * 0.9, 0x38bdf8);
+        this.spawnBurst(
+          bliz.x + (Math.random() - 0.5) * bliz.radius,
+          1.4,
+          bliz.z + (Math.random() - 0.5) * bliz.radius,
+          0xe0f2fe,
+          5,
+        );
+      }
+      if (bliz.tickTimer <= 0) {
+        bliz.tickTimer = 0.5;
+        for (const e of this.enemies) {
+          if (e.hp <= 0) continue;
+          const d = Math.hypot(e.rig.group.position.x - bliz.x, e.rig.group.position.z - bliz.z);
+          if (d <= bliz.radius + 0.5) {
+            this.damageEnemy(e, bliz.damagePerTick, bliz.sourceUnitUid);
+            e.vulnerabilityMultiplier = Math.max(e.vulnerabilityMultiplier, 1 + bliz.vulnerabilityBonus);
+            e.vulnerabilityTimer = Math.max(e.vulnerabilityTimer, 1.2);
+            if (ENEMIES[e.type].isBoss) {
+              e.slowAmount = Math.max(e.slowAmount, bliz.bossSlowFactor);
+              e.slowTimer = Math.max(e.slowTimer, 1.2);
+            } else {
+              e.freezeTimer = Math.max(e.freezeTimer, 1.0);
+            }
+          }
+        }
+      }
+      if (bliz.remainingSec <= 0) {
+        this.activeBlizzards.splice(bi, 1);
+      }
+    }
+
     const wps = this.mapConfig.waypoints;
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const enemy = this.enemies[i];
@@ -3977,7 +4782,54 @@ export class ThreeEngine {
         enemy.slowTimer -= simDt;
         if (enemy.slowTimer <= 0) enemy.slowAmount = 0;
       }
-      const effSpeed = enemy.baseSpeed * (1 - enemy.slowAmount);
+      if (enemy.freezeTimer > 0) {
+        enemy.freezeTimer = Math.max(0, enemy.freezeTimer - simDt);
+      }
+      if (enemy.vulnerabilityTimer > 0) {
+        enemy.vulnerabilityTimer -= simDt;
+        if (enemy.vulnerabilityTimer <= 0) enemy.vulnerabilityMultiplier = 1.0;
+      }
+      if (enemy.bossAbilityBannerTimer > 0) {
+        enemy.bossAbilityBannerTimer -= realDt;
+        if (enemy.bossAbilityBannerTimer <= 0) enemy.bossAbilityBanner = null;
+      }
+
+      // Frost Skull Toilet Boss Skills (AoE Ice Freeze & Hammer Slam Stun)
+      if (enemy.type === 'frost_skull_boss') {
+        enemy.bossSkillTimer -= simDt;
+        if (enemy.bossSkillTimer <= 0) {
+          enemy.bossSkillTimer = 11.5;
+          enemy.bossSkillToggle = !enemy.bossSkillToggle;
+          const bx = enemy.rig.group.position.x;
+          const bz = enemy.rig.group.position.z;
+          if (enemy.bossSkillToggle) {
+            enemy.bossAbilityBanner = 'BĂNG GIÁ VĨNH CỬU — Đóng băng tốc đánh Unit xung quanh!';
+            enemy.bossAbilityBannerTimer = 3.5;
+            for (const u of this.placedUnits) {
+              if (Math.hypot(u.x - bx, u.z - bz) <= 10.5) {
+                u.chillTimer = Math.max(u.chillTimer, 4.5);
+              }
+            }
+            this.spawnShockRing(bx, bz, 10.5, 0x38bdf8);
+            this.spawnBurst(bx, 2.0, bz, 0xbae6fd, 16);
+          } else {
+            enemy.bossAbilityBanner = 'BÚA BĂNG NGHIỀN NÁT — Choáng Unit gần Boss!';
+            enemy.bossAbilityBannerTimer = 3.5;
+            for (const u of this.placedUnits) {
+              if (Math.hypot(u.x - bx, u.z - bz) <= 7.5) {
+                u.stunTimer = Math.max(u.stunTimer, 2.4);
+              }
+            }
+            this.spawnNova(bx, 1.5, bz, 7.5, 0x0ea5e9, 0xffffff, 0.7, 0);
+            this.spawnShockRing(bx, bz, 8.0, 0xf43f5e);
+            this.cameraShakeTimer = 0.35;
+            this.cameraShakeStrength = 0.3;
+          }
+          soundEngine.playBossSkill();
+        }
+      }
+
+      const effSpeed = enemy.freezeTimer > 0 ? 0 : enemy.baseSpeed * (1 - enemy.slowAmount);
 
       const targetWp = wps[enemy.waypointIndex];
       if (targetWp) {
@@ -4002,7 +4854,8 @@ export class ThreeEngine {
 
       if (enemy.waypointIndex >= wps.length) {
         const dmg = Math.round(
-          ENEMIES[enemy.type].damageToBase * getEndlessDamageMultiplier(this.wave),
+          ENEMIES[enemy.type].damageToBase *
+            (this.isChristmasMap() ? 1 : getEndlessDamageMultiplier(this.wave)),
         );
         this.baseHp = Math.max(0, this.baseHp - dmg);
         soundEngine.playBaseHit();
@@ -4013,8 +4866,12 @@ export class ThreeEngine {
           this.status = 'gameover';
           const unbanked = Math.max(0, this.earnedCoins - this.bankedCoins);
           this.bankedCoins = this.earnedCoins;
+          const reached = Math.max(0, this.wave - 1);
+          this.earnedCandy = this.isChristmasMap()
+            ? Math.min(490, reached * CHRISTMAS_PARTIAL_CANDY_PER_WAVE)
+            : 0;
           this.showAnnouncement('TRỤ CHÍNH ĐÃ THẤT THỦ!', 5);
-          this.callbacks.onBattleEndReward(unbanked, Math.max(0, this.wave - 1), false, 0);
+          this.callbacks.onBattleEndReward(unbanked, reached, false, 0);
           this.emitBattleSnapshot(true);
           return;
         }
@@ -4029,7 +4886,7 @@ export class ThreeEngine {
       }
 
       const ratio = Math.max(0, enemy.hp / enemy.maxHp);
-      enemy.rig.hpBarFill.scale.x = Math.max(0.001, ratio * Math.min(1.6, ENEMIES[enemy.type].scale));
+      enemy.rig.hpBarFill.scale.x = Math.max(0.001, ratio * Math.min(1.85, ENEMIES[enemy.type].scale));
       enemy.rig.hpBarGroup.quaternion.copy(this.camera.quaternion);
       enemy.rig.hpBarGroup.rotateY(-enemy.rig.group.rotation.y);
 
@@ -4045,7 +4902,9 @@ export class ThreeEngine {
 
     if (this.waveActive && this.spawnQueue.length === 0 && this.enemies.length === 0) {
       this.waveActive = false;
-      const waveCfg = generateEndlessWaveConfig(this.wave);
+      const waveCfg = this.isChristmasMap()
+        ? generateChristmasWaveConfig(this.wave)
+        : generateEndlessWaveConfig(this.wave);
       this.cash += waveCfg.clearCashBonus;
       this.earnedCoins += waveCfg.clearCoinBonus;
       const incrementalCoins = Math.max(0, this.earnedCoins - this.bankedCoins);
@@ -4054,13 +4913,16 @@ export class ThreeEngine {
 
       this.callbacks.onWaveCleared?.(this.wave, incrementalCoins, this.endlessMode);
 
-      if (!this.endlessMode && this.wave >= WAVES.length) {
+      if (!this.endlessMode && this.wave >= this.getActiveTotalWaves()) {
         this.status = 'victory';
         this.earnedGems = this.mapConfig.winGemsReward;
+        this.earnedCandy = this.isChristmasMap() ? CHRISTMAS_WIN_CANDY : 0;
         this.showAnnouncement(
-          this.earnedGems > 0
-            ? `CHIẾN THẮNG TỬ ĐỊA! NHẬN +${this.earnedGems} GEMS!`
-            : 'CHIẾN THẮNG! ĐÃ ĐÁNH BẠI TOÀN BỘ SKIBIDI!',
+          this.isChristmasMap()
+            ? `ĐÁNH BẠI FROST SKULL TOILET WAVE 50! NHẬN +${CHRISTMAS_WIN_CANDY} CANDY CHRISTMAS & +${this.earnedGems} GEMS!`
+            : this.earnedGems > 0
+              ? `CHIẾN THẮNG TỬ ĐỊA! NHẬN +${this.earnedGems} GEMS!`
+              : 'CHIẾN THẮNG! ĐÃ ĐÁNH BẠI TOÀN BỘ SKIBIDI!',
           6,
         );
         this.callbacks.onBattleEndReward(0, this.wave, true, this.earnedGems);
@@ -4107,6 +4969,28 @@ export class ThreeEngine {
         unit.rig.auraBase.rotation.z = elapsed * 0.75;
       } else if (unit.unitId === 'truong_sinh_dieu_de') {
         unit.rig.auraBase.rotation.z = -elapsed * 0.95;
+      } else if (unit.unitId === 'long_dieu_thien') {
+        unit.rig.auraBase.rotation.z = elapsed * 1.15;
+        if (unit.rig.whiteDragonSegments) {
+          for (let s = 0; s < unit.rig.whiteDragonSegments.length; s++) {
+            const seg = unit.rig.whiteDragonSegments[s];
+            const bx = (seg.userData.baseX as number) ?? seg.position.x;
+            const by = (seg.userData.baseY as number) ?? seg.position.y;
+            const bz = (seg.userData.baseZ as number) ?? seg.position.z;
+            seg.position.x = bx + Math.sin(elapsed * 2.6 - s * 0.55) * (s === 0 ? 0.05 : 0.08);
+            seg.position.y = by + Math.cos(elapsed * 3.1 - s * 0.6) * (s === 0 ? 0.09 : 0.06);
+            seg.position.z = bz + Math.sin(elapsed * 2.2 - s * 0.45) * 0.04;
+            if (s === 0) {
+              seg.rotation.y = Math.sin(elapsed * 1.7) * 0.16;
+              seg.rotation.x = Math.sin(elapsed * 2.4) * 0.08;
+            }
+          }
+        }
+        if (unit.rig.whiteDragonPearl) {
+          unit.rig.whiteDragonPearl.position.x = -0.36 + Math.cos(elapsed * 2.8) * 0.12;
+          unit.rig.whiteDragonPearl.position.y = 2.02 + Math.sin(elapsed * 3.4) * 0.11;
+          unit.rig.whiteDragonPearl.rotation.y = elapsed * 2.5;
+        }
       } else if (unit.unitId === 'so_tan') {
         unit.rig.auraBase.rotation.z = elapsed * (unit.form2Active ? 2.4 : 1.2);
         if (unit.form2Active && unit.rig.wingLeft && unit.rig.wingRight) {
@@ -4126,14 +5010,55 @@ export class ThreeEngine {
         }
       }
 
+      if (unit.stunTimer > 0) unit.stunTimer = Math.max(0, unit.stunTimer - simDt);
+      if (unit.chillTimer > 0) unit.chillTimer = Math.max(0, unit.chillTimer - simDt);
+      if (unit.hasteTimer > 0) {
+        unit.hasteTimer -= simDt;
+        if (unit.hasteTimer <= 0) unit.hasteFactor = 1.0;
+      }
+
       const distCmd = Math.hypot(unit.x - this.commanderPos.x, unit.z - this.commanderPos.z);
       unit.buffed = distCmd <= 4.5;
 
+      const uDef = UNITS[unit.unitId];
       const stats = getUnitStatsAtLevel(unit.unitId, unit.level, unit.maxLevelCap);
+      const chillMult = unit.chillTimer > 0 ? 0.55 : 1.0;
+      const hasteMult = unit.hasteTimer > 0 ? unit.hasteFactor : 1.0;
       const hasCustomCd = unit.customCooldownSec !== null && unit.customCooldownSec > 0;
       const effectiveRate = hasCustomCd
-        ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1.0)
-        : stats.fireRate * (unit.buffed ? 1.15 : 1.0);
+        ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult
+        : stats.fireRate * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult;
+
+      // Farm unit passive cash generation during active wave
+      if (uDef.isFarm && this.waveActive && unit.stunTimer <= 0) {
+        unit.farmTimer -= simDt * hasteMult;
+        if (unit.farmTimer <= 0) {
+          unit.farmTimer = 6.5;
+          const farmCash = 40 + (unit.level - 1) * 30;
+          this.cash += farmCash;
+          this.spawnBurst(unit.x, 1.5, unit.z, 0xfacc15, 6);
+        }
+      }
+
+      // Spawner unit allied clockwork lane strike
+      if (uDef.isSpawner && this.waveActive && unit.stunTimer <= 0) {
+        unit.spawnerTimer -= simDt * hasteMult;
+        if (unit.spawnerTimer <= 0 && this.enemies.length > 0) {
+          unit.spawnerTimer = 7.5;
+          const lead = this.enemies[0];
+          const lx = lead.rig.group.position.x;
+          const lz = lead.rig.group.position.z;
+          this.spawnShockRing(lx, lz, 4.2, 0xfacc15);
+          this.spawnBurst(lx, 1.0, lz, 0x38bdf8, 10);
+          for (const e of this.enemies) {
+            if (Math.hypot(e.rig.group.position.x - lx, e.rig.group.position.z - lz) <= 4.4) {
+              this.damageEnemy(e, stats.damage * 1.35, unit.uid);
+              e.slowAmount = Math.max(e.slowAmount, 0.35);
+              e.slowTimer = Math.max(e.slowTimer, 2.5);
+            }
+          }
+        }
+      }
 
       if (unit.cooldown > 0) {
         unit.cooldown -= simDt;
@@ -4150,6 +5075,8 @@ export class ThreeEngine {
         }
       }
       unit.skillCooldown = unit.skillCooldowns[0] ?? unit.skillCooldown;
+
+      if (unit.stunTimer > 0) continue;
 
       let bestTarget: EnemyEntity | null = null;
       let bestScore = -Infinity;
@@ -4364,18 +5291,36 @@ export class ThreeEngine {
     if (!force && now - this.lastSnapshotEmit < 150) return;
     this.lastSnapshotEmit = now;
 
+    const bossEnemy =
+      this.enemies.find((e) => e.hp > 0 && ENEMIES[e.type].isBoss) || null;
+    const activeBoss = bossEnemy
+      ? {
+          name: ENEMIES[bossEnemy.type].name,
+          hp: Math.max(0, Math.round(bossEnemy.hp)),
+          maxHp: bossEnemy.maxHp,
+          abilityBanner: bossEnemy.bossAbilityBanner,
+          slowedPct: Math.round((bossEnemy.freezeTimer > 0 ? 1 : bossEnemy.slowAmount) * 100),
+          vulnerablePct:
+            bossEnemy.vulnerabilityTimer > 0
+              ? Math.round((bossEnemy.vulnerabilityMultiplier - 1) * 100)
+              : 0,
+        }
+      : null;
+
     this.callbacks.onBattleSnapshot({
       status: this.status,
       cash: this.cash,
       baseHp: this.baseHp,
       maxBaseHp: this.maxBaseHp,
       wave: this.wave,
-      totalWaves: WAVES.length,
+      totalWaves: this.getActiveTotalWaves(),
       endlessMode: this.endlessMode,
+      christmasMode: this.isChristmasMap(),
       waveActive: this.waveActive,
       enemiesRemaining: this.enemies.length + this.spawnQueue.length,
       earnedCoins: this.earnedCoins,
       earnedGems: this.earnedGems,
+      earnedCandy: this.earnedCandy,
       kills: this.kills,
       speedMultiplier: this.speedMultiplier,
       autoWave: this.autoWave,
@@ -4391,6 +5336,7 @@ export class ThreeEngine {
         heal_citadel: Number(this.spellCooldowns.heal_citadel.toFixed(1)),
       },
       commanderBuffActive: this.placedUnits.some((u) => u.buffed),
+      activeBoss,
       announcement: this.announcement,
       lastSkillBanner: this.lastSkillBanner,
       isOnlineMatch: this.isOnlineMatch,
@@ -4441,6 +5387,27 @@ export class ThreeEngine {
         this.lobbyPedestalUnits.forEach((u, idx) => {
           u.position.y = 0.28 + Math.sin(elapsed * 2 + idx) * 0.04;
         });
+        this.lobbyPedestalRigs.forEach((rig, idx) => {
+          rig.auraBase.rotation.z = elapsed * (idx % 2 === 0 ? 0.9 : -0.9);
+          if (rig.whiteDragonSegments) {
+            for (let s = 0; s < rig.whiteDragonSegments.length; s++) {
+              const seg = rig.whiteDragonSegments[s];
+              const bx = (seg.userData.baseX as number) ?? seg.position.x;
+              const by = (seg.userData.baseY as number) ?? seg.position.y;
+              seg.position.x = bx + Math.sin(elapsed * 2.4 - s * 0.55) * 0.06;
+              seg.position.y = by + Math.cos(elapsed * 2.8 - s * 0.6) * 0.06;
+            }
+          }
+          if (rig.whiteDragonPearl) {
+            rig.whiteDragonPearl.position.x = -0.36 + Math.cos(elapsed * 2.6) * 0.12;
+            rig.whiteDragonPearl.position.y = 2.02 + Math.sin(elapsed * 3.1) * 0.1;
+          }
+        });
+        this.lobbyTwinkleBulbs.forEach((bulb, idx) => {
+          const mat = bulb.material as THREE.MeshStandardMaterial;
+          mat.emissiveIntensity = 0.55 + 0.65 * Math.sin(elapsed * 4.5 + idx * 0.9);
+        });
+        this.updateSnowPoints(this.lobbySnowPoints, dt, 56);
         if (this.lobbyRelicAnchor) {
           this.lobbyRelicAnchor.rotation.y = elapsed * 0.7;
         }
@@ -4448,6 +5415,7 @@ export class ThreeEngine {
           mixer.update(dt);
         }
       } else {
+        this.updateSnowPoints(this.battleSnowPoints, dt, 44);
         const simDt = dt * this.speedMultiplier;
         const subSteps =
           this.status === 'paused' || this.status === 'victory' || this.status === 'gameover'

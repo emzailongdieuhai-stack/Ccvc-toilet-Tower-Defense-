@@ -1,5 +1,11 @@
 import crypto from 'crypto';
 import {
+  CHRISTMAS_CRATES,
+  CHRISTMAS_PARTIAL_CANDY_PER_WAVE,
+  CHRISTMAS_PASS_TIERS,
+  CHRISTMAS_SHOP_ITEMS,
+  CHRISTMAS_TOTAL_WAVES,
+  CHRISTMAS_WIN_CANDY,
   DAILY_CHECKIN_GEMS,
   DAILY_GEMS_CAP,
   GACHA_COST_MULTI,
@@ -11,6 +17,7 @@ import {
   HELL_MAP_WIN_GEMS,
   MAX_UNIT_LEVEL,
   RARITY_META,
+  rollChristmasCrateUnit,
   rollGachaUnit,
   SPELLS,
   UNIT_LIST,
@@ -22,6 +29,13 @@ import {
   AuditLogCategory,
   AuditLogPage,
   AuditLogRecord,
+  CandyLogRecord,
+  CandyWalletSnapshot,
+  ChristmasCrateType,
+  ChristmasLeaderboardEntry,
+  ChristmasPassState,
+  ChristmasRollRecord,
+  ChristmasRollResponse,
   CoinRandomResponse,
   GachaResultItem,
   InventoryItemRecord,
@@ -79,6 +93,15 @@ export type TradeStoreEvent = {
 interface InternalWallet {
   playerId: string;
   coins: number;
+  candy: number;
+  totalCandyEarned: number;
+  totalCandySpent: number;
+  christmasBestWave: number;
+  christmasWins: number;
+  christmasUpdatedAt: number;
+  christmasPassPoints: number;
+  christmasClaimedTiers: Set<number>;
+  christmasPurchasedShop: Set<UnitId>;
   gemsAvailable: number;
   gemsFrozen: number;
   dailyEarned: number;
@@ -215,6 +238,20 @@ export class TradeStore {
 
   // Coin Random idempotency cache: `${playerId}:${key}` -> response
   private coinRandomCache = new Map<string, CoinRandomResponse>();
+
+  // Christmas Event storage & idempotency caches
+  private candyLogs: CandyLogRecord[] = [];
+  private christmasRollHistory: ChristmasRollRecord[] = [];
+  private christmasRollCache = new Map<string, ChristmasRollResponse>();
+  private candyAdjustCache = new Map<
+    string,
+    {
+      candyWallet: CandyWalletSnapshot;
+      wallet: WalletSnapshot;
+      amountDelta: number;
+      deduplicated: boolean;
+    }
+  >();
 
   // Hidden Admin auth & rate limit state
   private adminSessions = new Map<string, InternalAdminSession>();
@@ -380,6 +417,15 @@ export class TradeStore {
       wallet = {
         playerId,
         coins: INITIAL_PLAYER_COINS,
+        candy: 0,
+        totalCandyEarned: 0,
+        totalCandySpent: 0,
+        christmasBestWave: 0,
+        christmasWins: 0,
+        christmasUpdatedAt: Date.now(),
+        christmasPassPoints: 0,
+        christmasClaimedTiers: new Set<number>(),
+        christmasPurchasedShop: new Set<UnitId>(),
         gemsAvailable: 0,
         gemsFrozen: 0,
         dailyEarned: 0,
@@ -1075,6 +1121,7 @@ export class TradeStore {
     return {
       playerId: w.playerId,
       coins: w.coins,
+      candy: w.candy,
       gemsAvailable: w.gemsAvailable,
       gemsFrozen: w.gemsFrozen,
       dailyEarned: w.dailyEarned,
@@ -1083,6 +1130,26 @@ export class TradeStore {
       nextUnitIndex: w.nextUnitIndex,
       version: w.version,
       spells: { ...w.spells },
+    };
+  }
+
+  private toCandyWalletSnapshot(w: InternalWallet): CandyWalletSnapshot {
+    return {
+      playerId: w.playerId,
+      candyBalance: w.candy,
+      totalCandyEarned: w.totalCandyEarned,
+      totalCandySpent: w.totalCandySpent,
+      christmasBestWave: w.christmasBestWave,
+      christmasWins: w.christmasWins,
+      updatedAt: w.christmasUpdatedAt,
+    };
+  }
+
+  private toChristmasPassState(w: InternalWallet): ChristmasPassState {
+    return {
+      points: w.christmasPassPoints,
+      claimedTiers: Array.from(w.christmasClaimedTiers).sort((a, b) => a - b),
+      purchasedShopUnits: Array.from(w.christmasPurchasedShop),
     };
   }
 
@@ -1313,6 +1380,12 @@ export class TradeStore {
         }
       }
 
+      if (ticket.mapId === 'christmas_wonderland') {
+        wallet.christmasPassPoints += 15;
+        wallet.christmasBestWave = Math.max(wallet.christmasBestWave, cleanWave);
+        wallet.christmasUpdatedAt = Date.now();
+      }
+
       const now = Date.now();
       const meta = this.playerMeta.get(playerId);
       if (meta && cleanWave > meta.bestWave) {
@@ -1368,7 +1441,12 @@ export class TradeStore {
     won: boolean,
     waveReached = 0,
     unbankedCoins = 0,
-  ): Promise<{ gemsAwarded: number; coinsAwarded: number; wallet: WalletSnapshot }> {
+  ): Promise<{
+    gemsAwarded: number;
+    coinsAwarded: number;
+    candyAwarded: number;
+    wallet: WalletSnapshot;
+  }> {
     return this.withPlayerLock(playerId, () => {
       const wallet = this.ensureWallet(playerId);
       const ticket = this.matchTickets.get(matchToken);
@@ -1386,6 +1464,7 @@ export class TradeStore {
       ticket.consumed = true;
       let gemsAwarded = 0;
       let coinsAwarded = 0;
+      let candyAwarded = 0;
 
       const cleanCoins = Math.min(2500, Math.max(0, Math.floor(Number(unbankedCoins) || 0)));
       if (cleanCoins > 0) {
@@ -1437,6 +1516,55 @@ export class TradeStore {
       }
 
       const cleanWave = Math.floor(Number(waveReached) || 0);
+
+      if (ticket.mapId === 'christmas_wonderland') {
+        const clampedWave = Math.max(0, Math.min(CHRISTMAS_TOTAL_WAVES, cleanWave));
+        const isVictory = won && clampedWave >= CHRISTMAS_TOTAL_WAVES;
+        candyAwarded = isVictory
+          ? CHRISTMAS_WIN_CANDY
+          : Math.min(490, clampedWave * CHRISTMAS_PARTIAL_CANDY_PER_WAVE);
+
+        if (isVictory) {
+          wallet.christmasWins += 1;
+        }
+        wallet.christmasBestWave = Math.max(wallet.christmasBestWave, clampedWave);
+        wallet.christmasPassPoints += isVictory ? 500 : clampedWave * 10;
+        wallet.christmasUpdatedAt = Date.now();
+
+        if (candyAwarded > 0) {
+          const candyBefore = wallet.candy;
+          wallet.candy += candyAwarded;
+          wallet.totalCandyEarned += candyAwarded;
+          wallet.version += 1;
+          this.candyLogs.unshift({
+            id: `clg_${crypto.randomBytes(6).toString('hex')}`,
+            playerId,
+            amountDelta: candyAwarded,
+            balanceBefore: candyBefore,
+            balanceAfter: wallet.candy,
+            source: isVictory ? 'christmas_wave50_victory' : 'christmas_wave_partial',
+            requestId: `match_${matchToken}`,
+            timestamp: Date.now(),
+          });
+          this.pushAuditLog({
+            category: 'CANDY',
+            playerId,
+            action: isVictory ? 'CHRISTMAS_WIN_CANDY' : 'CHRISTMAS_WAVE_CANDY',
+            unitInstanceId: null,
+            unitIndex: null,
+            unitId: null,
+            unitName: null,
+            eventTag: 'Christmas',
+            gemsDelta: 0,
+            balanceBefore: candyBefore,
+            balanceAfter: wallet.candy,
+            reason: isVictory
+              ? `Chiến thắng Boss Wave 50 Frost Skull Toilet (+${candyAwarded} Candy Christmas)`
+              : `Tham chiến Christmas Wave ${clampedWave}/${CHRISTMAS_TOTAL_WAVES} (+${candyAwarded} Candy Christmas)`,
+          });
+        }
+      }
+
       let newRecord = false;
       if (cleanWave > 0) {
         const now = Date.now();
@@ -1461,7 +1589,7 @@ export class TradeStore {
 
       const snap = this.toWalletSnapshot(wallet);
       const events: TradeStoreEvent[] = [];
-      if (gemsAwarded > 0 || coinsAwarded > 0) {
+      if (gemsAwarded > 0 || coinsAwarded > 0 || candyAwarded > 0) {
         events.push({
           targetPlayerIds: [playerId],
           event: { type: 'wallet:updated', playerId, wallet: snap },
@@ -1480,7 +1608,7 @@ export class TradeStore {
       if (events.length > 0) {
         this.emitEvents(events);
       }
-      return { gemsAwarded, coinsAwarded, wallet: snap };
+      return { gemsAwarded, coinsAwarded, candyAwarded, wallet: snap };
     });
   }
 
@@ -1546,6 +1674,565 @@ export class TradeStore {
         { targetPlayerIds: [playerId], event: { type: 'wallet:updated', playerId, wallet: snap } },
       ]);
       return snap;
+    });
+  }
+
+  // =========================================================================
+  // --- CHRISTMAS EVENT: CANDY WALLET, RANDOM CRATE, PASS, SHOP & LEADERBOARD
+  // =========================================================================
+
+  public getCandyBalance(playerId: string): {
+    wallet: WalletSnapshot;
+    candyWallet: CandyWalletSnapshot;
+    passState: ChristmasPassState;
+    logs: CandyLogRecord[];
+  } {
+    const wallet = this.ensureWallet(playerId);
+    return {
+      wallet: this.toWalletSnapshot(wallet),
+      candyWallet: this.toCandyWalletSnapshot(wallet),
+      passState: this.toChristmasPassState(wallet),
+      logs: this.candyLogs.filter((l) => l.playerId === playerId).slice(0, 30),
+    };
+  }
+
+  public async adjustCandy(
+    playerId: string,
+    opts: {
+      amount: number;
+      source: string;
+      requestId: string;
+      matchToken?: string;
+      won?: boolean;
+      waveReached?: number;
+      adminId?: string;
+    },
+  ): Promise<{
+    candyWallet: CandyWalletSnapshot;
+    wallet: WalletSnapshot;
+    amountDelta: number;
+    deduplicated: boolean;
+  }> {
+    const cleanReqId = String(opts.requestId || '').trim();
+    if (!cleanReqId || cleanReqId.length < 4 || cleanReqId.length > 96) {
+      throw new TradeError('Thiếu request_id hợp lệ cho giao dịch Candy.', 400, 'INVALID_REQUEST_ID');
+    }
+
+    const cacheKey = `${playerId}:${cleanReqId}`;
+    const cached = this.candyAdjustCache.get(cacheKey);
+    if (cached) {
+      return {
+        ...cached,
+        candyWallet: this.toCandyWalletSnapshot(this.ensureWallet(playerId)),
+        wallet: this.getWallet(playerId),
+        deduplicated: true,
+      };
+    }
+
+    return this.withPlayerLock(playerId, () => {
+      const cachedInLock = this.candyAdjustCache.get(cacheKey);
+      if (cachedInLock) {
+        return {
+          ...cachedInLock,
+          candyWallet: this.toCandyWalletSnapshot(this.ensureWallet(playerId)),
+          wallet: this.getWallet(playerId),
+          deduplicated: true,
+        };
+      }
+
+      const wallet = this.ensureWallet(playerId);
+      const walletBackup = {
+        ...wallet,
+        spells: { ...wallet.spells },
+        christmasClaimedTiers: new Set(wallet.christmasClaimedTiers),
+        christmasPurchasedShop: new Set(wallet.christmasPurchasedShop),
+      };
+
+      try {
+        let delta = Math.trunc(Number(opts.amount));
+        let source = String(opts.source || 'manual').trim().slice(0, 64) || 'manual';
+
+        if (opts.matchToken) {
+          const ticket = this.matchTickets.get(opts.matchToken);
+          if (!ticket || ticket.playerId !== playerId || ticket.mapId !== 'christmas_wonderland') {
+            throw new TradeError('Mã trận Christmas không hợp lệ.', 403, 'INVALID_MATCH_TOKEN');
+          }
+          if (ticket.consumed) {
+            throw new TradeError('Trận Christmas này đã nhận thưởng rồi.', 409, 'MATCH_ALREADY_CLAIMED');
+          }
+          ticket.consumed = true;
+          const wave = Math.max(0, Math.min(CHRISTMAS_TOTAL_WAVES, Math.floor(Number(opts.waveReached) || 0)));
+          const isWin = Boolean(opts.won) && wave >= CHRISTMAS_TOTAL_WAVES;
+          delta = isWin ? CHRISTMAS_WIN_CANDY : Math.min(490, wave * CHRISTMAS_PARTIAL_CANDY_PER_WAVE);
+          source = isWin ? 'christmas_wave50_victory' : 'christmas_wave_partial';
+          if (isWin) wallet.christmasWins += 1;
+          wallet.christmasBestWave = Math.max(wallet.christmasBestWave, wave);
+          wallet.christmasPassPoints += isWin ? 500 : wave * 10;
+        }
+
+        if (!Number.isSafeInteger(delta) || delta === 0) {
+          throw new TradeError('Số lượng Candy thay đổi phải là số nguyên khác 0.', 400, 'INVALID_CANDY_AMOUNT');
+        }
+
+        const before = wallet.candy;
+        const after = before + delta;
+        if (after < 0) {
+          throw new TradeError(
+            `Không đủ Candy Christmas! Cần ${Math.abs(delta)}, hiện có ${before}.`,
+            400,
+            'INSUFFICIENT_CANDY',
+          );
+        }
+
+        wallet.candy = after;
+        if (delta > 0) {
+          wallet.totalCandyEarned += delta;
+          wallet.christmasPassPoints += delta;
+        } else {
+          wallet.totalCandySpent += Math.abs(delta);
+        }
+        wallet.christmasUpdatedAt = Date.now();
+        wallet.version += 1;
+
+        this.candyLogs.unshift({
+          id: `clg_${crypto.randomBytes(6).toString('hex')}`,
+          playerId,
+          amountDelta: delta,
+          balanceBefore: before,
+          balanceAfter: after,
+          source,
+          requestId: cleanReqId,
+          timestamp: Date.now(),
+        });
+        if (this.candyLogs.length > 3000) this.candyLogs.pop();
+
+        this.pushAuditLog({
+          category: 'CANDY',
+          playerId,
+          action: delta > 0 ? 'CANDY_CREDIT' : 'CANDY_DEBIT',
+          unitInstanceId: null,
+          unitIndex: null,
+          unitId: null,
+          unitName: null,
+          eventTag: 'Christmas',
+          gemsDelta: 0,
+          balanceBefore: before,
+          balanceAfter: after,
+          reason: `${opts.adminId ? `[Admin ${opts.adminId}] ` : ''}${source} (${delta > 0 ? '+' : ''}${delta} Candy)`,
+          metadata: { requestId: cleanReqId, source },
+        });
+
+        const wSnap = this.toWalletSnapshot(wallet);
+        const cSnap = this.toCandyWalletSnapshot(wallet);
+        const res = {
+          candyWallet: cSnap,
+          wallet: wSnap,
+          amountDelta: delta,
+          deduplicated: false,
+        };
+        this.candyAdjustCache.set(cacheKey, res);
+        this.emitEvents([
+          { targetPlayerIds: [playerId], event: { type: 'wallet:updated', playerId, wallet: wSnap } },
+        ]);
+        return res;
+      } catch (err) {
+        Object.assign(wallet, walletBackup);
+        throw err;
+      }
+    });
+  }
+
+  public async rollChristmasUnit(
+    playerId: string,
+    crateType: ChristmasCrateType,
+    count: 1 | 5,
+    requestId: string,
+  ): Promise<ChristmasRollResponse> {
+    const cleanReqId = String(requestId || '').trim();
+    if (!cleanReqId || cleanReqId.length < 4 || cleanReqId.length > 96) {
+      throw new TradeError('Thiếu request_id hợp lệ cho lượt quay Christmas.', 400, 'INVALID_REQUEST_ID');
+    }
+    const crate = CHRISTMAS_CRATES[crateType];
+    if (!crate) {
+      throw new TradeError('Loại rương Christmas không hợp lệ (snow | krampus).', 400, 'INVALID_CRATE_TYPE');
+    }
+    if (count !== 1 && count !== 5) {
+      throw new TradeError('Chỉ hỗ trợ quay x1 hoặc x5.', 400, 'INVALID_ROLL_COUNT');
+    }
+
+    const cacheKey = `${playerId}:${cleanReqId}`;
+    const cached = this.christmasRollCache.get(cacheKey);
+    if (cached) {
+      return {
+        ...cached,
+        wallet: this.getWallet(playerId),
+        candyWallet: this.toCandyWalletSnapshot(this.ensureWallet(playerId)),
+        inventory: this.getPlayerInventory(playerId, 120),
+        history: this.getChristmasRollHistory(playerId, 30),
+        deduplicated: true,
+      };
+    }
+
+    const costCandy = count === 5 ? crate.costCandyMulti : crate.costCandySingle;
+
+    return this.withPlayerLock(playerId, () => {
+      const cachedInLock = this.christmasRollCache.get(cacheKey);
+      if (cachedInLock) {
+        return {
+          ...cachedInLock,
+          wallet: this.getWallet(playerId),
+          candyWallet: this.toCandyWalletSnapshot(this.ensureWallet(playerId)),
+          inventory: this.getPlayerInventory(playerId, 120),
+          history: this.getChristmasRollHistory(playerId, 30),
+          deduplicated: true,
+        };
+      }
+
+      const wallet = this.ensureWallet(playerId);
+      if (wallet.candy < costCandy) {
+        throw new TradeError(
+          `Không đủ Candy Christmas! Cần ${costCandy} Candy, hiện có ${wallet.candy} Candy.`,
+          400,
+          'INSUFFICIENT_CANDY',
+        );
+      }
+
+      const walletBackup = {
+        ...wallet,
+        spells: { ...wallet.spells },
+        christmasClaimedTiers: new Set(wallet.christmasClaimedTiers),
+        christmasPurchasedShop: new Set(wallet.christmasPurchasedShop),
+      };
+      const idxBackup = new Set(this.getOwnerIndexSet(playerId));
+      const createdIds: string[] = [];
+
+      try {
+        const ownedBefore = new Set<UnitId>();
+        for (const item of this.inventory.values()) {
+          if (item.ownerId === playerId) ownedBefore.add(item.unitId);
+        }
+
+        const balanceBefore = wallet.candy;
+        wallet.candy = balanceBefore - costCandy;
+        if (wallet.candy < 0 || wallet.candy >= balanceBefore) {
+          throw new TradeError('Phát hiện số dư Candy bất thường.', 500, 'CANDY_INVARIANT_FAILED');
+        }
+        wallet.totalCandySpent += costCandy;
+        wallet.christmasUpdatedAt = Date.now();
+        wallet.version += 1;
+
+        const results: GachaResultItem[] = [];
+        const createdItems: InventoryItemRecord[] = [];
+        const now = Date.now();
+
+        for (let i = 0; i < count; i++) {
+          const rolledId = rollChristmasCrateUnit(crateType);
+          const wasOwned = ownedBefore.has(rolledId);
+          ownedBefore.add(rolledId);
+          const item = this.mintUnitForPlayer(
+            playerId,
+            rolledId,
+            false,
+            1,
+            `Quay ${crate.name} (-${costCandy} Candy / x${count})`,
+            { skipInvariantCheck: true },
+          );
+          createdIds.push(item.instanceId);
+          createdItems.push({ ...item });
+          results.push({
+            unitId: rolledId,
+            isNew: !wasOwned,
+            duplicateCoinBonus: 0,
+          });
+          this.christmasRollHistory.unshift({
+            id: `xroll_${crypto.randomBytes(6).toString('hex')}`,
+            playerId,
+            crateType,
+            unitId: rolledId,
+            unitName: item.name,
+            rarity: item.rarity,
+            unitIndex: item.unitIndex,
+            costCandy: Math.round(costCandy / count),
+            requestId: cleanReqId,
+            timestamp: now,
+          });
+        }
+        if (this.christmasRollHistory.length > 3000) {
+          this.christmasRollHistory.length = 3000;
+        }
+
+        this.assertAntiDupeInvariant(playerId);
+
+        this.candyLogs.unshift({
+          id: `clg_${crypto.randomBytes(6).toString('hex')}`,
+          playerId,
+          amountDelta: -costCandy,
+          balanceBefore,
+          balanceAfter: wallet.candy,
+          source: `roll_${crateType}_x${count}`,
+          requestId: cleanReqId,
+          timestamp: now,
+        });
+
+        this.pushAuditLog({
+          category: 'CANDY',
+          playerId,
+          action: 'CHRISTMAS_RANDOM_ROLL',
+          unitInstanceId: createdItems[0]?.instanceId || null,
+          unitIndex: createdItems.map((c) => c.unitIndex).join(','),
+          unitId: createdItems[0]?.unitId || null,
+          unitName: createdItems.map((c) => c.name).join(', ').slice(0, 120),
+          eventTag: 'Christmas',
+          gemsDelta: 0,
+          balanceBefore,
+          balanceAfter: wallet.candy,
+          reason: `Quay ${crate.name} x${count} (-${costCandy} Candy)`,
+          metadata: { crateType, count, costCandy, requestId: cleanReqId },
+        });
+
+        const wSnap = this.toWalletSnapshot(wallet);
+        const cSnap = this.toCandyWalletSnapshot(wallet);
+        const invSnap = this.getPlayerInventory(playerId, 120);
+        const historySnap = this.getChristmasRollHistory(playerId, 30);
+
+        const response: ChristmasRollResponse = {
+          wallet: wSnap,
+          candyWallet: cSnap,
+          crateType,
+          results,
+          createdItems,
+          inventory: invSnap,
+          history: historySnap,
+          costCandy,
+          balanceBefore,
+          balanceAfter: wallet.candy,
+          deduplicated: false,
+        };
+
+        this.christmasRollCache.set(cacheKey, response);
+        if (this.christmasRollCache.size > 5000) {
+          const firstKey = this.christmasRollCache.keys().next().value;
+          if (firstKey) this.christmasRollCache.delete(firstKey);
+        }
+
+        this.emitEvents([
+          { targetPlayerIds: [playerId], event: { type: 'wallet:updated', playerId, wallet: wSnap } },
+          {
+            targetPlayerIds: [playerId],
+            event: { type: 'inventory:updated', playerId, totalUnits: this.getPlayerUnitCount(playerId) },
+          },
+        ]);
+
+        return response;
+      } catch (err) {
+        Object.assign(wallet, walletBackup);
+        this.ownerIndexCache.set(playerId, idxBackup);
+        for (const iid of createdIds) {
+          this.inventory.delete(iid);
+          this.itemOwnerCache.delete(iid);
+        }
+        throw err;
+      }
+    });
+  }
+
+  public getChristmasRollHistory(playerId: string, limit = 30): ChristmasRollRecord[] {
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit || 30)));
+    return this.christmasRollHistory.filter((r) => r.playerId === playerId).slice(0, safeLimit);
+  }
+
+  public getChristmasLeaderboard(limit = 50): ChristmasLeaderboardEntry[] {
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit || 50)));
+    const rows = Array.from(this.wallets.values())
+      .filter((w) => w.christmasBestWave > 0 || w.totalCandyEarned > 0 || w.christmasWins > 0)
+      .sort(
+        (a, b) =>
+          b.christmasBestWave - a.christmasBestWave ||
+          b.christmasWins - a.christmasWins ||
+          b.totalCandyEarned - a.totalCandyEarned,
+      )
+      .slice(0, safeLimit);
+
+    return rows.map((w, idx) => ({
+      rank: idx + 1,
+      playerId: w.playerId,
+      playerName: this.playerNames.get(w.playerId) || w.playerId,
+      bestWave: w.christmasBestWave,
+      wins: w.christmasWins,
+      totalCandyEarned: w.totalCandyEarned,
+      achievedAt: w.christmasUpdatedAt,
+    }));
+  }
+
+  public async claimChristmasPassTier(
+    playerId: string,
+    tier: number,
+  ): Promise<{
+    item: InventoryItemRecord;
+    wallet: WalletSnapshot;
+    passState: ChristmasPassState;
+  }> {
+    const tierDef = CHRISTMAS_PASS_TIERS.find((t) => t.tier === Number(tier));
+    if (!tierDef) {
+      throw new TradeError('Mốc Christmas Pass không tồn tại.', 404, 'PASS_TIER_NOT_FOUND');
+    }
+
+    return this.withPlayerLock(playerId, () => {
+      const wallet = this.ensureWallet(playerId);
+      if (wallet.christmasClaimedTiers.has(tierDef.tier)) {
+        throw new TradeError(`Bạn đã nhận phần thưởng Tier ${tierDef.tier} rồi.`, 409, 'TIER_ALREADY_CLAIMED');
+      }
+      if (wallet.christmasPassPoints < tierDef.requiredPoints) {
+        throw new TradeError(
+          `Chưa đủ điểm sự kiện Giáng sinh! Cần ${tierDef.requiredPoints} điểm (hiện có ${wallet.christmasPassPoints}).`,
+          400,
+          'INSUFFICIENT_PASS_POINTS',
+        );
+      }
+
+      wallet.christmasClaimedTiers.add(tierDef.tier);
+      wallet.version += 1;
+      const item = this.mintUnitForPlayer(
+        playerId,
+        tierDef.unitId,
+        false,
+        1,
+        `Nhận mốc Christmas Pass Tier ${tierDef.tier}`,
+      );
+
+      const wSnap = this.toWalletSnapshot(wallet);
+      this.emitEvents([
+        { targetPlayerIds: [playerId], event: { type: 'wallet:updated', playerId, wallet: wSnap } },
+        {
+          targetPlayerIds: [playerId],
+          event: { type: 'inventory:updated', playerId, totalUnits: this.getPlayerUnitCount(playerId) },
+        },
+      ]);
+
+      return {
+        item: { ...item },
+        wallet: wSnap,
+        passState: this.toChristmasPassState(wallet),
+      };
+    });
+  }
+
+  public async purchaseChristmasShopUnit(
+    playerId: string,
+    unitId: UnitId,
+    currency: 'gems' | 'candy' = 'candy',
+  ): Promise<{
+    item: InventoryItemRecord;
+    wallet: WalletSnapshot;
+    candyWallet: CandyWalletSnapshot;
+    passState: ChristmasPassState;
+  }> {
+    const shopDef = CHRISTMAS_SHOP_ITEMS.find((s) => s.unitId === unitId);
+    if (!shopDef) {
+      throw new TradeError('Unit này không bán trong Christmas Shop.', 404, 'SHOP_ITEM_NOT_FOUND');
+    }
+
+    return this.withPlayerLock(playerId, () => {
+      const wallet = this.ensureWallet(playerId);
+      const walletBackup = {
+        ...wallet,
+        spells: { ...wallet.spells },
+        christmasClaimedTiers: new Set(wallet.christmasClaimedTiers),
+        christmasPurchasedShop: new Set(wallet.christmasPurchasedShop),
+      };
+
+      try {
+        if (currency === 'gems') {
+          if (wallet.gemsAvailable < shopDef.gemCost) {
+            throw new TradeError(
+              `Không đủ Gems! Cần ${shopDef.gemCost} Gems, hiện có ${wallet.gemsAvailable} Gems.`,
+              400,
+              'INSUFFICIENT_GEMS',
+            );
+          }
+          const before = wallet.gemsAvailable;
+          wallet.gemsAvailable -= shopDef.gemCost;
+          wallet.version += 1;
+          this.pushAuditLog({
+            category: 'GEMS',
+            playerId,
+            action: 'CHRISTMAS_SHOP_BUY',
+            unitInstanceId: null,
+            unitIndex: null,
+            unitId,
+            unitName: UNITS[unitId].name,
+            eventTag: 'Christmas',
+            gemsDelta: -shopDef.gemCost,
+            balanceBefore: before,
+            balanceAfter: wallet.gemsAvailable,
+            reason: `Mua ${UNITS[unitId].name} tại Christmas Shop (-${shopDef.gemCost} Gems / ${shopDef.robuxDisplay})`,
+          });
+        } else {
+          if (wallet.candy < shopDef.candyCost) {
+            throw new TradeError(
+              `Không đủ Candy Christmas! Cần ${shopDef.candyCost} Candy, hiện có ${wallet.candy} Candy.`,
+              400,
+              'INSUFFICIENT_CANDY',
+            );
+          }
+          const before = wallet.candy;
+          wallet.candy -= shopDef.candyCost;
+          wallet.totalCandySpent += shopDef.candyCost;
+          wallet.version += 1;
+          this.candyLogs.unshift({
+            id: `clg_${crypto.randomBytes(6).toString('hex')}`,
+            playerId,
+            amountDelta: -shopDef.candyCost,
+            balanceBefore: before,
+            balanceAfter: wallet.candy,
+            source: `christmas_shop_${unitId}`,
+            requestId: null,
+            timestamp: Date.now(),
+          });
+          this.pushAuditLog({
+            category: 'CANDY',
+            playerId,
+            action: 'CHRISTMAS_SHOP_BUY',
+            unitInstanceId: null,
+            unitIndex: null,
+            unitId,
+            unitName: UNITS[unitId].name,
+            eventTag: 'Christmas',
+            gemsDelta: 0,
+            balanceBefore: before,
+            balanceAfter: wallet.candy,
+            reason: `Mua ${UNITS[unitId].name} tại Christmas Shop (-${shopDef.candyCost} Candy)`,
+          });
+        }
+
+        wallet.christmasPurchasedShop.add(unitId);
+        const item = this.mintUnitForPlayer(
+          playerId,
+          unitId,
+          false,
+          1,
+          `Mua tại Christmas Shop (${shopDef.robuxDisplay})`,
+        );
+
+        const wSnap = this.toWalletSnapshot(wallet);
+        this.emitEvents([
+          { targetPlayerIds: [playerId], event: { type: 'wallet:updated', playerId, wallet: wSnap } },
+          {
+            targetPlayerIds: [playerId],
+            event: { type: 'inventory:updated', playerId, totalUnits: this.getPlayerUnitCount(playerId) },
+          },
+        ]);
+
+        return {
+          item: { ...item },
+          wallet: wSnap,
+          candyWallet: this.toCandyWalletSnapshot(wallet),
+          passState: this.toChristmasPassState(wallet),
+        };
+      } catch (err) {
+        Object.assign(wallet, walletBackup);
+        throw err;
+      }
     });
   }
 
@@ -1761,6 +2448,7 @@ export class TradeStore {
         ip: meta?.ip || 'unknown',
         device: meta?.device || 'unknown',
         coins: wallet.coins,
+        candy: wallet.candy,
         gemsAvailable: wallet.gemsAvailable,
         gemsFrozen: wallet.gemsFrozen,
         unitCount: this.getPlayerUnitCount(wallet.playerId),

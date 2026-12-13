@@ -100,6 +100,49 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
     );
   }
 
+  if (unitId === 'long_dieu_thien') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="shrink-0"
+      >
+        <defs>
+          <clipPath id="ldt-portrait-clip">
+            <rect x="2.5" y="2.5" width="35" height="35" rx="8" />
+          </clipPath>
+        </defs>
+        <rect x="1" y="1" width="38" height="38" rx="9" fill="#072247" stroke="#7dd3fc" strokeWidth="2.3" />
+        <image
+          href="/assets/aistudio/images__1__19d34f19.jpeg"
+          x="2.5"
+          y="2.5"
+          width="35"
+          height="35"
+          preserveAspectRatio="xMidYMin slice"
+          clipPath="url(#ldt-portrait-clip)"
+        />
+        <rect
+          x="2"
+          y="2"
+          width="36"
+          height="36"
+          rx="8"
+          fill="none"
+          stroke="#f8fafc"
+          strokeOpacity="0.88"
+          strokeWidth="1.0"
+        />
+        <polygon points="20,0.4 23.2,5.4 16.8,5.4" fill="#f8fafc" />
+        <polygon points="12.5,1.4 14.8,4.8 10.6,4.8" fill="#38bdf8" />
+        <polygon points="27.5,1.4 29.4,4.8 25.2,4.8" fill="#fde047" />
+      </svg>
+    );
+  }
+
   if (unitId === 'so_tan') {
     return (
       <svg
@@ -143,6 +186,8 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
     );
   }
 
+  const isXmas = def.eventTag === 'Christmas';
+
   return (
     <svg
       width={size}
@@ -158,19 +203,72 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
         width="38"
         height="38"
         rx="9"
-        fill="#0f172a"
+        fill={isXmas ? (unitId.includes('krampus') ? '#26080d' : '#081b2e') : '#0f172a'}
         stroke={color}
         strokeWidth={isTitan ? '2' : '1.4'}
       />
       {/* Shoulders */}
       <path
         d="M9 35C9 29 13 26 20 26C27 26 31 29 31 35"
-        fill="#1e293b"
+        fill={isXmas ? '#172554' : '#1e293b'}
         stroke={color}
         strokeOpacity="0.6"
         strokeWidth="1.2"
       />
-      {unitId.includes('clover') ? (
+      {unitId === 'snowglobe_tv_man' ? (
+        <>
+          <circle cx="20" cy="16" r="9.5" fill="#0ea5e9" fillOpacity="0.22" stroke="#bae6fd" strokeWidth="1.7" />
+          <rect x="13.5" y="12.5" width="13" height="8" rx="1.5" fill="#1e1b4b" stroke={color} strokeWidth="1.3" />
+          <circle cx="16" cy="10" r="1.1" fill="#ffffff" />
+          <circle cx="24" cy="10.5" r="1.1" fill="#ffffff" />
+          <rect x="13" y="24" width="14" height="3" rx="1" fill="#b45309" stroke="#fde047" strokeWidth="0.9" />
+        </>
+      ) : unitId === 'titan_yeti_tv_man' ? (
+        <>
+          <path d="M10 13L7 6L14 10" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="1.2" />
+          <path d="M30 13L33 6L26 10" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="1.2" />
+          <rect x="9" y="10" width="22" height="15" rx="3" fill="#0c4a6e" stroke="#7dd3fc" strokeWidth="1.8" />
+          <rect x="12" y="13" width="16" height="9" rx="1.2" fill="#38bdf8" fillOpacity="0.45" />
+        </>
+      ) : unitId === 'titan_krampus' || unitId === 'krampus_cameraman' ? (
+        <>
+          <path d="M13 10C10 5 8 4 6 6C9 9 11 11 13 13" fill="#dc2626" stroke="#fca5a5" strokeWidth="1" />
+          <path d="M27 10C30 5 32 4 34 6C31 9 29 11 27 13" fill="#dc2626" stroke="#fca5a5" strokeWidth="1" />
+          <rect x="11" y="11" width="18" height="14" rx="2.5" fill="#450a0a" stroke={color} strokeWidth="1.5" />
+          <circle cx="20" cy="18" r="4.6" fill="#09090b" stroke={color} strokeWidth="1.8" />
+          <circle cx="20" cy="18" r="2" fill={color} />
+        </>
+      ) : unitId === 'hot_cocoa_speakerwoman' ? (
+        <>
+          <rect x="12" y="12" width="15" height="13" rx="3" fill="#7c2d12" stroke="#fdba74" strokeWidth="1.6" />
+          <path d="M27 14.5H29.5C30.8 14.5 31.5 15.5 31.5 17C31.5 18.5 30.8 19.5 29.5 19.5H27" stroke="#fdba74" strokeWidth="1.6" />
+          <ellipse cx="19.5" cy="12" rx="6.5" ry="2" fill="#451a03" stroke="#fef3c7" strokeWidth="1" />
+          <circle cx="17" cy="11.5" r="1.4" fill="#fffbeb" />
+          <circle cx="21" cy="11.5" r="1.4" fill="#fffbeb" />
+        </>
+      ) : unitId === 'wreath_camerawoman' ? (
+        <>
+          <circle cx="20" cy="17" r="9.5" fill="none" stroke="#16a34a" strokeWidth="4.2" />
+          <circle cx="14" cy="12" r="1.6" fill="#ef4444" />
+          <circle cx="26" cy="12" r="1.6" fill="#ef4444" />
+          <circle cx="20" cy="25" r="1.8" fill="#facc15" />
+          <circle cx="20" cy="17" r="4.2" fill="#0f172a" stroke="#f43f5e" strokeWidth="1.5" />
+        </>
+      ) : unitId === 'nutcracker_cameraman' ? (
+        <>
+          <rect x="13" y="6" width="14" height="6" rx="1.5" fill="#b91c1c" stroke="#facc15" strokeWidth="1.2" />
+          <rect x="12" y="12" width="16" height="13" rx="2" fill="#334155" stroke="#facc15" strokeWidth="1.5" />
+          <rect x="15" y="20" width="10" height="4" rx="1" fill="#fef08a" />
+          <circle cx="20" cy="16" r="3.4" fill="#0f172a" stroke="#facc15" strokeWidth="1.5" />
+        </>
+      ) : unitId === 'titan_santa_tv_man' ? (
+        <>
+          <path d="M11 11L20 3L29 11Z" fill="#dc2626" stroke="#ffffff" strokeWidth="1.2" />
+          <circle cx="20" cy="3" r="1.8" fill="#ffffff" />
+          <rect x="9" y="11" width="22" height="14" rx="2.5" fill="#7f1d1d" stroke="#fde047" strokeWidth="1.7" />
+          <rect x="12" y="14" width="16" height="8" rx="1" fill="#ef4444" fillOpacity="0.45" />
+        </>
+      ) : unitId.includes('clover') ? (
         <>
           <circle cx="17" cy="14" r="3.6" fill="#22c55e" fillOpacity="0.85" />
           <circle cx="23" cy="14" r="3.6" fill="#22c55e" fillOpacity="0.85" />
@@ -187,7 +285,7 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
         </>
       ) : unitId.includes('clock') ? (
         <>
-          <circle cx="20" cy="17" r="9" fill="#422006" stroke={color} strokeWidth="2" />
+          <circle cx="20" cy="17" r="9" fill={isXmas ? '#0f2942' : '#422006'} stroke={color} strokeWidth="2" />
           <path d="M20 12V17L24 19" stroke={color} strokeWidth="2" strokeLinecap="round" />
         </>
       ) : unitId.includes('drill') ? (
@@ -213,6 +311,12 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
           <rect x="11" y="10" width="18" height="14" rx="2.5" fill="#334155" stroke="#94a3b8" strokeWidth="1.3" />
           <circle cx="20" cy="17" r="5.2" fill="#0f172a" stroke={color} strokeWidth="1.8" />
           <circle cx="20" cy="17" r="2.2" fill={color} />
+        </>
+      )}
+      {isXmas && unitId !== 'titan_santa_tv_man' && unitId !== 'titan_yeti_tv_man' && !unitId.includes('krampus') && (
+        <>
+          <polygon points="15,8 20,2 25,8" fill="#ef4444" />
+          <circle cx="20" cy="2.2" r="1.4" fill="#ffffff" />
         </>
       )}
       {isTitan && (

@@ -9,9 +9,11 @@ export interface ProceduralTextures {
   divineMandala: THREE.CanvasTexture;
   cosmicHalo: THREE.CanvasTexture;
   cuuNguSeal: THREE.CanvasTexture;
+  whiteDragonSeaSeal: THREE.CanvasTexture;
   soTanShirt: THREE.CanvasTexture;
   soHienVienPortrait: THREE.Texture;
   truongSinhPortrait: THREE.Texture;
+  longDieuThienPortrait: THREE.Texture;
   soTanPortrait: THREE.Texture;
   dispose: () => void;
 }
@@ -318,6 +320,10 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   truongSinhPortrait.colorSpace = THREE.SRGBColorSpace;
   truongSinhPortrait.anisotropy = maxAnisotropy;
 
+  const longDieuThienPortrait = texLoader.load('/assets/aistudio/images__1__19d34f19.jpeg');
+  longDieuThienPortrait.colorSpace = THREE.SRGBColorSpace;
+  longDieuThienPortrait.anisotropy = maxAnisotropy;
+
   const soTanPortrait = texLoader.load('/assets/aistudio/images__1__fbd310bd.jpeg');
   soTanPortrait.colorSpace = THREE.SRGBColorSpace;
   soTanPortrait.anisotropy = maxAnisotropy;
@@ -449,6 +455,78 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   cuuNguSeal.colorSpace = THREE.SRGBColorSpace;
   cuuNguSeal.anisotropy = maxAnisotropy;
 
+  // 11. Bạch Long Đoạn Hải Ấn (White Dragon Ocean-Cleaving Seal) for Long Điếu Thiên
+  const wdCanvas = document.createElement('canvas');
+  wdCanvas.width = 512;
+  wdCanvas.height = 512;
+  const wdCtx = wdCanvas.getContext('2d')!;
+  const wdGrad = wdCtx.createRadialGradient(256, 256, 18, 256, 256, 252);
+  wdGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+  wdGrad.addColorStop(0.24, 'rgba(186, 230, 253, 0.84)');
+  wdGrad.addColorStop(0.55, 'rgba(14, 165, 233, 0.44)');
+  wdGrad.addColorStop(0.84, 'rgba(253, 224, 71, 0.18)');
+  wdGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  wdCtx.fillStyle = wdGrad;
+  wdCtx.beginPath();
+  wdCtx.arc(256, 256, 252, 0, Math.PI * 2);
+  wdCtx.fill();
+
+  // Concentric tidal rings
+  const wdRadii = [82, 118, 156, 198, 232];
+  for (let i = 0; i < wdRadii.length; i++) {
+    wdCtx.strokeStyle =
+      i === 4
+        ? 'rgba(253, 224, 71, 0.85)'
+        : i % 2 === 0
+          ? 'rgba(248, 250, 252, 0.92)'
+          : 'rgba(56, 189, 248, 0.82)';
+    wdCtx.lineWidth = i === 3 ? 5 : 3;
+    wdCtx.beginPath();
+    wdCtx.arc(256, 256, wdRadii[i], 0, Math.PI * 2);
+    wdCtx.stroke();
+  }
+
+  // Swirl ocean-dragon crests around the ring
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    wdCtx.save();
+    wdCtx.translate(256, 256);
+    wdCtx.rotate(a);
+    wdCtx.strokeStyle = i % 3 === 0 ? '#fde047' : '#e0f2fe';
+    wdCtx.lineWidth = 3.5;
+    wdCtx.beginPath();
+    wdCtx.arc(176, 0, 22, -Math.PI * 0.65, Math.PI * 0.65);
+    wdCtx.stroke();
+    wdCtx.beginPath();
+    wdCtx.moveTo(0, -198);
+    wdCtx.lineTo(10, -230);
+    wdCtx.lineTo(-10, -230);
+    wdCtx.closePath();
+    wdCtx.fillStyle = i % 2 === 0 ? '#f8fafc' : '#38bdf8';
+    wdCtx.fill();
+    wdCtx.restore();
+  }
+
+  // Ocean cleavage bisector wave across center
+  wdCtx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+  wdCtx.lineWidth = 5;
+  wdCtx.beginPath();
+  wdCtx.arc(256, 186, 70, 0.15 * Math.PI, 0.85 * Math.PI);
+  wdCtx.stroke();
+  wdCtx.beginPath();
+  wdCtx.arc(256, 326, 70, 1.15 * Math.PI, 1.85 * Math.PI);
+  wdCtx.stroke();
+
+  wdCtx.fillStyle = 'rgba(12, 74, 110, 0.9)';
+  wdCtx.font = 'bold 44px sans-serif';
+  wdCtx.textAlign = 'center';
+  wdCtx.textBaseline = 'middle';
+  wdCtx.fillText('白龍斷海', 256, 258);
+
+  const whiteDragonSeaSeal = new THREE.CanvasTexture(wdCanvas);
+  whiteDragonSeaSeal.colorSpace = THREE.SRGBColorSpace;
+  whiteDragonSeaSeal.anisotropy = maxAnisotropy;
+
   return {
     groundTile,
     roadAsphalt,
@@ -458,9 +536,11 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     divineMandala,
     cosmicHalo,
     cuuNguSeal,
+    whiteDragonSeaSeal,
     soTanShirt,
     soHienVienPortrait,
     truongSinhPortrait,
+    longDieuThienPortrait,
     soTanPortrait,
     dispose: () => {
       groundTile.dispose();
@@ -471,9 +551,11 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       divineMandala.dispose();
       cosmicHalo.dispose();
       cuuNguSeal.dispose();
+      whiteDragonSeaSeal.dispose();
       soTanShirt.dispose();
       soHienVienPortrait.dispose();
       truongSinhPortrait.dispose();
+      longDieuThienPortrait.dispose();
       soTanPortrait.dispose();
     },
   };
