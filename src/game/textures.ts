@@ -10,12 +10,15 @@ export interface ProceduralTextures {
   cosmicHalo: THREE.CanvasTexture;
   cuuNguSeal: THREE.CanvasTexture;
   whiteDragonSeaSeal: THREE.CanvasTexture;
+  titanFanSeal: THREE.CanvasTexture;
+  glitchConverterSeal: THREE.CanvasTexture;
   cityFacade: THREE.CanvasTexture;
   soTanShirt: THREE.CanvasTexture;
   soHienVienPortrait: THREE.Texture;
   truongSinhPortrait: THREE.Texture;
   longDieuThienPortrait: THREE.Texture;
   soTanPortrait: THREE.Texture;
+  titanFanPortrait: THREE.Texture;
   dispose: () => void;
 }
 
@@ -329,6 +332,138 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   soTanPortrait.colorSpace = THREE.SRGBColorSpace;
   soTanPortrait.anisotropy = maxAnisotropy;
 
+  const titanFanPortrait = texLoader.load('/assets/aistudio/TitanFanman_c93660c6.webp');
+  titanFanPortrait.colorSpace = THREE.SRGBColorSpace;
+  titanFanPortrait.anisotropy = maxAnisotropy;
+
+  // 7b. Titan Fanman (Người Quạt Khổng Lồ) Divine Cyclone Seal (Cyan + Orange Neon)
+  const tfCanvas = document.createElement('canvas');
+  tfCanvas.width = 512;
+  tfCanvas.height = 512;
+  const tfCtx = tfCanvas.getContext('2d')!;
+  tfCtx.clearRect(0, 0, 512, 512);
+
+  const tfGlow = tfCtx.createRadialGradient(256, 256, 20, 256, 256, 252);
+  tfGlow.addColorStop(0, 'rgba(0, 230, 255, 0.88)');
+  tfGlow.addColorStop(0.28, 'rgba(34, 211, 238, 0.56)');
+  tfGlow.addColorStop(0.58, 'rgba(249, 115, 22, 0.36)');
+  tfGlow.addColorStop(0.84, 'rgba(0, 216, 255, 0.28)');
+  tfGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  tfCtx.fillStyle = tfGlow;
+  tfCtx.beginPath();
+  tfCtx.arc(256, 256, 252, 0, Math.PI * 2);
+  tfCtx.fill();
+
+  tfCtx.strokeStyle = '#00f0ff';
+  tfCtx.lineWidth = 6;
+  tfCtx.beginPath();
+  tfCtx.arc(256, 256, 232, 0, Math.PI * 2);
+  tfCtx.stroke();
+
+  tfCtx.strokeStyle = '#f97316';
+  tfCtx.lineWidth = 4;
+  tfCtx.beginPath();
+  tfCtx.arc(256, 256, 198, 0, Math.PI * 2);
+  tfCtx.stroke();
+
+  // 8 swirling turbine blades
+  for (let i = 0; i < 8; i++) {
+    tfCtx.save();
+    tfCtx.translate(256, 256);
+    tfCtx.rotate((i / 8) * Math.PI * 2);
+    tfCtx.beginPath();
+    tfCtx.moveTo(26, -12);
+    tfCtx.quadraticCurveTo(135, -72, 192, -16);
+    tfCtx.quadraticCurveTo(130, 12, 28, 12);
+    tfCtx.closePath();
+    tfCtx.fillStyle = i % 2 === 0 ? 'rgba(0, 240, 255, 0.45)' : 'rgba(249, 115, 22, 0.42)';
+    tfCtx.fill();
+    tfCtx.strokeStyle = i % 2 === 0 ? '#7dd3fc' : '#fdba74';
+    tfCtx.lineWidth = 2;
+    tfCtx.stroke();
+    tfCtx.restore();
+  }
+
+  tfCtx.fillStyle = '#00e5ff';
+  tfCtx.beginPath();
+  tfCtx.arc(256, 256, 32, 0, Math.PI * 2);
+  tfCtx.fill();
+  tfCtx.strokeStyle = '#f97316';
+  tfCtx.lineWidth = 5;
+  tfCtx.stroke();
+
+  const titanFanSeal = new THREE.CanvasTexture(tfCanvas);
+  titanFanSeal.colorSpace = THREE.SRGBColorSpace;
+  titanFanSeal.anisotropy = maxAnisotropy;
+
+  // 7c. Glitch Converter (Máy Chuyển Đổi Lỗi Thời Gian) Chronal-Glitch Mandala
+  const gcCanvas = document.createElement('canvas');
+  gcCanvas.width = 512;
+  gcCanvas.height = 512;
+  const gcCtx = gcCanvas.getContext('2d')!;
+  gcCtx.clearRect(0, 0, 512, 512);
+
+  const gcGlow = gcCtx.createRadialGradient(256, 256, 20, 256, 256, 252);
+  gcGlow.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+  gcGlow.addColorStop(0.22, 'rgba(34, 211, 238, 0.72)');
+  gcGlow.addColorStop(0.5, 'rgba(217, 70, 239, 0.45)');
+  gcGlow.addColorStop(0.8, 'rgba(129, 140, 248, 0.25)');
+  gcGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  gcCtx.fillStyle = gcGlow;
+  gcCtx.beginPath();
+  gcCtx.arc(256, 256, 252, 0, Math.PI * 2);
+  gcCtx.fill();
+
+  // Outer broken digital rings & clockwork tick markers
+  gcCtx.strokeStyle = '#e879f9';
+  gcCtx.lineWidth = 5;
+  gcCtx.beginPath();
+  gcCtx.arc(256, 256, 232, 0, Math.PI * 2);
+  gcCtx.stroke();
+
+  gcCtx.strokeStyle = '#22d3ee';
+  gcCtx.lineWidth = 4;
+  gcCtx.setLineDash([28, 12, 10, 8]);
+  gcCtx.beginPath();
+  gcCtx.arc(256, 256, 204, 0, Math.PI * 2);
+  gcCtx.stroke();
+  gcCtx.setLineDash([]);
+
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    gcCtx.save();
+    gcCtx.translate(256, 256);
+    gcCtx.rotate(a);
+    gcCtx.fillStyle = i % 3 === 0 ? '#22d3ee' : i % 3 === 1 ? '#e879f9' : '#f43f5e';
+    gcCtx.fillRect(162, -3, i % 2 === 0 ? 28 : 16, 6);
+    if (i % 4 === 0) {
+      gcCtx.fillStyle = 'rgba(255,255,255,0.85)';
+      gcCtx.fillRect(116, -5, 18, 10);
+    }
+    gcCtx.restore();
+  }
+
+  // Glitch pixel rectangles & central chronal triangle-hex
+  for (let i = 0; i < 16; i++) {
+    const hash = ((i * 73 + 19) * 2654435761) >>> 0;
+    const gx = 96 + (hash % 320);
+    const gy = 96 + ((hash >>> 8) % 320);
+    if (Math.hypot(gx - 256, gy - 256) < 190) {
+      gcCtx.fillStyle = i % 2 === 0 ? 'rgba(34, 211, 238, 0.7)' : 'rgba(232, 121, 249, 0.72)';
+      gcCtx.fillRect(gx - 14, gy - 4, 28, 8);
+    }
+  }
+
+  gcCtx.strokeStyle = '#ffffff';
+  gcCtx.lineWidth = 4;
+  gcCtx.beginPath();
+  gcCtx.arc(256, 256, 72, 0, Math.PI * 2);
+  gcCtx.stroke();
+
+  const glitchConverterSeal = new THREE.CanvasTexture(gcCanvas);
+  glitchConverterSeal.colorSpace = THREE.SRGBColorSpace;
+  glitchConverterSeal.anisotropy = maxAnisotropy;
+
   // 8. Cosmic Halo Mandala for Sở Tân (Super Divine)
   const chCanvas = document.createElement('canvas');
   chCanvas.width = 512;
@@ -588,12 +723,15 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     cosmicHalo,
     cuuNguSeal,
     whiteDragonSeaSeal,
+    titanFanSeal,
+    glitchConverterSeal,
     cityFacade,
     soTanShirt,
     soHienVienPortrait,
     truongSinhPortrait,
     longDieuThienPortrait,
     soTanPortrait,
+    titanFanPortrait,
     dispose: () => {
       groundTile.dispose();
       roadAsphalt.dispose();
@@ -604,12 +742,15 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       cosmicHalo.dispose();
       cuuNguSeal.dispose();
       whiteDragonSeaSeal.dispose();
+      titanFanSeal.dispose();
+      glitchConverterSeal.dispose();
       cityFacade.dispose();
       soTanShirt.dispose();
       soHienVienPortrait.dispose();
       truongSinhPortrait.dispose();
       longDieuThienPortrait.dispose();
       soTanPortrait.dispose();
+      titanFanPortrait.dispose();
     },
   };
 }

@@ -43,7 +43,12 @@ export type SkillEffectType =
   | 'gift_bomb'
   | 'frost_line'
   | 'white_dragon_sea_cleave'
-  | 'dj_bass_drop';
+  | 'dj_bass_drop'
+  | 'fan_giant_tornado'
+  | 'fan_chain_tornado'
+  | 'glitch_mass_convert'
+  | 'glitch_time_freeze'
+  | 'glitch_ultimate_feedback';
 
 export interface UnitSkillDef {
   name: string;
@@ -60,6 +65,7 @@ export interface UnitSkillDef {
   durationSec?: number;
   spawnerBoostSec?: number;
   bonusCash?: number;
+  knockbackDistance?: number;
   primaryColor: number;
   secondaryColor: number;
   accentHex: string;
@@ -71,6 +77,7 @@ export interface UnitSkillVariant {
   description: string;
   effectType: SkillEffectType;
   damageScale: number;
+  fixedDamage?: number;
   cooldownSec: number;
   aoeRadius: number;
   slowFactor?: number;
@@ -81,6 +88,7 @@ export interface UnitSkillVariant {
   durationSec?: number;
   spawnerBoostSec?: number;
   bonusCash?: number;
+  knockbackDistance?: number;
   requiresForm2?: boolean;
   primaryColor: number;
   secondaryColor: number;
@@ -169,6 +177,8 @@ export type UnitId =
   | 'long_dieu_thien'
   | 'so_tan'
   | 'dj_tv_man'
+  | 'titan_fanman'
+  | 'glitch_converter'
   // Christmas Event Units (15 Units)
   | 'jolly_cameraman'
   | 'festive_speakerman'
@@ -223,6 +233,10 @@ export interface UnitDef {
   isBooster?: boolean;
   isGemRandomOnly?: boolean;
   isLineAoe?: boolean;
+  isConeAoe?: boolean;
+  coneHalfAngleRad?: number;
+  auraDamageBoostPct?: number;
+  auraCdReductionPct?: number;
   isSpawner?: boolean;
   splashRadius?: number;
   description: string;
@@ -232,6 +246,7 @@ export interface UnitDef {
   baseRange: number;
   baseFireRate: number;
   aoeRadius?: number;
+  knockbackDistance?: number;
   slowFactor?: number;
   slowDuration?: number;
   projectileColor: number;
@@ -324,6 +339,10 @@ export interface PlacedUnitInfo {
   djCdReductionPct?: number;
   djAuraDamageBoostPct?: number;
   djAuraCooldownReductionPct?: number;
+  glitchDmgBoostPct?: number;
+  glitchCdReductionPct?: number;
+  glitchAuraDamageBoostPct?: number;
+  glitchAuraCooldownReductionPct?: number;
   skillName: string;
   skillDescription: string;
   skillDamage: number;

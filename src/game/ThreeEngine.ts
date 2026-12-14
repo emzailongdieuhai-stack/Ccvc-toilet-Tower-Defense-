@@ -83,6 +83,9 @@ interface PlacedUnitEntity {
   buffed: boolean;
   djDmgBoostPct: number;
   djCdReductionPct: number;
+  glitchDmgBoostPct: number;
+  glitchCdReductionPct: number;
+  coneVfxCooldown: number;
   recoil: number;
   spawnAnim: number;
   farmTimer: number;
@@ -105,6 +108,10 @@ interface EnemyEntity {
   slowTimer: number;
   slowAmount: number;
   freezeTimer: number;
+  postFreezeSlowTimer: number;
+  postFreezeSlowAmount: number;
+  distortionSlowTimer: number;
+  distortionSlowAmount: number;
   vulnerabilityTimer: number;
   vulnerabilityMultiplier: number;
   bossSkillTimer: number;
@@ -279,6 +286,19 @@ interface PooledWhiteDragonCleave {
   targetX: number;
   targetZ: number;
   dirAngle: number;
+}
+
+interface PooledTornado {
+  active: boolean;
+  group: THREE.Group;
+  rings: THREE.Mesh[];
+  coreCone: THREE.Mesh;
+  baseSeal: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  delay: number;
+  maxRadius: number;
+  maxHeight: number;
 }
 
 interface SpawnQueueItem {
@@ -488,6 +508,7 @@ export class ThreeEngine {
   private cuuNguSealPool: PooledCuuNguSeal[] = [];
   private beastStrikePool: PooledBeastStrike[] = [];
   private whiteDragonCleavePool: PooledWhiteDragonCleave[] = [];
+  private tornadoPool: PooledTornado[] = [];
 
   // Placement & Selection visuals
   private placingUnitId: UnitId | null = null;
@@ -507,6 +528,7 @@ export class ThreeEngine {
   private callbacks: EngineCallbacks;
   private lastSnapshotEmit = 0;
   private pointerDownPos = { x: 0, y: 0 };
+  private pointerDownId: number | null = null;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
@@ -1396,6 +1418,79 @@ export class ThreeEngine {
       });
     }
 
+    // Pre-allocate 3D Swirling Cyclone / Tornado Pool (10) for Titan Fanman
+    const tornConeGeo = new THREE.CylinderGeometry(1.35, 0.24, 1.0, 18, 1, true);
+    tornConeGeo.translate(0, 0.5, 0);
+    const tornRingGeo = new THREE.TorusGeometry(1.0, 0.085, 8, 28);
+    const tornSealGeo = new THREE.PlaneGeometry(2.2, 2.2);
+    for (let i = 0; i < 10; i++) {
+      const group = new THREE.Group();
+
+      const baseSeal = new THREE.Mesh(
+        tornSealGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.textures.titanFanSeal,
+          transparent: true,
+          opacity: 0.9,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      baseSeal.rotation.x = -Math.PI / 2;
+      baseSeal.position.y = 0.12;
+      group.add(baseSeal);
+
+      const coreCone = new THREE.Mesh(
+        tornConeGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x22d3ee,
+          transparent: true,
+          opacity: 0.48,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      group.add(coreCone);
+
+      const rings: THREE.Mesh[] = [];
+      for (let r = 0; r < 6; r++) {
+        const ring = new THREE.Mesh(
+          tornRingGeo,
+          new THREE.MeshBasicMaterial({
+            color: r % 3 === 2 ? 0xf97316 : r % 2 === 0 ? 0x22d3ee : 0xe0f2fe,
+            transparent: true,
+            opacity: 0.88,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+          }),
+        );
+        const hFrac = (r + 0.5) / 6;
+        ring.position.y = hFrac;
+        const rad = 0.3 + hFrac * 1.15;
+        ring.scale.setScalar(rad);
+        ring.rotation.x = Math.PI / 2 + (r % 2 === 0 ? 0.14 : -0.14);
+        group.add(ring);
+        rings.push(ring);
+      }
+
+      group.visible = false;
+      this.scene.add(group);
+      this.tornadoPool.push({
+        active: false,
+        group,
+        rings,
+        coreCone,
+        baseSeal,
+        age: 0,
+        maxAge: 1.45,
+        delay: 0,
+        maxRadius: 3.0,
+        maxHeight: 8.0,
+      });
+    }
+
     this.scene.add(this.lobbyGroup);
     this.lobbyGroup.add(this.lobbyPedestalGroup);
     this.lobbyGroup.add(this.lobbyExternalGroup);
@@ -1423,6 +1518,7 @@ export class ThreeEngine {
     dom.addEventListener('pointermove', this.onPointerMove);
     dom.addEventListener('pointerdown', this.onPointerDown);
     dom.addEventListener('pointerup', this.onPointerUp);
+    dom.addEventListener('pointercancel', this.onPointerCancel);
     dom.addEventListener('contextmenu', this.onContextMenu);
   }
 
@@ -1492,8 +1588,74 @@ export class ThreeEngine {
   };
 
   private onPointerDown = (e: PointerEvent) => {
+    if (!e.isPrimary) return;
+    this.pointerDownId = e.pointerId;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
   };
+
+  private onPointerCancel = (e: PointerEvent) => {
+    if (this.pointerDownId === e.pointerId) {
+      this.pointerDownId = null;
+    }
+  };
+
+  private findClickedPlacedUnit(): PlacedUnitEntity | null {
+    if (this.placedUnits.length === 0) return null;
+
+    // 1. Direct 3D mesh raycast against unit rigs (clicking torso, head, wings, fans, weapons, etc.)
+    this.battleGroup.updateMatrixWorld(true);
+    const groupToUnit = new Map<THREE.Object3D, PlacedUnitEntity>();
+    const unitGroups: THREE.Object3D[] = [];
+    for (const u of this.placedUnits) {
+      groupToUnit.set(u.rig.group, u);
+      unitGroups.push(u.rig.group);
+    }
+
+    const meshHits = this.raycaster.intersectObjects(unitGroups, true);
+    for (const hit of meshHits) {
+      let cur: THREE.Object3D | null = hit.object;
+      while (cur) {
+        const matched = groupToUnit.get(cur);
+        if (matched) return matched;
+        cur = cur.parent;
+      }
+    }
+
+    // 2. Vertical cylinder proximity fallback (handles gaps between limbs or silhouette edges)
+    let bestRayUnit: PlacedUnitEntity | null = null;
+    let bestRayDistSq = Infinity;
+    for (const u of this.placedUnits) {
+      const scale = Math.max(1, u.rig.group.scale.x);
+      const radius = 1.05 * scale;
+      _v3B.set(u.x, 0, u.z);
+      _v3C.set(u.x, 3.1 * scale, u.z);
+      const distSq = this.raycaster.ray.distanceSqToSegment(_v3B, _v3C);
+      if (distSq <= radius * radius && distSq < bestRayDistSq) {
+        bestRayDistSq = distSq;
+        bestRayUnit = u;
+      }
+    }
+    if (bestRayUnit) return bestRayUnit;
+
+    // 3. Ground-plane footprint fallback
+    const groundHit = this.raycaster.ray.intersectPlane(_groundPlane, _v3A);
+    if (groundHit) {
+      let clickedUnit: PlacedUnitEntity | null = null;
+      let bestDist = Infinity;
+      for (const u of this.placedUnits) {
+        const scale = Math.max(1, u.rig.group.scale.x);
+        const maxDist = Math.max(1.65, 1.35 * scale);
+        const d = Math.hypot(groundHit.x - u.x, groundHit.z - u.z);
+        if (d <= maxDist && d < bestDist) {
+          bestDist = d;
+          clickedUnit = u;
+        }
+      }
+      if (clickedUnit) return clickedUnit;
+    }
+
+    return null;
+  }
 
   private onPointerUp = (e: PointerEvent) => {
     if (this.screen !== 'playing') return;
@@ -1501,17 +1663,21 @@ export class ThreeEngine {
       if (this.placingUnitId) this.setPlacingUnit(null);
       return;
     }
+    if (this.pointerDownId !== null && e.pointerId !== this.pointerDownId) return;
+    this.pointerDownId = null;
+
     const moveDist = Math.hypot(
       e.clientX - this.pointerDownPos.x,
       e.clientY - this.pointerDownPos.y,
     );
-    if (moveDist > 10) return;
+    const maxTapMove = e.pointerType === 'touch' ? 20 : 12;
+    if (moveDist > maxTapMove) return;
 
     this.updateRayFromEvent(e);
-    const hit = this.raycaster.ray.intersectPlane(_groundPlane, _v3A);
-    if (!hit) return;
 
     if (this.placingUnitId) {
+      const hit = this.raycaster.ray.intersectPlane(_groundPlane, _v3A);
+      if (!hit) return;
       this.cursorGroundPos.copy(hit);
       this.cursorOnGround = true;
       this.updatePlacementPreview();
@@ -1521,16 +1687,8 @@ export class ThreeEngine {
       return;
     }
 
-    // Select placed unit on click
-    let clickedUnit: PlacedUnitEntity | null = null;
-    let bestDist = 1.35;
-    for (const u of this.placedUnits) {
-      const d = Math.hypot(hit.x - u.x, hit.z - u.z);
-      if (d < bestDist) {
-        bestDist = d;
-        clickedUnit = u;
-      }
-    }
+    // Select placed unit on click/tap
+    const clickedUnit = this.findClickedPlacedUnit();
     this.selectPlacedUnit(clickedUnit ? clickedUnit.uid : null);
   };
 
@@ -2240,6 +2398,9 @@ export class ThreeEngine {
       buffed: false,
       djDmgBoostPct: 0,
       djCdReductionPct: 0,
+      glitchDmgBoostPct: 0,
+      glitchCdReductionPct: 0,
+      coneVfxCooldown: 0,
       recoil: 0,
       spawnAnim: 1.0,
       farmTimer: 6.5,
@@ -3528,6 +3689,10 @@ export class ThreeEngine {
       wd.active = false;
       wd.group.visible = false;
     }
+    for (const tn of this.tornadoPool) {
+      tn.active = false;
+      tn.group.visible = false;
+    }
   }
 
   // --- Placement & Selection ---
@@ -3622,6 +3787,9 @@ export class ThreeEngine {
       buffed: false,
       djDmgBoostPct: 0,
       djCdReductionPct: 0,
+      glitchDmgBoostPct: 0,
+      glitchCdReductionPct: 0,
+      coneVfxCooldown: 0,
       recoil: 0,
       spawnAnim: 1.0,
       farmTimer: 6.5,
@@ -3706,6 +3874,10 @@ export class ThreeEngine {
       slowTimer: 0,
       slowAmount: 0,
       freezeTimer: 0,
+      postFreezeSlowTimer: 0,
+      postFreezeSlowAmount: 0,
+      distortionSlowTimer: 0,
+      distortionSlowAmount: 0,
       vulnerabilityTimer: 0,
       vulnerabilityMultiplier: 1.0,
       bossSkillTimer: type === 'frost_skull_boss' ? 8.5 : 0,
@@ -3718,6 +3890,92 @@ export class ThreeEngine {
     });
   }
 
+  private convertEnemyInGlitchSpace(enemy: EnemyEntity, sourceUnit: PlacedUnitEntity): boolean {
+    if (enemy.hp <= 0 || ENEMIES[enemy.type]?.isBoss) return false;
+    const ex = enemy.rig.group.position.x;
+    const ez = enemy.rig.group.position.z;
+
+    // Không Gian Lỗi Thần: Giết Kẻ Địch Ngay Lập Tức
+    this.damageEnemy(enemy, Math.max(enemy.hp + 1, 1), sourceUnit.uid);
+    this.spawnShockRing(ex, ez, 3.8, 0x22d3ee);
+    this.spawnBurst(ex, 1.2, ez, 0xe879f9, 8);
+
+    // Nhiễu Loạn Thời Gian: Khi chuyển đổi, kẻ địch xung quanh chậm 55% trong 12s, xếp chồng tối đa 75%
+    for (const nearby of this.enemies) {
+      if (nearby.hp <= 0) continue;
+      const nd = Math.hypot(nearby.rig.group.position.x - ex, nearby.rig.group.position.z - ez);
+      if (nd <= 14.0) {
+        if (nearby.distortionSlowTimer > 0) {
+          nearby.distortionSlowAmount = Math.min(0.75, nearby.distortionSlowAmount + 0.55);
+        } else {
+          nearby.distortionSlowAmount = 0.55;
+        }
+        nearby.distortionSlowTimer = 12.0;
+        nearby.slowAmount = Math.max(nearby.slowAmount, nearby.distortionSlowAmount);
+        nearby.slowTimer = Math.max(nearby.slowTimer, 12.0);
+      }
+    }
+    return true;
+  }
+
+  private fireConeAttack(
+    unit: PlacedUnitEntity,
+    target: EnemyEntity,
+    stats: ReturnType<typeof getUnitStatsAtLevel>,
+    ticks: number,
+  ) {
+    const def = UNITS[unit.unitId];
+    const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
+    const allyDmgMult = 1 + ((unit.djDmgBoostPct || 0) + (unit.glitchDmgBoostPct || 0)) / 100;
+    const hitDamage = stats.damage * form2Mult * allyDmgMult * Math.max(1, ticks);
+
+    const tx = target.rig.group.position.x;
+    const tz = target.rig.group.position.z;
+    const aimAngle = Math.atan2(tz - unit.z, tx - unit.x);
+    const halfAngle = def.coneHalfAngleRad ?? 0.72;
+
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const dx = e.rig.group.position.x - unit.x;
+      const dz = e.rig.group.position.z - unit.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > stats.range + 0.35) continue;
+
+      let angleDiff = Math.atan2(dz, dx) - aimAngle;
+      while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+      while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+
+      if (dist <= 3.5 || Math.abs(angleDiff) <= halfAngle) {
+        this.damageEnemy(e, hitDamage, unit.uid);
+        if (stats.slowFactor > 0) {
+          e.slowAmount = Math.max(e.slowAmount, stats.slowFactor);
+          e.slowTimer = Math.max(e.slowTimer, def.slowDuration ?? 2.0);
+        }
+        // Không Gian Lỗi Thần passive execute on critically weakened non-boss targets
+        if (
+          unit.unitId === 'glitch_converter' &&
+          !ENEMIES[e.type]?.isBoss &&
+          e.hp > 0 &&
+          e.hp <= e.maxHp * 0.1
+        ) {
+          this.convertEnemyInGlitchSpace(e, unit);
+        }
+      }
+    }
+
+    unit.recoil = 1.0;
+    if (unit.coneVfxCooldown <= 0) {
+      unit.coneVfxCooldown = 0.095;
+      const pulseDist = Math.min(stats.range * 0.48, Math.max(4.5, Math.hypot(tx - unit.x, tz - unit.z)));
+      const midX = unit.x + Math.cos(aimAngle) * (pulseDist * 0.55);
+      const midZ = unit.z + Math.sin(aimAngle) * (pulseDist * 0.55);
+      this.spawnSlashArc(unit.x, 1.45, unit.z, pulseDist * 0.72, 0x22d3ee, Math.PI / 2, 0, 14, 0);
+      this.spawnShockRing(midX, midZ, 3.2, 0xe879f9);
+      this.spawnBurst(tx, 1.0, tz, 0x22d3ee, 4);
+      soundEngine.playShot('laser');
+    }
+  }
+
   private fireProjectile(
     unit: PlacedUnitEntity,
     target: EnemyEntity,
@@ -3728,7 +3986,7 @@ export class ThreeEngine {
 
     const def = UNITS[unit.unitId];
     const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
-    const djDmgMult = 1 + (unit.djDmgBoostPct || 0) / 100;
+    const djDmgMult = 1 + ((unit.djDmgBoostPct || 0) + (unit.glitchDmgBoostPct || 0)) / 100;
     slot.active = true;
     slot.targetEnemyId = target.id;
     slot.lastTargetPos.copy(target.rig.group.position);
@@ -3783,11 +4041,77 @@ export class ThreeEngine {
       this.spawnShockRing(tx, tz, 1.9, def.projectileColor);
     }
 
+    // Titan Fanman: Blue Chest Core Blast + 360-degree Knockback Wind Pulse
+    if (unit.unitId === 'titan_fanman') {
+      const pulseRadius = Math.max(stats.aoeRadius, stats.range * 0.65);
+      const knockDist = def.knockbackDistance ?? 2.3;
+      this.spawnShockRing(unit.x, unit.z, pulseRadius, 0x00e5ff);
+      this.spawnShockRing(unit.x, unit.z, pulseRadius * 0.65, 0xf97316);
+      this.spawnSlashArc(unit.x, 1.15, unit.z, pulseRadius * 0.78, 0x22d3ee, Math.PI / 2, 0, 18, 0);
+      this.spawnBurst(unit.x, 1.5, unit.z, 0x00d8ff, 8);
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        const ed = Math.hypot(e.rig.group.position.x - unit.x, e.rig.group.position.z - unit.z);
+        if (ed <= pulseRadius) {
+          this.damageEnemy(e, slot.damage * 0.65, unit.uid);
+          this.pushEnemyBack(e, knockDist);
+          if (slot.slowFactor > 0) {
+            e.slowAmount = Math.max(e.slowAmount, slot.slowFactor);
+            e.slowTimer = Math.max(e.slowTimer, slot.slowDuration || 2.0);
+          }
+        }
+      }
+    }
+
     unit.recoil = 1.0;
 
     if (unit.unitId.includes('speakerman')) soundEngine.playShot('sonic');
     else if (unit.unitId.startsWith('titan_') || unit.unitId.includes('titan')) soundEngine.playShot('heavy');
     else soundEngine.playShot('laser');
+  }
+
+  private pushEnemyBack(enemy: EnemyEntity, distance: number) {
+    if (enemy.hp <= 0 || distance <= 0) return;
+    const wps = this.mapConfig.waypoints;
+    if (wps.length < 2) return;
+
+    const isBoss = Boolean(ENEMIES[enemy.type]?.isBoss);
+    let remaining = isBoss ? distance * 0.42 : distance;
+    const pos = enemy.rig.group.position;
+    let wpIdx = Math.max(1, Math.min(wps.length - 1, enemy.waypointIndex));
+
+    while (remaining > 0.001 && wpIdx >= 1) {
+      const prevWp = wps[wpIdx - 1];
+      const dx = prevWp[0] - pos.x;
+      const dz = prevWp[1] - pos.z;
+      const distToPrev = Math.hypot(dx, dz);
+
+      if (distToPrev <= remaining) {
+        pos.x = prevWp[0];
+        pos.z = prevWp[1];
+        enemy.distanceTraveled = Math.max(0, enemy.distanceTraveled - distToPrev);
+        remaining -= distToPrev;
+        if (wpIdx > 1) {
+          wpIdx -= 1;
+        } else {
+          break;
+        }
+      } else {
+        pos.x += (dx / distToPrev) * remaining;
+        pos.z += (dz / distToPrev) * remaining;
+        enemy.distanceTraveled = Math.max(0, enemy.distanceTraveled - remaining);
+        remaining = 0;
+      }
+    }
+    enemy.waypointIndex = wpIdx;
+    const nextWp = wps[wpIdx];
+    if (nextWp) {
+      const fx = nextWp[0] - pos.x;
+      const fz = nextWp[1] - pos.z;
+      if (Math.hypot(fx, fz) > 0.01) {
+        enemy.rig.group.rotation.y = Math.atan2(fx, fz);
+      }
+    }
   }
 
   private damageEnemy(enemy: EnemyEntity, dmg: number, sourceUnitUid: string) {
@@ -4098,6 +4422,39 @@ export class ThreeEngine {
     slot.dragonDiveGroup.position.set(sx, 2.2, sz);
     slot.dragonDiveGroup.scale.setScalar(1.0);
     slot.group.visible = true;
+  }
+
+  private spawnTornadoVfx(
+    x: number,
+    z: number,
+    maxRadius: number,
+    maxHeight: number,
+    primaryColor: number,
+    secondaryColor: number,
+    maxAge = 1.45,
+    delay = 0,
+  ) {
+    const slot = this.tornadoPool.find((t) => !t.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = maxAge;
+    slot.delay = delay;
+    slot.maxRadius = maxRadius;
+    slot.maxHeight = maxHeight;
+    slot.group.position.set(x, 0, z);
+    slot.group.scale.set(0.35, 0.25, 0.35);
+
+    (slot.coreCone.material as THREE.MeshBasicMaterial).color.setHex(primaryColor);
+    (slot.coreCone.material as THREE.MeshBasicMaterial).opacity = 0.52;
+    (slot.baseSeal.material as THREE.MeshBasicMaterial).opacity = 0.92;
+    slot.rings.forEach((ring, idx) => {
+      const mat = ring.material as THREE.MeshBasicMaterial;
+      mat.color.setHex(idx % 3 === 2 ? secondaryColor : idx % 2 === 0 ? primaryColor : 0xe0f2fe);
+      mat.opacity = 0.9;
+    });
+
+    slot.group.visible = delay <= 0;
   }
 
   private activateSoTanForm2(unit: PlacedUnitEntity) {
@@ -4625,6 +4982,80 @@ export class ThreeEngine {
       this.spawnNova(tx, 0.95, tz, r * 0.55, primaryColor, secondaryColor, 0.52, 0.03);
       this.spawnBurst(unit.x, 1.8, unit.z, 0xf0abfc, 16);
       this.spawnBurst(tx, 1.0, tz, primaryColor, 14);
+    } else if (effectType === 'fan_giant_tornado') {
+      // Lốc Xoáy Khổng Lồ: Blue core strike + giant cyan-orange 3D spinning tornado + radial knockback shockwaves
+      this.spawnBeam(unit.x, unit.z, 1.4, 0x00d8ff, 0xffffff, 0.65, 0);
+      this.spawnBeam(tx, tz, r * 0.36, primaryColor, secondaryColor, 1.15, 0.03);
+      this.spawnTornadoVfx(tx, tz, r * 0.56, 10.5, 0x22d3ee, 0xf97316, 1.5, 0);
+      this.spawnSlashArc(tx, 1.2, tz, r * 0.95, 0x22d3ee, Math.PI / 2, 0, 22, 0);
+      this.spawnSlashArc(tx, 2.6, tz, r * 0.85, 0xf97316, Math.PI / 2.2, 0.25, -24, 0.05);
+      this.spawnSlashArc(tx, 4.2, tz, r * 0.72, 0xe0f2fe, Math.PI / 2.1, -0.22, 26, 0.1);
+      this.spawnShockRing(unit.x, unit.z, 4.5, 0x00d8ff);
+      this.spawnShockRing(tx, tz, r * 1.15, 0x22d3ee);
+      this.spawnShockRing(tx, tz, r * 0.8, 0xf97316);
+      this.spawnNova(tx, 1.35, tz, r * 0.62, 0x22d3ee, 0xf97316, 0.82, 0.04);
+      this.spawnBurst(tx, 1.8, tz, 0x22d3ee, 20);
+      this.spawnBurst(tx, 2.2, tz, 0xf97316, 14);
+    } else if (effectType === 'fan_chain_tornado') {
+      // Lốc Xoáy Liên Hoàn: 5 chained spinning 3D tornadoes erupting sequentially + twin blue-core beams
+      this.spawnBeam(unit.x, unit.z, 1.6, 0x00d8ff, 0xf97316, 0.85, 0);
+      this.spawnTornadoVfx(tx, tz, r * 0.52, 12.0, 0x00e5ff, 0xf97316, 1.65, 0);
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + 0.45;
+        const off = r * 0.48;
+        const vx = tx + Math.cos(ang) * off;
+        const vz = tz + Math.sin(ang) * off;
+        const delay = 0.08 + i * 0.08;
+        this.spawnTornadoVfx(vx, vz, r * 0.34, 8.6, 0x38bdf8, 0xfacc15, 1.35, delay);
+        this.spawnShockRing(vx, vz, r * 0.55, i % 2 === 0 ? 0x22d3ee : 0xf97316);
+      }
+      this.spawnSlashArc(tx, 1.4, tz, r * 1.15, 0x00e5ff, Math.PI / 2, 0, 26, 0.02);
+      this.spawnSlashArc(tx, 3.0, tz, r * 0.98, 0xf97316, Math.PI / 2, 0, -26, 0.1);
+      this.spawnSlashArc(tx, 4.8, tz, r * 0.84, 0xfef08a, 0.4, -0.35, 24, 0.18);
+      this.spawnShockRing(tx, tz, r * 1.32, 0x00e5ff);
+      this.spawnShockRing(tx, tz, r * 0.96, 0xf97316);
+      this.spawnNova(tx, 1.8, tz, r * 0.78, 0x38bdf8, 0xf97316, 0.95, 0.08);
+      this.spawnBurst(tx, 2.0, tz, 0x22d3ee, 22);
+      this.spawnBurst(tx, 2.4, tz, 0xf97316, 16);
+    } else if (effectType === 'glitch_mass_convert') {
+      // Lỗi Hóa Hàng Loạt (Bán kính 40)
+      const visR = Math.min(20, r * 0.45);
+      this.spawnBeam(unit.x, unit.z, 1.5, 0xe879f9, 0x22d3ee, 0.7, 0);
+      this.spawnBeam(tx, tz, 2.2, 0x22d3ee, 0xffffff, 0.85, 0.04);
+      this.spawnShockRing(tx, tz, visR, 0xe879f9);
+      this.spawnShockRing(tx, tz, visR * 0.65, 0x22d3ee);
+      this.spawnSlashArc(tx, 1.4, tz, visR * 0.85, 0x22d3ee, Math.PI / 2, 0, 20, 0);
+      this.spawnSlashArc(tx, 2.4, tz, visR * 0.72, 0xe879f9, Math.PI / 2.2, 0.3, -22, 0.06);
+      this.spawnNova(tx, 1.4, tz, visR * 0.52, 0xd946ef, 0x22d3ee, 0.75, 0.02);
+      this.spawnBurst(tx, 1.8, tz, 0xe879f9, 20);
+      this.spawnBurst(tx, 2.0, tz, 0x22d3ee, 16);
+    } else if (effectType === 'glitch_time_freeze') {
+      // Đóng Băng Thời Gian (Bán kính 35)
+      const visR = Math.min(18, r * 0.45);
+      this.spawnBeam(tx, tz, 2.0, 0x22d3ee, 0x818cf8, 0.95, 0);
+      this.spawnNova(tx, 1.4, tz, visR * 0.58, 0x22d3ee, 0xe0f2fe, 0.9, 0);
+      this.spawnShockRing(tx, tz, visR, 0x22d3ee);
+      this.spawnShockRing(tx, tz, visR * 0.7, 0x818cf8);
+      this.spawnSlashArc(tx, 1.6, tz, visR * 0.8, 0x38bdf8, Math.PI / 2, 0, 18, 0);
+      this.spawnSlashArc(tx, 3.0, tz, visR * 0.65, 0xa5b4fc, Math.PI / 2, 0, -16, 0.08);
+      this.spawnBurst(tx, 1.6, tz, 0xbae6fd, 22);
+    } else if (effectType === 'glitch_ultimate_feedback') {
+      // Phản Hồi Lỗi Tối Thượng (Bán kính 45)
+      const visR = Math.min(22, r * 0.48);
+      this.spawnBeam(unit.x, unit.z, 1.8, 0xf43f5e, 0xe879f9, 0.9, 0);
+      this.spawnBeam(tx, tz, 2.6, 0xf43f5e, 0xffffff, 1.05, 0.03);
+      this.spawnBeam(tx + 3.2, tz - 2.6, 1.5, 0x22d3ee, 0xe879f9, 0.8, 0.08);
+      this.spawnNova(tx, 1.8, tz, visR * 0.72, 0xf43f5e, 0xd946ef, 0.95, 0.02);
+      this.spawnShockRing(tx, tz, visR, 0xf43f5e);
+      this.spawnShockRing(tx, tz, visR * 0.72, 0xe879f9);
+      this.spawnShockRing(tx, tz, visR * 0.45, 0x22d3ee);
+      this.spawnSlashArc(tx, 1.4, tz, visR * 0.95, 0xf43f5e, Math.PI / 2, 0, 26, 0);
+      this.spawnSlashArc(tx, 2.8, tz, visR * 0.82, 0xe879f9, 0.35, 0.25, -26, 0.06);
+      this.spawnSlashArc(tx, 4.0, tz, visR * 0.7, 0x22d3ee, -0.35, -0.25, 24, 0.12);
+      this.spawnBurst(tx, 2.0, tz, 0xf43f5e, 24);
+      this.spawnBurst(tx, 2.2, tz, 0xe879f9, 18);
+      this.cameraShakeTimer = 0.45;
+      this.cameraShakeStrength = 0.38;
     } else {
       // beam
       this.spawnBeam(tx, tz, r * 0.36, primaryColor, secondaryColor, 0.58, 0);
@@ -4655,15 +5086,26 @@ export class ThreeEngine {
 
     const unitMax = Math.max(unit.maxLevelCap, getUnitMaxLevel(unit.unitId));
     const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
-    const djDmgMult = 1 + (unit.djDmgBoostPct || 0) / 100;
+    const djDmgMult = 1 + ((unit.djDmgBoostPct || 0) + (unit.glitchDmgBoostPct || 0)) / 100;
     const rawSkillDmg =
-      getUnitSkillDamageAtLevel(unit.unitId, unit.level, unitMax) * variant.damageScale;
+      variant.fixedDamage !== undefined
+        ? variant.fixedDamage
+        : (() => {
+            const scaled =
+              getUnitSkillDamageAtLevel(unit.unitId, unit.level, unitMax) * variant.damageScale;
+            return Math.abs(scaled) < 1e15 ? Math.round(scaled) : scaled;
+          })();
     const buffedDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * djDmgMult * form2Mult;
-    const damageCap =
-      Math.max(50_000_000, baseSkill.maxLevelDamage) * variant.damageScale * djDmgMult * form2Mult;
+    const rawCap =
+      variant.fixedDamage !== undefined
+        ? variant.fixedDamage
+        : Math.max(50_000_000, baseSkill.maxLevelDamage) * variant.damageScale;
+    const roundedCap = Math.abs(rawCap) < 1e15 ? Math.round(rawCap) : rawCap;
+    const damageCap = roundedCap * djDmgMult * form2Mult;
     const damage = unit.level <= unitMax ? Math.min(damageCap, buffedDmg) : buffedDmg;
 
-    const djCdScale = Math.max(0.5, 1 - (unit.djCdReductionPct || 0) / 100);
+    const totalCdRed = Math.min(70, (unit.djCdReductionPct || 0) + (unit.glitchCdReductionPct || 0));
+    const djCdScale = Math.max(0.4, 1 - totalCdRed / 100);
     const effectiveSkillCd = Number((variant.cooldownSec * djCdScale).toFixed(2));
     unit.skillCooldowns[safeIdx] = effectiveSkillCd;
     if (safeIdx === 0) {
@@ -4674,14 +5116,102 @@ export class ThreeEngine {
     unit.spawnAnim = 0.85;
 
     let hitCount = 0;
+    let extraSkillCash = 0;
+    const inRadiusEnemies: EnemyEntity[] = [];
     for (const enemy of this.enemies) {
       if (enemy.hp <= 0) continue;
       const dist = Math.hypot(enemy.rig.group.position.x - tx, enemy.rig.group.position.z - tz);
       if (dist <= variant.aoeRadius + 0.35) {
+        inRadiusEnemies.push(enemy);
+      }
+    }
+
+    if (variant.effectType === 'glitch_mass_convert') {
+      // Skill 1: Lỗi Hóa Hàng Loạt — Bán kính 40, chuyển đổi 60%, làm chậm 50%. Nếu >=3 chuyển đổi -> +$100
+      const nonBoss: EnemyEntity[] = [];
+      for (const enemy of inRadiusEnemies) {
         this.damageEnemy(enemy, damage, unit.uid);
         if (variant.slowFactor && variant.slowDuration) {
           enemy.slowAmount = Math.max(enemy.slowAmount, variant.slowFactor);
           enemy.slowTimer = Math.max(enemy.slowTimer, variant.slowDuration);
+        }
+        if (enemy.hp > 0 && !ENEMIES[enemy.type]?.isBoss) {
+          nonBoss.push(enemy);
+        }
+        hitCount++;
+      }
+      const targetConvert =
+        nonBoss.length === 1
+          ? Math.random() < 0.6
+            ? 1
+            : 0
+          : Math.round(nonBoss.length * 0.6);
+      let converted = 0;
+      for (let ci = 0; ci < targetConvert && ci < nonBoss.length; ci++) {
+        if (this.convertEnemyInGlitchSpace(nonBoss[ci], unit)) {
+          converted++;
+        }
+      }
+      if (converted >= 3) {
+        extraSkillCash += 100;
+      }
+    } else if (variant.effectType === 'glitch_time_freeze') {
+      // Skill 2: Đóng Băng Thời Gian — Bán kính 35, đóng băng hoàn toàn (không boss), +20% sát thương nhận. Sau đó chậm 30% thêm 2s.
+      const freezeDur = variant.freezeNonBossSec || 5.0;
+      for (const enemy of inRadiusEnemies) {
+        this.damageEnemy(enemy, damage, unit.uid);
+        if (enemy.hp > 0) {
+          enemy.vulnerabilityMultiplier = Math.max(
+            enemy.vulnerabilityMultiplier,
+            1 + (variant.vulnerabilityBonus ?? 0.2),
+          );
+          enemy.vulnerabilityTimer = Math.max(enemy.vulnerabilityTimer, freezeDur);
+          if (!ENEMIES[enemy.type]?.isBoss) {
+            enemy.freezeTimer = Math.max(enemy.freezeTimer, freezeDur);
+            enemy.postFreezeSlowAmount = Math.max(enemy.postFreezeSlowAmount, variant.slowFactor ?? 0.3);
+            enemy.postFreezeSlowTimer = Math.max(enemy.postFreezeSlowTimer, variant.slowDuration ?? 2.0);
+          } else {
+            enemy.slowAmount = Math.max(enemy.slowAmount, variant.slowFactor ?? 0.3);
+            enemy.slowTimer = Math.max(enemy.slowTimer, variant.slowDuration ?? 2.0);
+          }
+        }
+        hitCount++;
+      }
+    } else if (variant.effectType === 'glitch_ultimate_feedback') {
+      // Skill 3: Phản Hồi Lỗi Tối Thượng — Bán kính 45, 15,000 sát thương nổ, chuyển đổi ngay 2 kẻ địch (không boss). +$150/kẻ địch (tối đa $600), +$300 nếu diệt boss.
+      let nonBossAffected = 0;
+      let bossKilled = false;
+      const nonBossSurvivors: EnemyEntity[] = [];
+      for (const enemy of inRadiusEnemies) {
+        const wasBoss = Boolean(ENEMIES[enemy.type]?.isBoss);
+        this.damageEnemy(enemy, damage, unit.uid);
+        if (enemy.hp <= 0) {
+          if (wasBoss) bossKilled = true;
+          else nonBossAffected++;
+        } else {
+          if (variant.slowFactor && variant.slowDuration) {
+            enemy.slowAmount = Math.max(enemy.slowAmount, variant.slowFactor);
+            enemy.slowTimer = Math.max(enemy.slowTimer, variant.slowDuration);
+          }
+          if (!wasBoss) nonBossSurvivors.push(enemy);
+        }
+        hitCount++;
+      }
+      for (let ci = 0; ci < 2 && ci < nonBossSurvivors.length; ci++) {
+        if (this.convertEnemyInGlitchSpace(nonBossSurvivors[ci], unit)) {
+          nonBossAffected++;
+        }
+      }
+      extraSkillCash += Math.min(600, nonBossAffected * 150) + (bossKilled ? 300 : 0);
+    } else {
+      for (const enemy of inRadiusEnemies) {
+        this.damageEnemy(enemy, damage, unit.uid);
+        if (variant.slowFactor && variant.slowDuration) {
+          enemy.slowAmount = Math.max(enemy.slowAmount, variant.slowFactor);
+          enemy.slowTimer = Math.max(enemy.slowTimer, variant.slowDuration);
+        }
+        if (variant.knockbackDistance && variant.knockbackDistance > 0) {
+          this.pushEnemyBack(enemy, variant.knockbackDistance);
         }
         if (variant.vulnerabilityBonus) {
           enemy.vulnerabilityMultiplier = Math.max(
@@ -4749,13 +5279,17 @@ export class ThreeEngine {
       }
       if (closest && minD <= variant.aoeRadius + 3.5) {
         this.damageEnemy(closest, damage, unit.uid);
+        if (variant.knockbackDistance && variant.knockbackDistance > 0) {
+          this.pushEnemyBack(closest, variant.knockbackDistance);
+        }
       }
     }
 
-    const bonusCash =
+    const baseBonusCash =
       safeIdx === 0 && baseSkill.bonusCash
         ? Math.round(baseSkill.bonusCash * (1 + (unit.level - 1) * 0.25))
         : 0;
+    const bonusCash = baseBonusCash + extraSkillCash;
     if (bonusCash > 0) {
       this.cash += bonusCash;
     }
@@ -5337,6 +5871,37 @@ export class ThreeEngine {
         });
       }
     }
+
+    for (const tn of this.tornadoPool) {
+      if (!tn.active) continue;
+      if (tn.delay > 0) {
+        tn.delay -= realDt;
+        continue;
+      }
+      tn.group.visible = true;
+      tn.age += realDt;
+      const t = tn.age / tn.maxAge;
+      if (t >= 1) {
+        tn.active = false;
+        tn.group.visible = false;
+      } else {
+        const grow = Math.min(1, t / 0.2);
+        const fade = t > 0.72 ? (1 - t) / 0.28 : 1;
+        const curRad = tn.maxRadius * (0.45 + 0.55 * grow);
+        const curH = tn.maxHeight * (0.3 + 0.7 * grow);
+        tn.group.scale.set(curRad, curH, curRad);
+        tn.group.rotation.y += realDt * 9.5;
+        tn.baseSeal.rotation.z -= realDt * 4.5;
+        (tn.coreCone.material as THREE.MeshBasicMaterial).opacity = fade * 0.45;
+        (tn.baseSeal.material as THREE.MeshBasicMaterial).opacity = fade * 0.92;
+        tn.rings.forEach((ring, idx) => {
+          ring.rotation.z += realDt * (12 + idx * 3.5);
+          ring.position.x = Math.sin(tn.age * 16 + idx * 1.1) * 0.08;
+          ring.position.z = Math.cos(tn.age * 16 + idx * 1.1) * 0.08;
+          (ring.material as THREE.MeshBasicMaterial).opacity = fade * 0.88;
+        });
+      }
+    }
   }
 
   private updateBattleSimulation(simDt: number, realDt: number, elapsed: number) {
@@ -5444,8 +6009,23 @@ export class ThreeEngine {
         enemy.slowTimer -= simDt;
         if (enemy.slowTimer <= 0) enemy.slowAmount = 0;
       }
+      if (enemy.distortionSlowTimer > 0) {
+        enemy.distortionSlowTimer = Math.max(0, enemy.distortionSlowTimer - simDt);
+        if (enemy.distortionSlowTimer <= 0) {
+          enemy.distortionSlowAmount = 0;
+        } else {
+          enemy.slowAmount = Math.max(enemy.slowAmount, enemy.distortionSlowAmount);
+          enemy.slowTimer = Math.max(enemy.slowTimer, enemy.distortionSlowTimer);
+        }
+      }
       if (enemy.freezeTimer > 0) {
         enemy.freezeTimer = Math.max(0, enemy.freezeTimer - simDt);
+        if (enemy.freezeTimer === 0 && enemy.postFreezeSlowTimer > 0) {
+          enemy.slowAmount = Math.max(enemy.slowAmount, enemy.postFreezeSlowAmount);
+          enemy.slowTimer = Math.max(enemy.slowTimer, enemy.postFreezeSlowTimer);
+          enemy.postFreezeSlowTimer = 0;
+          enemy.postFreezeSlowAmount = 0;
+        }
       }
       if (enemy.vulnerabilityTimer > 0) {
         enemy.vulnerabilityTimer -= simDt;
@@ -5610,10 +6190,12 @@ export class ThreeEngine {
       }
     }
 
-    // Recompute non-stacking DJ Tv Man Booster aura across placed units
+    // Recompute non-stacking DJ Tv Man & Glitch Converter ally auras across placed units
     for (const u of this.placedUnits) {
       u.djDmgBoostPct = 0;
       u.djCdReductionPct = 0;
+      u.glitchDmgBoostPct = 0;
+      u.glitchCdReductionPct = 0;
     }
     for (const booster of this.placedUnits) {
       if (booster.unitId !== 'dj_tv_man' || booster.stunTimer > 0) continue;
@@ -5624,6 +6206,20 @@ export class ThreeEngine {
         if (Math.hypot(ally.x - booster.x, ally.z - booster.z) <= bStats.range) {
           ally.djDmgBoostPct = Math.max(ally.djDmgBoostPct, bBuff.damageBoostPct);
           ally.djCdReductionPct = Math.max(ally.djCdReductionPct, bBuff.cdReductionPct);
+        }
+      }
+    }
+    for (const converter of this.placedUnits) {
+      if (converter.unitId !== 'glitch_converter' || converter.stunTimer > 0) continue;
+      const cDef = UNITS[converter.unitId];
+      const cStats = getUnitStatsAtLevel(converter.unitId, converter.level, converter.maxLevelCap);
+      const dmgBoost = cDef.auraDamageBoostPct ?? 50;
+      const cdRed = cDef.auraCdReductionPct ?? 25;
+      for (const ally of this.placedUnits) {
+        if (ally.uid === converter.uid) continue;
+        if (Math.hypot(ally.x - converter.x, ally.z - converter.z) <= cStats.range) {
+          ally.glitchDmgBoostPct = Math.max(ally.glitchDmgBoostPct, dmgBoost);
+          ally.glitchCdReductionPct = Math.max(ally.glitchCdReductionPct, cdRed);
         }
       }
     }
@@ -5703,6 +6299,63 @@ export class ThreeEngine {
             }
           }
         }
+      } else if (unit.unitId === 'titan_fanman') {
+        unit.rig.auraBase.rotation.z = elapsed * 1.8;
+        const spinBoost = 1 + unit.recoil * 1.9;
+        if (unit.rig.fanRotors) {
+          for (let r = 0; r < unit.rig.fanRotors.length; r++) {
+            unit.rig.fanRotors[r].rotation.z += realDt * (14 + r * 3) * spinBoost;
+          }
+        }
+        if (unit.rig.fanCore) {
+          const corePulse = 1 + Math.sin(elapsed * 6.5) * 0.08 + unit.recoil * 0.22;
+          unit.rig.fanCore.scale.setScalar(corePulse);
+        }
+        if (unit.rig.fanJetFlames) {
+          for (let f = 0; f < unit.rig.fanJetFlames.length; f++) {
+            unit.rig.fanJetFlames[f].scale.set(
+              1,
+              0.8 + Math.sin(elapsed * 28 + f * 1.7) * 0.28 + unit.recoil * 0.35,
+              1,
+            );
+          }
+        }
+      } else if (unit.unitId === 'glitch_converter') {
+        unit.rig.auraBase.rotation.z = elapsed * 1.95;
+        if (unit.coneVfxCooldown > 0) {
+          unit.coneVfxCooldown = Math.max(0, unit.coneVfxCooldown - realDt);
+        }
+        const spinBoost = 1 + unit.recoil * 1.6;
+        if (unit.rig.glitchRings) {
+          for (let r = 0; r < unit.rig.glitchRings.length; r++) {
+            const ring = unit.rig.glitchRings[r];
+            ring.rotation.z += realDt * (r % 2 === 0 ? 4.2 : -5.4) * spinBoost;
+            ring.rotation.y += realDt * (r % 2 === 0 ? 2.1 : -2.6);
+          }
+        }
+        if (unit.rig.glitchCore) {
+          unit.rig.glitchCore.rotation.y += realDt * 4.5;
+          unit.rig.glitchCore.rotation.x += realDt * 3.1;
+          unit.rig.glitchCore.scale.setScalar(1 + Math.sin(elapsed * 8.5) * 0.1 + unit.recoil * 0.2);
+        }
+        if (unit.rig.glitchOrbitShards) {
+          for (let s = 0; s < unit.rig.glitchOrbitShards.length; s++) {
+            const shard = unit.rig.glitchOrbitShards[s];
+            shard.rotation.x += realDt * (3.0 + s * 0.6);
+            shard.rotation.y += realDt * (4.0 + s * 0.5);
+            const by = shard.userData?.baseY as number | undefined;
+            if (by !== undefined) {
+              shard.position.y = by + Math.sin(elapsed * 4.5 + s * 1.3) * 0.09;
+            }
+          }
+        }
+        if (unit.rig.glitchWings) {
+          for (let w = 0; w < unit.rig.glitchWings.length; w++) {
+            const side = w === 0 ? -1 : 1;
+            unit.rig.glitchWings[w].rotation.z =
+              -side * (0.34 + Math.sin(elapsed * 3.6) * 0.05 + unit.recoil * 0.14);
+          }
+        }
       }
 
       if (unit.stunTimer > 0) unit.stunTimer = Math.max(0, unit.stunTimer - simDt);
@@ -5719,9 +6372,13 @@ export class ThreeEngine {
       const stats = getUnitStatsAtLevel(unit.unitId, unit.level, unit.maxLevelCap);
       const chillMult = unit.chillTimer > 0 ? 0.55 : 1.0;
       const hasteMult = unit.hasteTimer > 0 ? unit.hasteFactor : 1.0;
+      const totalCdRedPct = Math.min(
+        70,
+        (unit.djCdReductionPct || 0) + (unit.glitchCdReductionPct || 0),
+      );
       const djCdMult =
-        unit.djCdReductionPct > 0 ? 1 / Math.max(0.1, 1 - unit.djCdReductionPct / 100) : 1.0;
-      const djDmgMult = 1 + (unit.djDmgBoostPct || 0) / 100;
+        totalCdRedPct > 0 ? 1 / Math.max(0.1, 1 - totalCdRedPct / 100) : 1.0;
+      const djDmgMult = 1 + ((unit.djDmgBoostPct || 0) + (unit.glitchDmgBoostPct || 0)) / 100;
       const hasCustomCd = unit.customCooldownSec !== null && unit.customCooldownSec > 0;
       const effectiveRate = hasCustomCd
         ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult * djCdMult
@@ -5835,8 +6492,16 @@ export class ThreeEngine {
         }
 
         if (!uDef.isBooster && unit.cooldown <= 0) {
-          this.fireProjectile(unit, bestTarget, stats);
-          unit.cooldown = 1 / Math.max(0.001, effectiveRate);
+          const cdStep = 1 / Math.max(0.001, effectiveRate);
+          if (uDef.isConeAoe) {
+            const excess = Math.max(0, -unit.cooldown);
+            const ticks = Math.max(1, Math.min(20, 1 + Math.floor(excess / cdStep)));
+            unit.cooldown = cdStep - (excess % cdStep);
+            this.fireConeAttack(unit, bestTarget, stats, ticks);
+          } else {
+            this.fireProjectile(unit, bestTarget, stats);
+            unit.cooldown = cdStep;
+          }
         }
       } else if (
         uDef.isBooster &&
@@ -5907,10 +6572,14 @@ export class ThreeEngine {
     const nextStats =
       unit.level < maxLv ? getUnitStatsAtLevel(unit.unitId, unit.level + 1, maxLv) : null;
     const isCustom = unit.customCooldownSec !== null && unit.customCooldownSec > 0;
+    const totalCdRedPct = Math.min(
+      70,
+      (unit.djCdReductionPct || 0) + (unit.glitchCdReductionPct || 0),
+    );
     const djCdMult =
-      unit.djCdReductionPct > 0 ? 1 / Math.max(0.1, 1 - unit.djCdReductionPct / 100) : 1.0;
-    const djCdScale = Math.max(0.5, 1 - (unit.djCdReductionPct || 0) / 100);
-    const djDmgMult = 1 + (unit.djDmgBoostPct || 0) / 100;
+      totalCdRedPct > 0 ? 1 / Math.max(0.1, 1 - totalCdRedPct / 100) : 1.0;
+    const djCdScale = Math.max(0.4, 1 - totalCdRedPct / 100);
+    const djDmgMult = 1 + ((unit.djDmgBoostPct || 0) + (unit.glitchDmgBoostPct || 0)) / 100;
     const effRate = isCustom
       ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1) * djCdMult
       : stats.fireRate * (unit.buffed ? 1.15 : 1) * djCdMult;
@@ -5935,10 +6604,21 @@ export class ThreeEngine {
       allSkills.length > 1
         ? allSkills.map((v, idx) => {
             const rawSlot =
-              getUnitSkillDamageAtLevel(unit.unitId, unit.level, maxLv) * v.damageScale;
+              v.fixedDamage !== undefined
+                ? v.fixedDamage
+                : (() => {
+                    const scaledSlot =
+                      getUnitSkillDamageAtLevel(unit.unitId, unit.level, maxLv) * v.damageScale;
+                    return Math.abs(scaledSlot) < 1e15 ? Math.round(scaledSlot) : scaledSlot;
+                  })();
             const buffedSlot = (unit.buffed ? rawSlot * 1.15 : rawSlot) * djDmgMult * form2Mult;
-            const capSlot =
-              Math.max(50_000_000, skill.maxLevelDamage) * v.damageScale * djDmgMult * form2Mult;
+            const rawCapSlot =
+              v.fixedDamage !== undefined
+                ? v.fixedDamage
+                : Math.max(50_000_000, skill.maxLevelDamage) * v.damageScale;
+            const roundedCapSlot =
+              Math.abs(rawCapSlot) < 1e15 ? Math.round(rawCapSlot) : rawCapSlot;
+            const capSlot = roundedCapSlot * djDmgMult * form2Mult;
             const slotDmg = unit.level <= maxLv ? Math.min(capSlot, buffedSlot) : buffedSlot;
             return {
               index: idx,
@@ -5986,6 +6666,10 @@ export class ThreeEngine {
       djCdReductionPct: unit.djCdReductionPct,
       djAuraDamageBoostPct: djAura ? djAura.damageBoostPct : undefined,
       djAuraCooldownReductionPct: djAura ? djAura.cdReductionPct : undefined,
+      glitchDmgBoostPct: unit.glitchDmgBoostPct,
+      glitchCdReductionPct: unit.glitchCdReductionPct,
+      glitchAuraDamageBoostPct: def.auraDamageBoostPct,
+      glitchAuraCooldownReductionPct: def.auraCdReductionPct,
       skillName: skill.name,
       skillDescription: skill.description,
       skillDamage,
@@ -6210,6 +6894,7 @@ export class ThreeEngine {
     dom.removeEventListener('pointermove', this.onPointerMove);
     dom.removeEventListener('pointerdown', this.onPointerDown);
     dom.removeEventListener('pointerup', this.onPointerUp);
+    dom.removeEventListener('pointercancel', this.onPointerCancel);
     dom.removeEventListener('contextmenu', this.onContextMenu);
 
     this.controls.dispose();

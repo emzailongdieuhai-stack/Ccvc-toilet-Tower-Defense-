@@ -691,9 +691,12 @@ export default function App() {
       const hasHigh = res.createdItems.some(
         (u) =>
           u.unitId === 'dj_tv_man' ||
+          u.unitId === 'titan_fanman' ||
           u.rarity === 'godly' ||
           u.rarity === 'mythic' ||
-          u.rarity === 'special',
+          u.rarity === 'special' ||
+          u.rarity === 'divine' ||
+          u.rarity === 'super_divine',
       );
       setTimeout(() => {
         soundEngine.playGachaReveal(hasHigh);

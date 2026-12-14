@@ -228,6 +228,90 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
     );
   }
 
+  if (unitId === 'titan_fanman') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="shrink-0"
+      >
+        <defs>
+          <clipPath id="fanman-portrait-clip">
+            <rect x="2.5" y="2.5" width="35" height="35" rx="8" />
+          </clipPath>
+        </defs>
+        <rect x="1" y="1" width="38" height="38" rx="9" fill="#061b29" stroke="#22d3ee" strokeWidth="2.3" />
+        <image
+          href="/assets/aistudio/TitanFanman_c93660c6.webp"
+          x="2.5"
+          y="2.5"
+          width="35"
+          height="35"
+          preserveAspectRatio="xMidYMin slice"
+          clipPath="url(#fanman-portrait-clip)"
+        />
+        <rect
+          x="2"
+          y="2"
+          width="36"
+          height="36"
+          rx="8"
+          fill="none"
+          stroke="#f97316"
+          strokeOpacity="0.88"
+          strokeWidth="1.15"
+        />
+        <polygon points="20,0.4 23,5.2 17,5.2" fill="#22d3ee" />
+        <circle cx="8" cy="8" r="1.7" fill="#f97316" />
+        <circle cx="32" cy="8" r="1.7" fill="#22d3ee" />
+      </svg>
+    );
+  }
+
+  if (unitId === 'glitch_converter') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="shrink-0"
+      >
+        <defs>
+          <linearGradient id="gc-bg-grad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#090d1f" />
+            <stop offset="55%" stopColor="#1e1136" />
+            <stop offset="100%" stopColor="#082433" />
+          </linearGradient>
+        </defs>
+        <rect x="1" y="1" width="38" height="38" rx="9" fill="url(#gc-bg-grad)" stroke="#e879f9" strokeWidth="2.3" />
+        <rect x="2.3" y="2.3" width="35.4" height="35.4" rx="7.8" fill="none" stroke="#22d3ee" strokeOpacity="0.7" strokeWidth="1" />
+        {/* Back chronal gyro rings */}
+        <circle cx="20" cy="20" r="14" stroke="#22d3ee" strokeOpacity="0.45" strokeWidth="1.6" strokeDasharray="5 3" />
+        <circle cx="20" cy="20" r="10.5" stroke="#e879f9" strokeOpacity="0.55" strokeWidth="1.3" />
+        {/* Twin glitch pylon wings */}
+        <polygon points="6,11 11,15 10,27 5,22" fill="#2b3654" stroke="#22d3ee" strokeWidth="1" />
+        <polygon points="34,11 29,15 30,27 35,22" fill="#2b3654" stroke="#e879f9" strokeWidth="1" />
+        {/* Mech torso & chest core */}
+        <rect x="12" y="21" width="16" height="12" rx="3" fill="#13192f" stroke="#475569" strokeWidth="1.1" />
+        <polygon points="20,23.5 23.5,27 20,30.5 16.5,27" fill="#22d3ee" stroke="#e879f9" strokeWidth="1.2" />
+        {/* Cyber helmet & split glitch visor */}
+        <polygon points="13,11 27,11 25.5,20 14.5,20" fill="#0f172a" stroke="#64748b" strokeWidth="1.1" />
+        <rect x="14.5" y="13.8" width="5" height="2.6" rx="0.8" fill="#22d3ee" />
+        <rect x="20.5" y="13.8" width="5" height="2.6" rx="0.8" fill="#e879f9" />
+        {/* Glitch pixel shards */}
+        <rect x="6" y="7" width="4" height="2" fill="#22d3ee" />
+        <rect x="30" y="7" width="4" height="2" fill="#f43f5e" />
+        <rect x="28" y="30" width="5" height="2" fill="#e879f9" />
+        <polygon points="20,0.4 23,5.2 17,5.2" fill="#e879f9" />
+      </svg>
+    );
+  }
+
   const isXmas = def.eventTag === 'Christmas';
 
   return (

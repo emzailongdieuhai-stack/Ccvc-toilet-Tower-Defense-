@@ -19,6 +19,13 @@ export interface AnimatedUnitRig {
   whiteDragonPearl?: THREE.Mesh;
   djSpeakers?: THREE.Group[];
   djHead?: THREE.Group;
+  fanRotors?: THREE.Object3D[];
+  fanCore?: THREE.Mesh;
+  fanJetFlames?: THREE.Mesh[];
+  glitchRings?: THREE.Object3D[];
+  glitchOrbitShards?: THREE.Object3D[];
+  glitchCore?: THREE.Mesh;
+  glitchWings?: THREE.Object3D[];
 }
 
 export interface AnimatedEnemyRig {
@@ -188,6 +195,67 @@ const GEO = {
   djThrusterTop: new THREE.CylinderGeometry(0.2, 0.18, 0.06, 14),
   djThrusterMid: new THREE.CylinderGeometry(0.16, 0.15, 0.05, 14),
   djThrusterLow: new THREE.CylinderGeometry(0.12, 0.09, 0.045, 14),
+
+  // Titan Fanman (Người Quạt Khổng Lồ) shared geometries
+  tfBoot: new THREE.BoxGeometry(0.32, 0.14, 0.36),
+  tfLegBlock: new THREE.BoxGeometry(0.28, 0.56, 0.3),
+  tfTasset: new THREE.BoxGeometry(0.31, 0.36, 0.34),
+  tfCyanBar: new THREE.BoxGeometry(0.3, 0.036, 0.32),
+  tfCyanVert: new THREE.BoxGeometry(0.036, 0.28, 0.04),
+  tfCyanHip: new THREE.BoxGeometry(0.24, 0.036, 0.04),
+  tfTorso: new THREE.BoxGeometry(0.72, 0.72, 0.44),
+  tfChestPlate: new THREE.BoxGeometry(0.54, 0.48, 0.08),
+  tfOrangeBelt: new THREE.BoxGeometry(0.75, 0.08, 0.46),
+  tfBeltBuckle: new THREE.CylinderGeometry(0.08, 0.08, 0.06, 14),
+  tfOrangeStripe: new THREE.BoxGeometry(0.28, 0.04, 0.46),
+  tfOrangeArmStripe: new THREE.BoxGeometry(0.22, 0.035, 0.24),
+  tfCoreRing: new THREE.TorusGeometry(0.18, 0.042, 8, 16),
+  tfCoreDisc: new THREE.CylinderGeometry(0.15, 0.15, 0.08, 18),
+  tfCoreClaw: new THREE.BoxGeometry(0.075, 0.11, 0.07),
+  tfJetHousing: new THREE.BoxGeometry(0.58, 0.56, 0.38),
+  tfJetPod: new THREE.CylinderGeometry(0.12, 0.13, 0.64, 12),
+  tfJetNozzle: new THREE.CylinderGeometry(0.09, 0.12, 0.12, 10),
+  tfJetFlame: new THREE.ConeGeometry(0.095, 0.34, 8),
+  tfRadFrame: new THREE.BoxGeometry(0.24, 0.86, 0.14),
+  tfRadGrille: new THREE.BoxGeometry(0.16, 0.64, 0.155),
+  tfRadNode: new THREE.CylinderGeometry(0.055, 0.055, 0.16, 12),
+  tfHeadOctoFrame: new THREE.TorusGeometry(0.41, 0.085, 6, 8),
+  tfHeadBack: new THREE.CylinderGeometry(0.42, 0.42, 0.26, 8),
+  tfHeadCyanRim: new THREE.TorusGeometry(0.34, 0.03, 6, 16),
+  tfFanHub: new THREE.CylinderGeometry(0.09, 0.09, 0.12, 12),
+  tfFanBlade: new THREE.BoxGeometry(0.095, 0.26, 0.024),
+  tfCageOuter: new THREE.TorusGeometry(0.39, 0.042, 8, 22),
+  tfCageInner: new THREE.TorusGeometry(0.19, 0.024, 6, 16),
+  tfCageSpoke: new THREE.BoxGeometry(0.03, 0.76, 0.03),
+  tfCageHub: new THREE.CylinderGeometry(0.085, 0.095, 0.08, 12),
+  tfCageDrum: new THREE.CylinderGeometry(0.34, 0.34, 0.16, 18),
+  tfStaffPole: new THREE.CylinderGeometry(0.036, 0.042, 1.85, 10),
+  tfStaffGrip: new THREE.CylinderGeometry(0.058, 0.058, 0.44, 10),
+  tfStaffCap: new THREE.CylinderGeometry(0.16, 0.16, 0.045, 14),
+
+  // Glitch Converter (Máy Chuyển Đổi Lỗi Thời Gian) shared geometries
+  gcBoot: new THREE.BoxGeometry(0.32, 0.14, 0.38),
+  gcShin: new THREE.BoxGeometry(0.24, 0.54, 0.28),
+  gcKneeGuard: new THREE.OctahedronGeometry(0.14, 0),
+  gcThigh: new THREE.BoxGeometry(0.27, 0.36, 0.3),
+  gcWaist: new THREE.CylinderGeometry(0.29, 0.26, 0.22, 8),
+  gcTorso: new THREE.BoxGeometry(0.74, 0.72, 0.44),
+  gcChestPrism: new THREE.CylinderGeometry(0.26, 0.2, 0.12, 6),
+  gcCoreOcta: new THREE.OctahedronGeometry(0.17, 0),
+  gcGyroOuter: new THREE.TorusGeometry(0.28, 0.032, 8, 20),
+  gcGyroInner: new THREE.TorusGeometry(0.19, 0.024, 6, 16),
+  gcBackGyro: new THREE.TorusGeometry(0.62, 0.042, 8, 24),
+  gcBackHub: new THREE.CylinderGeometry(0.28, 0.32, 0.28, 8),
+  gcWingBlade: new THREE.BoxGeometry(0.14, 1.05, 0.36),
+  gcWingFin: new THREE.BoxGeometry(0.08, 0.58, 0.16),
+  gcGlitchCube: new THREE.BoxGeometry(0.13, 0.13, 0.13),
+  gcHeadHelm: new THREE.CylinderGeometry(0.29, 0.26, 0.4, 8),
+  gcVisorStrip: new THREE.BoxGeometry(0.42, 0.11, 0.14),
+  gcAntenna: new THREE.ConeGeometry(0.045, 0.38, 6),
+  gcShoulderPod: new THREE.BoxGeometry(0.34, 0.28, 0.34),
+  gcEmitterBell: new THREE.CylinderGeometry(0.34, 0.14, 0.48, 12, 1, true),
+  gcEmitterRing: new THREE.TorusGeometry(0.32, 0.035, 8, 18),
+  gcEmitterLens: new THREE.OctahedronGeometry(0.13, 0),
 
   // Enemy shared geometries
   bowl: new THREE.LatheGeometry(
@@ -428,6 +496,8 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
     unitId === 'truong_sinh_dieu_de' ||
     unitId === 'long_dieu_thien' ||
     unitId === 'so_tan' ||
+    unitId === 'titan_fanman' ||
+    unitId === 'glitch_converter' ||
     unitId.includes('titan') ||
     unitId.includes('overlord') ||
     unitId.includes('watchman') ||
@@ -437,7 +507,7 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
   const scaleFactor =
     unitId === 'so_tan'
       ? 1.52
-      : unitId === 'long_dieu_thien'
+      : unitId === 'long_dieu_thien' || unitId === 'titan_fanman' || unitId === 'glitch_converter'
         ? 1.48
         : unitId === 'truong_sinh_dieu_de'
           ? 1.45
@@ -489,7 +559,9 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
     unitId === 'so_hien_vien' ||
       unitId === 'truong_sinh_dieu_de' ||
       unitId === 'long_dieu_thien' ||
-      unitId === 'so_tan'
+      unitId === 'so_tan' ||
+      unitId === 'titan_fanman' ||
+      unitId === 'glitch_converter'
       ? GEO.taiChiDisc
       : GEO.auraBase,
     unitId === 'so_tan'
@@ -503,48 +575,70 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
             depthWrite: false,
           }),
         )
-      : unitId === 'long_dieu_thien'
-        ? getMat('unit_aura_long_dieu_thien', () =>
+      : unitId === 'glitch_converter'
+        ? getMat('unit_aura_glitch_converter', () =>
             new THREE.MeshBasicMaterial({
-              map: textures.whiteDragonSeaSeal,
+              map: textures.glitchConverterSeal,
               side: THREE.DoubleSide,
               transparent: true,
-              opacity: 0.92,
+              opacity: 0.94,
               blending: THREE.AdditiveBlending,
               depthWrite: false,
             }),
           )
-        : unitId === 'truong_sinh_dieu_de'
-          ? getMat('unit_aura_divine', () =>
+        : unitId === 'titan_fanman'
+          ? getMat('unit_aura_titan_fanman', () =>
               new THREE.MeshBasicMaterial({
-                map: textures.divineMandala,
+                map: textures.titanFanSeal,
                 side: THREE.DoubleSide,
                 transparent: true,
-                opacity: 0.88,
+                opacity: 0.92,
                 blending: THREE.AdditiveBlending,
                 depthWrite: false,
               }),
             )
-          : unitId === 'so_hien_vien'
-            ? getMat('unit_aura_taichi', () =>
+        : unitId === 'long_dieu_thien'
+          ? getMat('unit_aura_long_dieu_thien', () =>
+              new THREE.MeshBasicMaterial({
+                map: textures.whiteDragonSeaSeal,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.92,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+              }),
+            )
+          : unitId === 'truong_sinh_dieu_de'
+            ? getMat('unit_aura_divine', () =>
                 new THREE.MeshBasicMaterial({
-                  map: textures.taiChiSeal,
+                  map: textures.divineMandala,
                   side: THREE.DoubleSide,
                   transparent: true,
-                  opacity: 0.78,
+                  opacity: 0.88,
                   blending: THREE.AdditiveBlending,
                   depthWrite: false,
                 }),
               )
-            : getMat(`unit_aura_${def.accentColor}`, () =>
-            new THREE.MeshBasicMaterial({
-              color: accentColor,
-              side: THREE.DoubleSide,
-              transparent: true,
-              opacity: 0.55,
-              depthWrite: false,
-            }),
-          ),
+            : unitId === 'so_hien_vien'
+              ? getMat('unit_aura_taichi', () =>
+                  new THREE.MeshBasicMaterial({
+                    map: textures.taiChiSeal,
+                    side: THREE.DoubleSide,
+                    transparent: true,
+                    opacity: 0.78,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false,
+                  }),
+                )
+              : getMat(`unit_aura_${def.accentColor}`, () =>
+              new THREE.MeshBasicMaterial({
+                color: accentColor,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.55,
+                depthWrite: false,
+              }),
+            ),
   );
   auraBase.scale.setScalar(scaleFactor);
   auraBase.rotation.x = -Math.PI / 2;
@@ -2249,6 +2343,689 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
       auraBase,
       djSpeakers,
       djHead,
+    };
+  }
+
+  if (unitId === 'titan_fanman') {
+    const armorDarkMat = getMat('tf_armor_dark', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x161b26,
+        roughness: 0.42,
+        metalness: 0.58,
+      }),
+    );
+    const steelMat = getMat('tf_steel', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        map: textures.metalPlate,
+        roughness: 0.26,
+        metalness: 0.82,
+      }),
+    );
+    const gunmetalMat = getMat('tf_gunmetal', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.34,
+        metalness: 0.76,
+      }),
+    );
+    const grilleMat = getMat('tf_grille', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.65,
+        metalness: 0.4,
+      }),
+    );
+    const orangeNeonMat = getMat('tf_orange_neon', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf97316,
+        emissive: 0xff6b00,
+        emissiveIntensity: 1.45,
+        roughness: 0.16,
+        metalness: 0.25,
+      }),
+    );
+    const cyanNeonMat = getMat('tf_cyan_neon', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x00e5ff,
+        emissiveIntensity: 1.55,
+        roughness: 0.15,
+        metalness: 0.2,
+      }),
+    );
+    const coreBlueMat = getMat('tf_core_blue', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x00d8ff,
+        emissiveIntensity: 1.85,
+        roughness: 0.1,
+        metalness: 0.15,
+      }),
+    );
+    const jetFlameMat = getMat('tf_jet_flame', () =>
+      new THREE.MeshBasicMaterial({
+        color: 0x00f0ff,
+        transparent: true,
+        opacity: 0.88,
+      }),
+    );
+
+    const fanRotors: THREE.Object3D[] = [];
+    const fanJetFlames: THREE.Mesh[] = [];
+
+    const createBladeRotor = (bladeScale = 1): THREE.Group => {
+      const rotor = new THREE.Group();
+      const hub = new THREE.Mesh(GEO.tfFanHub, gunmetalMat);
+      hub.rotation.x = Math.PI / 2;
+      rotor.add(hub);
+      for (let b = 0; b < 7; b++) {
+        const arm = new THREE.Group();
+        arm.rotation.z = (b / 7) * Math.PI * 2;
+        const blade = new THREE.Mesh(GEO.tfFanBlade, gunmetalMat);
+        blade.position.y = 0.19;
+        blade.rotation.y = 0.42;
+        arm.add(blade);
+        rotor.add(arm);
+      }
+      rotor.scale.setScalar(bladeScale);
+      return rotor;
+    };
+
+    const createCagedFan = (scaleVal = 1): { container: THREE.Group; rotor: THREE.Group } => {
+      const container = new THREE.Group();
+      const drum = new THREE.Mesh(GEO.tfCageDrum, armorDarkMat);
+      drum.rotation.x = Math.PI / 2;
+      drum.position.z = -0.05;
+      container.add(drum);
+
+      const rotor = createBladeRotor(1.1);
+      rotor.position.z = 0.02;
+      container.add(rotor);
+
+      const outerRing = new THREE.Mesh(GEO.tfCageOuter, steelMat);
+      outerRing.position.z = 0.12;
+      container.add(outerRing);
+
+      const innerRing = new THREE.Mesh(GEO.tfCageInner, steelMat);
+      innerRing.position.z = 0.135;
+      container.add(innerRing);
+
+      for (let s = 0; s < 4; s++) {
+        const spoke = new THREE.Mesh(GEO.tfCageSpoke, steelMat);
+        spoke.rotation.z = (s / 4) * Math.PI;
+        spoke.position.z = 0.135;
+        container.add(spoke);
+      }
+
+      const cap = new THREE.Mesh(GEO.tfCageHub, steelMat);
+      cap.rotation.x = Math.PI / 2;
+      cap.position.z = 0.15;
+      container.add(cap);
+
+      container.scale.setScalar(scaleVal);
+      return { container, rotor };
+    };
+
+    // === Armored Legs + Cyan (Lục Lam) Glowing Neon Stripes ===
+    for (const side of [-1, 1] as const) {
+      const lx = side * 0.21;
+      const boot = new THREE.Mesh(GEO.tfBoot, armorDarkMat);
+      boot.position.set(lx, 0.08, 0.03);
+      boot.castShadow = true;
+      headTurret.add(boot);
+
+      const bootCyan = new THREE.Mesh(GEO.tfCyanBar, cyanNeonMat);
+      bootCyan.position.set(lx, 0.15, 0.035);
+      headTurret.add(bootCyan);
+
+      const leg = new THREE.Mesh(GEO.tfLegBlock, armorDarkMat);
+      leg.position.set(lx, 0.42, 0);
+      leg.castShadow = true;
+      headTurret.add(leg);
+
+      // Diagonal/angled cyan knee glow bars
+      const kneeCyan = new THREE.Mesh(GEO.tfCyanBar, cyanNeonMat);
+      kneeCyan.position.set(lx, 0.36, 0.01);
+      kneeCyan.rotation.z = side * -0.14;
+      headTurret.add(kneeCyan);
+
+      // Thigh armored tasset with cyan outline strips
+      const tasset = new THREE.Mesh(GEO.tfTasset, armorDarkMat);
+      tasset.position.set(lx * 1.04, 0.56, 0.01);
+      headTurret.add(tasset);
+
+      const vertStripe = new THREE.Mesh(GEO.tfCyanVert, cyanNeonMat);
+      vertStripe.position.set(lx * 0.65, 0.56, 0.185);
+      headTurret.add(vertStripe);
+
+      const outerVert = new THREE.Mesh(GEO.tfCyanVert, cyanNeonMat);
+      outerVert.position.set(lx * 1.48, 0.56, 0.185);
+      headTurret.add(outerVert);
+
+      const hipBar = new THREE.Mesh(GEO.tfCyanHip, cyanNeonMat);
+      hipBar.position.set(lx * 1.04, 0.71, 0.185);
+      headTurret.add(hipBar);
+    }
+
+    // === Heavy Torso Armor + Orange Neon Belt + Orange Stripes + Blue Chest Core ===
+    const torso = new THREE.Mesh(GEO.tfTorso, armorDarkMat);
+    torso.position.set(0, 1.08, 0);
+    torso.castShadow = true;
+    headTurret.add(torso);
+
+    const chestPlate = new THREE.Mesh(GEO.tfChestPlate, gunmetalMat);
+    chestPlate.position.set(0, 1.12, 0.2);
+    headTurret.add(chestPlate);
+
+    // Glowing Orange Neon Waist Belt + Central Buckle Orb
+    const belt = new THREE.Mesh(GEO.tfOrangeBelt, orangeNeonMat);
+    belt.position.set(0, 0.78, 0);
+    headTurret.add(belt);
+
+    const beltBuckle = new THREE.Mesh(GEO.tfBeltBuckle, orangeNeonMat);
+    beltBuckle.rotation.x = Math.PI / 2;
+    beltBuckle.position.set(0, 0.78, 0.24);
+    headTurret.add(beltBuckle);
+
+    // Orange neon stripes along chest & shoulders
+    const chestStripeTop = new THREE.Mesh(GEO.tfOrangeBelt, orangeNeonMat);
+    chestStripeTop.scale.set(1.01, 0.42, 1.01);
+    chestStripeTop.position.set(0, 1.38, 0);
+    headTurret.add(chestStripeTop);
+
+    for (const side of [-1, 1] as const) {
+      const shoulderPad = new THREE.Mesh(GEO.unitPauldron, armorDarkMat);
+      shoulderPad.scale.set(1.12, 1.08, 1.08);
+      shoulderPad.position.set(side * 0.5, 1.32, 0);
+      shoulderPad.castShadow = true;
+      headTurret.add(shoulderPad);
+
+      const shoulderOrange1 = new THREE.Mesh(GEO.tfOrangeStripe, orangeNeonMat);
+      shoulderOrange1.position.set(side * 0.5, 1.4, 0);
+      headTurret.add(shoulderOrange1);
+
+      const shoulderOrange2 = new THREE.Mesh(GEO.tfOrangeStripe, orangeNeonMat);
+      shoulderOrange2.position.set(side * 0.5, 1.24, 0);
+      headTurret.add(shoulderOrange2);
+    }
+
+    // Central Blue Energy Core (like Titan Cameraman) framed by orange reactor claws
+    const coreRing = new THREE.Mesh(GEO.tfCoreRing, orangeNeonMat);
+    coreRing.position.set(0, 1.12, 0.25);
+    headTurret.add(coreRing);
+
+    const fanCore = new THREE.Mesh(GEO.tfCoreDisc, coreBlueMat);
+    fanCore.rotation.x = Math.PI / 2;
+    fanCore.position.set(0, 1.12, 0.255);
+    headTurret.add(fanCore);
+
+    for (let c = 0; c < 4; c++) {
+      const claw = new THREE.Mesh(GEO.tfCoreClaw, orangeNeonMat);
+      const a = (c / 4) * Math.PI * 2 + Math.PI / 4;
+      claw.position.set(Math.cos(a) * 0.2, 1.12 + Math.sin(a) * 0.2, 0.25);
+      claw.rotation.z = a;
+      headTurret.add(claw);
+    }
+
+    // === Back Jetpack (Bộ Phản Lực) ===
+    const jetHousing = new THREE.Mesh(GEO.tfJetHousing, gunmetalMat);
+    jetHousing.position.set(0, 1.18, -0.39);
+    jetHousing.castShadow = true;
+    headTurret.add(jetHousing);
+
+    for (const side of [-1, 1] as const) {
+      const pod = new THREE.Mesh(GEO.tfJetPod, steelMat);
+      pod.position.set(side * 0.35, 1.18, -0.44);
+      pod.castShadow = true;
+      headTurret.add(pod);
+
+      const nozzle = new THREE.Mesh(GEO.tfJetNozzle, armorDarkMat);
+      nozzle.position.set(side * 0.35, 0.82, -0.44);
+      headTurret.add(nozzle);
+
+      const flame = new THREE.Mesh(GEO.tfJetFlame, jetFlameMat);
+      flame.rotation.x = Math.PI;
+      flame.position.set(side * 0.35, 0.62, -0.44);
+      headTurret.add(flame);
+      fanJetFlames.push(flame);
+    }
+
+    // === Dual Shoulder Radiators / Cooling Towers (Hai Bộ Tản Nhiệt Trên Vai) ===
+    for (const side of [-1, 1] as const) {
+      const rad = new THREE.Group();
+      rad.position.set(side * 0.49, 1.88, -0.05);
+      rad.rotation.z = side * -0.06;
+
+      const frame = new THREE.Mesh(GEO.tfRadFrame, steelMat);
+      frame.castShadow = true;
+      rad.add(frame);
+
+      const grille = new THREE.Mesh(GEO.tfRadGrille, grilleMat);
+      grille.position.y = 0.08;
+      rad.add(grille);
+
+      const node = new THREE.Mesh(GEO.tfRadNode, coreBlueMat);
+      node.rotation.x = Math.PI / 2;
+      node.position.set(0, -0.31, 0);
+      rad.add(node);
+
+      const topStrip = new THREE.Mesh(GEO.tfCyanVert, cyanNeonMat);
+      topStrip.scale.set(0.7, 2.1, 0.6);
+      topStrip.position.set(side * -0.09, 0.08, 0.075);
+      rad.add(topStrip);
+
+      headTurret.add(rad);
+    }
+
+    // === Octagonal Turbine Fan Head ===
+    const fanHead = new THREE.Group();
+    fanHead.position.set(0, 1.84, 0.04);
+    headTurret.add(fanHead);
+
+    const headBack = new THREE.Mesh(GEO.tfHeadBack, armorDarkMat);
+    headBack.rotation.x = Math.PI / 2;
+    headBack.rotation.y = Math.PI / 8;
+    headBack.position.z = -0.08;
+    headBack.castShadow = true;
+    fanHead.add(headBack);
+
+    const headOctoFrame = new THREE.Mesh(GEO.tfHeadOctoFrame, steelMat);
+    headOctoFrame.rotation.z = Math.PI / 8;
+    headOctoFrame.position.z = 0.05;
+    fanHead.add(headOctoFrame);
+
+    const headCyanRim = new THREE.Mesh(GEO.tfHeadCyanRim, cyanNeonMat);
+    headCyanRim.position.z = 0.03;
+    fanHead.add(headCyanRim);
+
+    const headRotor = createBladeRotor(1.15);
+    headRotor.position.z = 0.04;
+    fanHead.add(headRotor);
+    fanRotors.push(headRotor);
+
+    // === Right Shoulder/Arm Caged Fan (Quạt Trên Vai / Tay Phải) ===
+    const rightArmGroup = new THREE.Group();
+    rightArmGroup.position.set(-0.56, 1.18, 0.08);
+    headTurret.add(rightArmGroup);
+
+    const rightUpperArm = new THREE.Mesh(GEO.unitOffArm, armorDarkMat);
+    rightUpperArm.position.set(0, -0.14, 0.06);
+    rightUpperArm.rotation.x = -0.35;
+    rightArmGroup.add(rightUpperArm);
+
+    const rightArmOrange = new THREE.Mesh(GEO.tfOrangeArmStripe, orangeNeonMat);
+    rightArmOrange.position.set(0, -0.08, 0.08);
+    rightArmGroup.add(rightArmOrange);
+
+    const armFan = createCagedFan(0.95);
+    armFan.container.position.set(-0.1, -0.22, 0.34);
+    armFan.container.rotation.y = -0.25;
+    rightArmGroup.add(armFan.container);
+    fanRotors.push(armFan.rotor);
+
+    // === Left Arm / WeaponPivot Holding Diagonal Fan Staff (Cây Gậy Quạt) ===
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.5, 1.16, 0.1);
+    headTurret.add(weaponPivot);
+
+    const leftArm = new THREE.Mesh(GEO.unitOffArm, armorDarkMat);
+    leftArm.position.set(0.04, -0.14, 0.14);
+    leftArm.rotation.x = -0.55;
+    weaponPivot.add(leftArm);
+
+    const leftArmOrange = new THREE.Mesh(GEO.tfOrangeArmStripe, orangeNeonMat);
+    leftArmOrange.position.set(0.04, -0.06, 0.14);
+    weaponPivot.add(leftArmOrange);
+
+    const staffGroup = new THREE.Group();
+    staffGroup.position.set(-0.28, -0.2, 0.38);
+    staffGroup.rotation.z = -0.92;
+    staffGroup.rotation.x = 0.14;
+    weaponPivot.add(staffGroup);
+
+    const staffPole = new THREE.Mesh(GEO.tfStaffPole, steelMat);
+    staffPole.castShadow = true;
+    staffGroup.add(staffPole);
+
+    const staffGrip = new THREE.Mesh(GEO.tfStaffGrip, armorDarkMat);
+    staffGrip.position.y = -0.45;
+    staffGroup.add(staffGrip);
+
+    const staffCap = new THREE.Mesh(GEO.tfStaffCap, steelMat);
+    staffCap.position.y = -0.92;
+    staffGroup.add(staffCap);
+
+    const staffFan = createCagedFan(1.02);
+    staffFan.container.position.set(0, 0.78, 0.08);
+    staffGroup.add(staffFan.container);
+    fanRotors.push(staffFan.rotor);
+
+    const haloRing = new THREE.Mesh(GEO.haloRing, cyanNeonMat);
+    haloRing.scale.setScalar(scaleFactor * 1.15);
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = 0.14;
+    haloRing.visible = false;
+    group.add(haloRing);
+    upgradeRings.push(haloRing);
+
+    return {
+      group,
+      headTurret,
+      weaponPivot,
+      upgradeRings,
+      starPips,
+      auraBase,
+      fanRotors,
+      fanCore,
+      fanJetFlames,
+    };
+  }
+
+  if (unitId === 'glitch_converter') {
+    const obsidianMat = getMat('gc_obsidian', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x0b0f1d,
+        map: textures.metalPlate,
+        roughness: 0.56,
+        metalness: 0.42,
+      }),
+    );
+    const titaniumMat = getMat('gc_titanium', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x2b3654,
+        map: textures.metalPlate,
+        roughness: 0.24,
+        metalness: 0.86,
+      }),
+    );
+    const cyanGlitchMat = getMat('gc_cyan_glow', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 1.45,
+        roughness: 0.16,
+        metalness: 0.35,
+      }),
+    );
+    const magentaGlitchMat = getMat('gc_magenta_glow', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xe879f9,
+        emissive: 0xd946ef,
+        emissiveIntensity: 1.45,
+        roughness: 0.16,
+        metalness: 0.35,
+      }),
+    );
+    const crimsonGlitchMat = getMat('gc_crimson_glow', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf43f5e,
+        emissive: 0xe11d48,
+        emissiveIntensity: 1.3,
+        roughness: 0.2,
+        metalness: 0.3,
+      }),
+    );
+
+    const glitchRings: THREE.Object3D[] = [];
+    const glitchOrbitShards: THREE.Object3D[] = [];
+    const glitchWings: THREE.Object3D[] = [];
+
+    // 1. Articulated Chronal Mech Legs & Anchor Boots (grounded on pedestal top at y=0.14)
+    [-0.25, 0.25].forEach((lx, idx) => {
+      const boot = new THREE.Mesh(GEO.gcBoot, titaniumMat);
+      boot.position.set(lx, 0.21, 0.03);
+      boot.castShadow = true;
+      headTurret.add(boot);
+
+      const bootTrim = new THREE.Mesh(
+        GEO.tfCyanHip,
+        idx === 0 ? cyanGlitchMat : magentaGlitchMat,
+      );
+      bootTrim.position.set(lx, 0.21, 0.22);
+      headTurret.add(bootTrim);
+
+      const shin = new THREE.Mesh(GEO.gcShin, obsidianMat);
+      shin.position.set(lx, 0.54, 0);
+      shin.castShadow = true;
+      headTurret.add(shin);
+
+      const knee = new THREE.Mesh(
+        GEO.gcKneeGuard,
+        idx === 0 ? cyanGlitchMat : magentaGlitchMat,
+      );
+      knee.position.set(lx, 0.78, 0.15);
+      headTurret.add(knee);
+
+      const thigh = new THREE.Mesh(GEO.gcThigh, titaniumMat);
+      thigh.position.set(lx, 0.98, 0);
+      thigh.castShadow = true;
+      headTurret.add(thigh);
+    });
+
+    // 2. Waist Conduit & Dual Hip Glitch Capacitors
+    const waist = new THREE.Mesh(GEO.gcWaist, obsidianMat);
+    waist.position.set(0, 1.22, 0);
+    headTurret.add(waist);
+
+    [-0.38, 0.38].forEach((hx, idx) => {
+      const pod = new THREE.Mesh(
+        GEO.gcGlitchCube,
+        idx === 0 ? cyanGlitchMat : magentaGlitchMat,
+      );
+      pod.position.set(hx, 1.24, 0);
+      pod.rotation.set(0.4, 0.6, 0.3);
+      headTurret.add(pod);
+      glitchOrbitShards.push(pod);
+    });
+
+    // 3. Armored Converter Torso + Dual-Axis Chronal Core
+    const torso = new THREE.Mesh(GEO.gcTorso, obsidianMat);
+    torso.position.set(0, 1.68, 0);
+    torso.castShadow = true;
+    headTurret.add(torso);
+
+    const chestBezel = new THREE.Mesh(GEO.gcChestPrism, titaniumMat);
+    chestBezel.rotation.x = Math.PI / 2;
+    chestBezel.position.set(0, 1.72, 0.22);
+    headTurret.add(chestBezel);
+
+    const glitchCore = new THREE.Mesh(GEO.gcCoreOcta, cyanGlitchMat);
+    glitchCore.position.set(0, 1.72, 0.29);
+    headTurret.add(glitchCore);
+
+    const chestGyroOuter = new THREE.Mesh(GEO.gcGyroOuter, magentaGlitchMat);
+    chestGyroOuter.position.set(0, 1.72, 0.29);
+    headTurret.add(chestGyroOuter);
+    glitchRings.push(chestGyroOuter);
+
+    const chestGyroInner = new THREE.Mesh(GEO.gcGyroInner, cyanGlitchMat);
+    chestGyroInner.position.set(0, 1.72, 0.29);
+    chestGyroInner.rotation.x = 0.45;
+    headTurret.add(chestGyroInner);
+    glitchRings.push(chestGyroInner);
+
+    // 4. Back Temporal Converter Hub, Halo Gyro & Twin Glitch Pylon Wings
+    const backHub = new THREE.Mesh(GEO.gcBackHub, titaniumMat);
+    backHub.rotation.x = Math.PI / 2;
+    backHub.position.set(0, 1.74, -0.3);
+    backHub.castShadow = true;
+    headTurret.add(backHub);
+
+    const backHaloRing = new THREE.Mesh(GEO.gcBackGyro, cyanGlitchMat);
+    backHaloRing.position.set(0, 1.92, -0.44);
+    headTurret.add(backHaloRing);
+    glitchRings.push(backHaloRing);
+
+    const backHaloRing2 = new THREE.Mesh(GEO.gcGyroOuter, magentaGlitchMat);
+    backHaloRing2.scale.setScalar(1.65);
+    backHaloRing2.position.set(0, 1.92, -0.46);
+    headTurret.add(backHaloRing2);
+    glitchRings.push(backHaloRing2);
+
+    [-1, 1].forEach((side) => {
+      const wingGroup = new THREE.Group();
+      wingGroup.position.set(side * 0.44, 1.88, -0.34);
+      wingGroup.rotation.z = -side * 0.34;
+      wingGroup.rotation.y = side * 0.22;
+
+      const blade = new THREE.Mesh(GEO.gcWingBlade, titaniumMat);
+      blade.position.set(side * 0.22, 0.26, 0);
+      blade.castShadow = true;
+      wingGroup.add(blade);
+
+      const trim = new THREE.Mesh(
+        GEO.gcWingFin,
+        side < 0 ? cyanGlitchMat : magentaGlitchMat,
+      );
+      trim.position.set(side * 0.34, 0.38, 0.06);
+      wingGroup.add(trim);
+
+      const tipCrystal = new THREE.Mesh(
+        GEO.gcGlitchCube,
+        side < 0 ? magentaGlitchMat : cyanGlitchMat,
+      );
+      tipCrystal.position.set(side * 0.22, 0.92, 0);
+      tipCrystal.rotation.set(0.5, 0.7, 0.2);
+      wingGroup.add(tipCrystal);
+      glitchOrbitShards.push(tipCrystal);
+
+      headTurret.add(wingGroup);
+      glitchWings.push(wingGroup);
+    });
+
+    // Floating orbiting glitch data-cubes around back/shoulders
+    const shardCoords: [number, number, number][] = [
+      [-0.78, 2.52, -0.25],
+      [0.78, 2.52, -0.25],
+      [-0.64, 1.48, -0.42],
+      [0.64, 1.48, -0.42],
+      [0.0, 2.95, -0.38],
+    ];
+    shardCoords.forEach(([sx, sy, sz], idx) => {
+      const shard = new THREE.Mesh(
+        GEO.gcGlitchCube,
+        idx % 3 === 0 ? cyanGlitchMat : idx % 3 === 1 ? magentaGlitchMat : crimsonGlitchMat,
+      );
+      shard.position.set(sx, sy, sz);
+      shard.userData = { baseX: sx, baseY: sy, baseZ: sz };
+      headTurret.add(shard);
+      glitchOrbitShards.push(shard);
+    });
+
+    // 5. Cybernetic Glitch Visor Helmet + Chronal Antennae
+    const helm = new THREE.Mesh(GEO.gcHeadHelm, obsidianMat);
+    helm.position.set(0, 2.28, 0.02);
+    helm.castShadow = true;
+    headTurret.add(helm);
+
+    const visorFrame = new THREE.Mesh(GEO.gcVisorStrip, titaniumMat);
+    visorFrame.position.set(0, 2.29, 0.23);
+    headTurret.add(visorFrame);
+
+    const visorLeft = new THREE.Mesh(
+      new THREE.BoxGeometry(0.17, 0.065, 0.04),
+      cyanGlitchMat,
+    );
+    visorLeft.position.set(-0.1, 2.29, 0.29);
+    headTurret.add(visorLeft);
+
+    const visorRight = new THREE.Mesh(
+      new THREE.BoxGeometry(0.17, 0.065, 0.04),
+      magentaGlitchMat,
+    );
+    visorRight.position.set(0.1, 2.29, 0.29);
+    headTurret.add(visorRight);
+
+    const visorCrown = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.05, 0.26),
+      crimsonGlitchMat,
+    );
+    visorCrown.position.set(0, 2.5, 0.02);
+    headTurret.add(visorCrown);
+
+    [-0.22, 0.22].forEach((ax, idx) => {
+      const ant = new THREE.Mesh(
+        GEO.gcAntenna,
+        idx === 0 ? cyanGlitchMat : magentaGlitchMat,
+      );
+      ant.position.set(ax, 2.58, -0.02);
+      ant.rotation.z = idx === 0 ? 0.26 : -0.26;
+      headTurret.add(ant);
+    });
+
+    // 6. Shoulder Armor Pods & Weapon Pivot (Wide Parabolic Glitch Cone Emitter)
+    [-0.54, 0.54].forEach((sx, idx) => {
+      const shoulder = new THREE.Mesh(GEO.gcShoulderPod, titaniumMat);
+      shoulder.position.set(sx, 1.94, 0);
+      shoulder.castShadow = true;
+      headTurret.add(shoulder);
+
+      const sStrip = new THREE.Mesh(
+        GEO.tfOrangeArmStripe,
+        idx === 0 ? cyanGlitchMat : magentaGlitchMat,
+      );
+      sStrip.position.set(sx, 2.09, 0);
+      headTurret.add(sStrip);
+    });
+
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0, 1.62, 0.05);
+    headTurret.add(weaponPivot);
+
+    const armL = new THREE.Mesh(GEO.unitOffArm, obsidianMat);
+    armL.position.set(-0.5, -0.1, 0.14);
+    armL.rotation.x = -0.78;
+    weaponPivot.add(armL);
+
+    const armR = new THREE.Mesh(GEO.unitOffArm, obsidianMat);
+    armR.position.set(0.5, -0.1, 0.14);
+    armR.rotation.x = -0.78;
+    weaponPivot.add(armR);
+
+    // Wide Parabolic Cone Emitter Cannon mounted at front center of weaponPivot
+    const emitterGroup = new THREE.Group();
+    emitterGroup.position.set(0, -0.12, 0.56);
+    weaponPivot.add(emitterGroup);
+
+    const emitterBell = new THREE.Mesh(GEO.gcEmitterBell, titaniumMat);
+    emitterBell.rotation.x = Math.PI / 2;
+    emitterBell.castShadow = true;
+    emitterGroup.add(emitterBell);
+
+    const emitterRim = new THREE.Mesh(GEO.gcEmitterRing, cyanGlitchMat);
+    emitterRim.position.set(0, 0, 0.23);
+    emitterGroup.add(emitterRim);
+    glitchRings.push(emitterRim);
+
+    const emitterInnerRing = new THREE.Mesh(GEO.gcGyroInner, magentaGlitchMat);
+    emitterInnerRing.position.set(0, 0, 0.08);
+    emitterGroup.add(emitterInnerRing);
+    glitchRings.push(emitterInnerRing);
+
+    const emitterLens = new THREE.Mesh(GEO.gcEmitterLens, crimsonGlitchMat);
+    emitterLens.position.set(0, 0, 0.16);
+    emitterGroup.add(emitterLens);
+
+    const haloRing = new THREE.Mesh(GEO.haloRing, magentaGlitchMat);
+    haloRing.scale.setScalar(scaleFactor * 1.18);
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = 0.14;
+    haloRing.visible = false;
+    group.add(haloRing);
+    upgradeRings.push(haloRing);
+
+    return {
+      group,
+      headTurret,
+      weaponPivot,
+      upgradeRings,
+      starPips,
+      auraBase,
+      glitchRings,
+      glitchOrbitShards,
+      glitchCore,
+      glitchWings,
     };
   }
 

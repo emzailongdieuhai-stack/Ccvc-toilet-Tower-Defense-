@@ -232,6 +232,36 @@ class SoundEngine {
       this.playTone(110, 36, 0.55, 'triangle', 0.2);
       this.playTone(392, 587.33, 0.28, 'sine', 0.14, 0.03);
       this.playTone(587.33, 880, 0.32, 'triangle', 0.12, 0.1);
+    } else if (effectType === 'fan_giant_tornado') {
+      // Deep turbine spin-up + roaring cyclone wind + blue-core pulse
+      this.playTone(95, 340, 0.55, 'sawtooth', 0.13);
+      this.playTone(140, 52, 0.78, 'triangle', 0.21, 0.05);
+      this.playTone(440, 880, 0.36, 'sine', 0.14, 0.08);
+      this.playTone(680, 220, 0.45, 'sawtooth', 0.1, 0.18);
+    } else if (effectType === 'fan_chain_tornado') {
+      // Multi-stage roaring vortex chain + heavy turbine surge
+      this.playTone(85, 420, 0.65, 'sawtooth', 0.14);
+      this.playTone(120, 42, 0.9, 'triangle', 0.22, 0.04);
+      this.playTone(523.25, 1046.5, 0.42, 'sine', 0.15, 0.08);
+      this.playTone(659.25, 1318.5, 0.42, 'sine', 0.14, 0.18);
+      this.playTone(880, 260, 0.5, 'sawtooth', 0.11, 0.26);
+    } else if (effectType === 'glitch_mass_convert') {
+      // Digital glitch warp sweep + chronal inversion pulse
+      this.playTone(980, 190, 0.28, 'sawtooth', 0.13);
+      this.playTone(320, 1480, 0.24, 'square', 0.09, 0.05);
+      this.playTone(110, 48, 0.6, 'triangle', 0.2, 0.08);
+      this.playTone(740, 1320, 0.34, 'sine', 0.12, 0.14);
+    } else if (effectType === 'glitch_time_freeze') {
+      // Deep temporal stasis drop + crystalline freeze resonance
+      this.playTone(1320, 220, 0.48, 'sine', 0.15);
+      this.playTone(880, 440, 0.42, 'triangle', 0.13, 0.04);
+      this.playTone(1760, 880, 0.36, 'sine', 0.1, 0.12);
+    } else if (effectType === 'glitch_ultimate_feedback') {
+      // Overload glitch detonation + sub-bass dimensional collapse
+      this.playTone(90, 32, 0.85, 'triangle', 0.24);
+      this.playTone(1440, 140, 0.42, 'sawtooth', 0.15, 0.03);
+      this.playTone(580, 1760, 0.3, 'square', 0.11, 0.09);
+      this.playTone(1046.5, 2093, 0.44, 'sine', 0.14, 0.16);
     } else {
       this.playTone(460, 130, 0.24, 'triangle', 0.13);
       this.playTone(220, 740, 0.2, 'sine', 0.1, 0.03);

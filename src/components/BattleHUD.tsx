@@ -409,18 +409,20 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
       </div>
 
       {/* BOTTOM REGION */}
-      <div className="mt-auto flex items-end justify-between gap-2">
+      <div className="mt-auto flex min-w-0 items-end justify-between gap-2">
         {/* Bottom-Left: Compact Character D-Pad + Active Skill */}
-        <CharacterPad
-          onMove={onMoveCharacter}
-          onTriggerSkill={onTriggerSkill}
-          skillCooldown={snapshot.skillCooldown}
-          skillMaxCooldown={snapshot.skillMaxCooldown}
-          showSkill={true}
-        />
+        <div className="shrink-0">
+          <CharacterPad
+            onMove={onMoveCharacter}
+            onTriggerSkill={onTriggerSkill}
+            skillCooldown={snapshot.skillCooldown}
+            skillMaxCooldown={snapshot.skillMaxCooldown}
+            showSkill={true}
+          />
+        </div>
 
         {/* Bottom-Center: Spells + Scrollable Equipped Unit Placement Hotbar */}
-        <div className="pointer-events-auto flex max-w-[52vw] flex-col items-center gap-1 sm:max-w-xl">
+        <div className="pointer-events-auto flex min-w-0 flex-1 flex-col items-center gap-1 md:max-w-xl">
           {/* Owned Spells Quick Bar */}
           {SPELL_LIST.some((sp) => (wallet.spells[sp.id] || 0) > 0) && (
             <div className="flex flex-wrap items-center justify-center gap-1 rounded-xl border border-cyan-500/40 bg-slate-950/90 px-2 py-1 shadow-lg">
@@ -462,7 +464,7 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
             </div>
           )}
 
-          <div className="flex w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-700/90 bg-slate-950/92 p-1.5 shadow-2xl sm:w-auto sm:p-2">
+          <div className="flex w-fit max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-slate-700/90 bg-slate-950/92 p-1.5 shadow-2xl sm:p-2">
             {equippedUnits.map((uid, idx) => {
               const def = UNITS[uid];
               const meta = RARITY_META[def.rarity];
@@ -506,82 +508,96 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
           </div>
         </div>
 
-        {/* Bottom-Right: Compact Scrollable Selected Unit Inspector (Lv Max: 5) */}
-        <div className="pointer-events-auto">
+        {/* Bottom-Right / Floating Mobile Right: Selected Unit Upgrade Inspector */}
+        <div
+          className={
+            selected && selectedDef && selectedMeta
+              ? 'pointer-events-auto fixed right-2 bottom-[78px] z-20 md:static md:z-20 md:shrink-0'
+              : 'pointer-events-auto shrink-0'
+          }
+        >
           {selected && selectedDef && selectedMeta ? (
-            <div className="w-60 max-h-[68dvh] overflow-y-auto rounded-2xl border border-sky-400/70 bg-slate-950/95 p-2.5 shadow-2xl sm:w-72 sm:p-3.5">
-              <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-1.5">
-                <div className="flex items-center gap-2 min-w-0">
-                  <UnitPortrait unitId={selected.unitId} size={30} />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1">
-                      <span className={`text-[9px] font-black uppercase ${selectedMeta.textClass}`}>
-                        {selectedMeta.label}
-                      </span>
-                      {selected.buffedByCommander && (
-                        <span className="rounded bg-cyan-500/20 px-1 text-[8px] font-extrabold text-cyan-300">
-                          +15%
+            <div className="flex w-[min(16.75rem,calc(100vw-1rem))] max-h-[calc(100dvh-8.25rem)] flex-col overflow-hidden rounded-2xl border border-sky-400/70 bg-slate-950/95 shadow-2xl md:w-72 md:max-h-[70dvh]">
+              <div className="shrink-0 border-b border-slate-800 px-2.5 pt-2.5 pb-2 sm:px-3.5 sm:pt-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <UnitPortrait unitId={selected.unitId} size={30} />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className={`text-[9px] font-black uppercase ${selectedMeta.textClass}`}>
+                          {selectedMeta.label}
                         </span>
-                      )}
-                      {((selected.djDmgBoostPct ?? 0) > 0 || (selected.djCdReductionPct ?? 0) > 0) && (
-                        <span className="rounded bg-fuchsia-500/25 px-1 text-[8px] font-extrabold text-fuchsia-200">
-                          DJ +{selected.djDmgBoostPct ?? 0}% ST · -{selected.djCdReductionPct ?? 0}% CD
-                        </span>
-                      )}
+                        {selected.buffedByCommander && (
+                          <span className="rounded bg-cyan-500/20 px-1 text-[8px] font-extrabold text-cyan-300">
+                            +15%
+                          </span>
+                        )}
+                        {((selected.djDmgBoostPct ?? 0) > 0 || (selected.djCdReductionPct ?? 0) > 0) && (
+                          <span className="rounded bg-fuchsia-500/25 px-1 text-[8px] font-extrabold text-fuchsia-200">
+                            DJ +{selected.djDmgBoostPct ?? 0}% ST · -{selected.djCdReductionPct ?? 0}% CD
+                          </span>
+                        )}
+                        {((selected.glitchDmgBoostPct ?? 0) > 0 || (selected.glitchCdReductionPct ?? 0) > 0) && (
+                          <span className="rounded bg-cyan-500/25 px-1 text-[8px] font-extrabold text-cyan-200">
+                            GC +{selected.glitchDmgBoostPct ?? 0}% ST · -{selected.glitchCdReductionPct ?? 0}% CD
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="truncate text-xs font-black text-white sm:text-sm">
+                        {selectedDef.name}
+                      </h3>
                     </div>
-                    <h3 className="truncate text-xs font-black text-white sm:text-sm">
-                      {selectedDef.name}
-                    </h3>
                   </div>
+                  <button
+                    type="button"
+                    onClick={onCloseUnitInspector}
+                    aria-label="Đóng"
+                    className="rounded-lg bg-slate-800 p-1 text-slate-300 hover:bg-slate-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onCloseUnitInspector}
-                  aria-label="Đóng"
-                  className="rounded-lg bg-slate-800 p-1 text-slate-300 hover:bg-slate-700"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
 
-              {/* Level Bar */}
-              <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900 px-2 py-1">
-                <span className="text-[11px] font-bold text-slate-300">
-                  Cấp{' '}
-                  <strong className="font-mono-num text-amber-300">
-                    {selected.level}/{selected.maxLevel}
-                  </strong>
-                </span>
-                {selected.maxLevel <= 5 ? (
-                  <div className="flex items-center gap-0.5">
-                    {Array.from({ length: selected.maxLevel }).map((_, i) => (
-                      <Star
-                        key={i}
-                        className={`h-3 w-3 ${
-                          i < selected.level ? 'fill-amber-400 text-amber-400' : 'text-slate-700'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="flex flex-1 items-center gap-1.5">
-                    <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-                      <div
-                        className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-fuchsia-400 transition-all duration-150"
-                        style={{
-                          width: `${Math.max(2, Math.min(100, (selected.level / selected.maxLevel) * 100))}%`,
-                        }}
-                      />
+                {/* Level Bar */}
+                <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-slate-900 px-2 py-1">
+                  <span className="text-[11px] font-bold text-slate-300">
+                    Cấp{' '}
+                    <strong className="font-mono-num text-amber-300">
+                      {selected.level}/{selected.maxLevel}
+                    </strong>
+                  </span>
+                  {selected.maxLevel <= 5 ? (
+                    <div className="flex items-center gap-0.5">
+                      {Array.from({ length: selected.maxLevel }).map((_, i) => (
+                        <Star
+                          key={i}
+                          className={`h-3 w-3 ${
+                            i < selected.level ? 'fill-amber-400 text-amber-400' : 'text-slate-700'
+                          }`}
+                        />
+                      ))}
                     </div>
-                    <span className="font-mono-num text-[9px] font-black text-amber-300">
-                      {Math.round((selected.level / selected.maxLevel) * 100)}%
-                    </span>
-                  </div>
-                )}
+                  ) : (
+                    <div className="flex flex-1 items-center gap-1.5">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                        <div
+                          className="h-full bg-gradient-to-r from-amber-400 via-yellow-300 to-fuchsia-400 transition-all duration-150"
+                          style={{
+                            width: `${Math.max(2, Math.min(100, (selected.level / selected.maxLevel) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="font-mono-num text-[9px] font-black text-amber-300">
+                        {Math.round((selected.level / selected.maxLevel) * 100)}%
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* Damage & Range */}
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5 text-xs">
+              <div className="min-h-0 flex-1 overflow-y-auto px-2.5 py-1.5 sm:px-3.5">
+                {/* Damage & Range */}
+                <div className="grid grid-cols-2 gap-1.5 text-xs">
                 <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-1.5">
                   <div className="flex items-center gap-1 text-[9px] font-bold text-slate-400">
                     <Swords className="h-3 w-3 text-rose-400" /> Sát Thương
@@ -634,6 +650,21 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
                         </span>
                       )}
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {selected.unitId === 'glitch_converter' && (
+                <div className="mt-1.5 rounded-xl border border-fuchsia-400/55 bg-gradient-to-br from-fuchsia-950/45 to-cyan-950/45 p-2 text-[10px]">
+                  <div className="flex items-center justify-between gap-1 font-black text-cyan-200">
+                    <span>SKILL PHỤ · AURA ({selected.range}m)</span>
+                    <span className="font-mono-num text-fuchsia-200">
+                      +{selected.glitchAuraDamageBoostPct ?? 50}% ST · -{selected.glitchAuraCooldownReductionPct ?? 25}% CD
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[9px] leading-snug text-slate-300">
+                    • Nhiễu loạn thời gian: chậm 55% (cộng dồn tối đa 75%) 12s khi chuyển đổi.
+                    <br />• Không Gian Lỗi Thần: Giết kẻ địch ngay lập tức khi chuyển đổi.
                   </div>
                 </div>
               )}
@@ -850,8 +881,9 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
                   </div>
                 </div>
               )}
+              </div>
 
-              <div className="mt-2 flex flex-col gap-1.5">
+              <div className="flex shrink-0 flex-col gap-1.5 border-t border-slate-800/90 bg-slate-950/98 px-2.5 py-2 sm:px-3.5 sm:py-2.5">
                 <button
                   type="button"
                   onClick={onCycleTargetMode}

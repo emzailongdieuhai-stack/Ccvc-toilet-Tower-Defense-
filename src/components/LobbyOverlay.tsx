@@ -633,18 +633,22 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                         <div>
                           <p className="text-[11px] text-slate-300">
                             Dùng <strong className="text-cyan-300">Gems</strong> để Random Unit đặc biệt! Cơ hội sở hữu{' '}
+                            <strong className="text-cyan-300">Người Quạt Khổng Lồ (Divine)</strong> &{' '}
                             <strong className="text-fuchsia-300">Dj Tv Man (Booster)</strong> với tỉ lệ{' '}
                             <strong className="text-amber-300">0,1%</strong>.
                           </p>
                           <div className="mt-2 space-y-1 text-[10px]">
+                            <div className="rounded border border-fuchsia-400/75 bg-gradient-to-r from-fuchsia-950/60 to-cyan-950/50 px-2 py-1 font-black text-fuchsia-200">
+                              Glitch Converter (Divine): 0.1% · 5M DPS · Buff +50% ST/-25% CD · 3 Skill
+                            </div>
+                            <div className="rounded border border-cyan-400/70 bg-cyan-500/15 px-2 py-1 font-black text-cyan-200">
+                              Người Quạt Khổng Lồ (Divine): 0.1% · 35M ST · Đẩy lùi 360° & 2 Skill Lốc Xoáy
+                            </div>
                             <div className="rounded border border-fuchsia-400/70 bg-fuchsia-500/20 px-2 py-1 font-black text-fuchsia-200">
-                              Dj Tv Man (Booster · 5 Cấp): 0.1% · $300 (Bán $150)
+                              Dj Tv Man (Booster · 5 Cấp): 0.1% · Buff CD 3–15% & ST 4–20%
                             </div>
-                            <div className="rounded bg-slate-950 px-2 py-1 text-fuchsia-300">
-                              Buff Aura: Giảm CD 3–15% · Tăng Damage 4–20%
-                            </div>
-                            <div className="rounded bg-slate-950 px-2 py-1 text-cyan-300">
-                              Titan / Godly / Mythic Pool: 99.9%
+                            <div className="rounded bg-slate-950 px-2 py-1 text-slate-300">
+                              Titan / Godly / Mythic Pool: 99.7%
                             </div>
                           </div>
                           {gachaError && (
@@ -689,9 +693,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                             <div
                               key={u.id}
                               className={`flex items-center gap-2 rounded-xl border p-1.5 ${
-                                u.id === 'dj_tv_man'
-                                  ? 'border-fuchsia-400 bg-fuchsia-950/50'
-                                  : `${meta.bgClass} ${meta.borderClass}`
+                                u.id === 'glitch_converter'
+                                  ? 'border-fuchsia-300 bg-gradient-to-br from-fuchsia-950/80 via-slate-900 to-cyan-950/60 shadow-[0_0_12px_rgba(232,121,249,0.32)]'
+                                  : u.id === 'titan_fanman'
+                                    ? 'border-cyan-300 bg-gradient-to-br from-cyan-950/75 via-slate-900 to-orange-950/55 shadow-[0_0_12px_rgba(34,211,238,0.28)]'
+                                    : u.id === 'dj_tv_man'
+                                      ? 'border-fuchsia-400 bg-fuchsia-950/50'
+                                      : `${meta.bgClass} ${meta.borderClass}`
                               }`}
                             >
                               <UnitPortrait unitId={u.id} size={30} />

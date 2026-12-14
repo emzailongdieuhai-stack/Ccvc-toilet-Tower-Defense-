@@ -216,6 +216,10 @@ interface SeedSpec {
   isBooster?: boolean;
   isGemRandomOnly?: boolean;
   isLineAoe?: boolean;
+  isConeAoe?: boolean;
+  coneHalfAngleRad?: number;
+  auraDamageBoostPct?: number;
+  auraCdReductionPct?: number;
   isSpawner?: boolean;
   splashRadius?: number;
   description: string;
@@ -225,6 +229,7 @@ interface SeedSpec {
   baseRange: number;
   baseFireRate: number;
   aoeRadius?: number;
+  knockbackDistance?: number;
   slowFactor?: number;
   slowDuration?: number;
   projectileColor: number;
@@ -258,6 +263,10 @@ function makeUnit(spec: SeedSpec): UnitDef {
     isBooster: spec.isBooster,
     isGemRandomOnly: spec.isGemRandomOnly,
     isLineAoe: spec.isLineAoe,
+    isConeAoe: spec.isConeAoe,
+    coneHalfAngleRad: spec.coneHalfAngleRad,
+    auraDamageBoostPct: spec.auraDamageBoostPct,
+    auraCdReductionPct: spec.auraCdReductionPct,
     isSpawner: spec.isSpawner,
     splashRadius: spec.splashRadius,
     description: spec.description,
@@ -267,6 +276,7 @@ function makeUnit(spec: SeedSpec): UnitDef {
     baseRange: spec.baseRange,
     baseFireRate: spec.baseFireRate,
     aoeRadius: spec.aoeRadius,
+    knockbackDistance: spec.knockbackDistance,
     slowFactor: spec.slowFactor,
     slowDuration: spec.slowDuration,
     projectileColor: spec.projectileColor,
@@ -1252,6 +1262,73 @@ export const UNITS: Record<UnitId, UnitDef> = {
     upgradeCosts: [350, 550, 850, 1250],
     maxLevel: 5,
     estimatedValue: 6500,
+    isTradeable: true,
+    status: 'available',
+    eventTag: null,
+    recruitGemCost: null,
+  }),
+
+  titan_fanman: makeUnit({
+    id: 'titan_fanman',
+    name: 'Người Quạt Khổng Lồ',
+    rarity: 'divine',
+    metaTier: 'S',
+    role: 'Divine · Lõi Lam & Đẩy Lùi 360° · 35 Triệu ST',
+    unitClass: '360° AoE + Đẩy Lùi',
+    sourceLabel: 'Random Gems (0.1%)',
+    isGemRandomOnly: true,
+    description:
+      'Chiến thần Titan Fanman trang bị bộ phản lực sau lưng, hai bộ tản nhiệt trên vai, gậy quạt, quạt vai và lõi năng lượng xanh lam. Giáp ngực điểm thắt lưng & sọc neon cam rực rỡ cùng sọc lục lam phát sáng dọc đôi chân. Dùng lõi xanh lam bắn phá kết hợp xung gió 360° đẩy lùi Skibidi ra xa!',
+    ability:
+      'Lõi Xanh Lam + Xung Quạt 360° đẩy lùi · Skill 1: Lốc Xoáy Khổng Lồ (75 Triệu) · Skill 2: Lốc Xoáy Liên Hoàn (100 Triệu).',
+    deployCost: 1500,
+    baseDamage: 9_859_155,
+    baseRange: 16.5,
+    baseFireRate: 1.8,
+    aoeRadius: 7.5,
+    knockbackDistance: 2.3,
+    slowFactor: 0.45,
+    slowDuration: 2.5,
+    projectileColor: 0x00d8ff,
+    accentColor: '#22d3ee',
+    upgradeCosts: [1800, 2800, 4200, 6200],
+    maxLevel: 5,
+    estimatedValue: 14000,
+    isTradeable: true,
+    status: 'available',
+    eventTag: null,
+    recruitGemCost: null,
+  }),
+
+  glitch_converter: makeUnit({
+    id: 'glitch_converter',
+    name: 'Glitch Converter',
+    rarity: 'divine',
+    metaTier: 'S',
+    role: 'Divine · Máy Chuyển Đổi Lỗi Thời Gian',
+    unitClass: 'AoE Nón · Hỗ Trợ & Buff',
+    sourceLabel: 'Random Gems (0.1%)',
+    isGemRandomOnly: true,
+    isConeAoe: true,
+    coneHalfAngleRad: 0.72,
+    auraDamageBoostPct: 50,
+    auraCdReductionPct: 25,
+    description:
+      'Máy Chuyển Đổi Lỗi Thời Gian tối thượng tấn công AoE hình nón siêu tốc 0.02s đạt 5,000,000 DPS. Buff đồng minh +50% ST & -25% hồi chiêu trong tầm 55m, kích hoạt Không Gian Lỗi Thần giết lập tức & Nhiễu Loạn Thời Gian làm chậm 55%–75% trong 12s.',
+    ability:
+      'AoE Nón 0.02s (5M DPS · Tầm 55) · Buff +50% ST & -25% CD · 3 Skill: Lỗi Hóa Hàng Loạt, Đóng Băng Thời Gian, Phản Hồi Lỗi Tối Thượng.',
+    deployCost: 4000,
+    baseDamage: 28_000,
+    baseRange: 55,
+    baseFireRate: 50, // 0.02s cooldown -> 100,000 DMG/hit * 50/s = 5,000,000 max DPS
+    aoeRadius: 12,
+    slowFactor: 0.35,
+    slowDuration: 2.0,
+    projectileColor: 0xd946ef,
+    accentColor: '#e879f9',
+    upgradeCosts: [50_255, 100_000, 150_000, 200_000], // Total: $500,255
+    maxLevel: 5,
+    estimatedValue: 15000,
     isTradeable: true,
     status: 'available',
     eventTag: null,
@@ -2327,6 +2404,37 @@ export const UNIT_SKILLS: Record<UnitId, UnitSkillDef> = {
     accentHex: '#e879f9',
   },
 
+  titan_fanman: {
+    name: 'Lốc Xoáy Khổng Lồ',
+    description:
+      'Triệu hồi siêu lốc xoáy lục lam – cam khổng lồ càn quét diện rộng, gây 75 TRIỆU sát thương và đẩy lùi hàng loạt Nhà Vệ Sinh ra xa!',
+    effectType: 'fan_giant_tornado',
+    maxLevelDamage: 75_000_000,
+    cooldownSec: 11,
+    aoeRadius: 11.5,
+    knockbackDistance: 4.5,
+    slowFactor: 0.75,
+    slowDuration: 4.0,
+    primaryColor: 0x22d3ee,
+    secondaryColor: 0xf97316,
+    accentHex: '#22d3ee',
+  },
+
+  glitch_converter: {
+    name: 'Lỗi Hóa Hàng Loạt',
+    description:
+      'Bán kính 40m: Chuyển đổi 60% kẻ địch thường vào Không Gian Lỗi Thần (giết ngay lập tức + Nhiễu loạn thời gian chậm 55%–75% 12s) và làm chậm 50%. Nếu chuyển đổi ≥3 kẻ địch -> +$100!',
+    effectType: 'glitch_mass_convert',
+    maxLevelDamage: 5_000_000,
+    cooldownSec: 12,
+    aoeRadius: 40,
+    slowFactor: 0.5,
+    slowDuration: 6.0,
+    primaryColor: 0xd946ef,
+    secondaryColor: 0x22d3ee,
+    accentHex: '#e879f9',
+  },
+
   // === Christmas Event Unit Skills (15 Units) ===
   jolly_cameraman: {
     name: 'Pháo Bông Tuyết Vui Nhộn',
@@ -2605,6 +2713,63 @@ export const UNIT_EXTRA_SKILLS: Partial<Record<UnitId, UnitSkillVariant[]>> = {
       accentHex: '#e879f9',
     },
   ],
+  titan_fanman: [
+    {
+      id: 'titan_fanman_chain_tornado',
+      name: 'Lốc Xoáy Liên Hoàn',
+      description:
+        'Kích hoạt 5 cơn lốc xoáy liên hoàn càn quét toàn tuyến, gây 100 TRIỆU sát thương hủy diệt và thổi bay Skibidi lùi sâu!',
+      effectType: 'fan_chain_tornado',
+      damageScale: 100_000_000 / 75_000_000,
+      cooldownSec: 14,
+      aoeRadius: 13.5,
+      knockbackDistance: 6.0,
+      slowFactor: 0.85,
+      slowDuration: 5.0,
+      requiresForm2: false,
+      primaryColor: 0x38bdf8,
+      secondaryColor: 0xf97316,
+      accentHex: '#fb923c',
+    },
+  ],
+  glitch_converter: [
+    {
+      id: 'glitch_converter_time_freeze',
+      name: 'Đóng Băng Thời Gian',
+      description:
+        'Bán kính 35m: Đóng băng hoàn toàn kẻ địch (không boss) & tăng +20% sát thương nhận. Sau khi hết đóng băng làm chậm tiếp 30% thêm 2s!',
+      effectType: 'glitch_time_freeze',
+      damageScale: 0.4,
+      cooldownSec: 15,
+      aoeRadius: 35,
+      freezeNonBossSec: 5.0,
+      vulnerabilityBonus: 0.2,
+      durationSec: 5.0,
+      slowFactor: 0.3,
+      slowDuration: 2.0,
+      requiresForm2: false,
+      primaryColor: 0x22d3ee,
+      secondaryColor: 0x818cf8,
+      accentHex: '#22d3ee',
+    },
+    {
+      id: 'glitch_converter_ultimate_feedback',
+      name: 'Phản Hồi Lỗi Tối Thượng',
+      description:
+        'Bán kính 45m: Gây 15,000 sát thương nổ, chuyển đổi ngay 2 kẻ địch (không boss) vào Không Gian Lỗi Thần. +$150/kẻ địch (tối đa $600), +$300 nếu diệt Boss!',
+      effectType: 'glitch_ultimate_feedback',
+      damageScale: 15_000 / 5_000_000,
+      fixedDamage: 15_000,
+      cooldownSec: 18,
+      aoeRadius: 45,
+      slowFactor: 0.55,
+      slowDuration: 4.0,
+      requiresForm2: false,
+      primaryColor: 0xf43f5e,
+      secondaryColor: 0xd946ef,
+      accentHex: '#f43f5e',
+    },
+  ],
 };
 
 export function getUnitAllSkills(unitId: UnitId): UnitSkillVariant[] {
@@ -2626,6 +2791,7 @@ export function getUnitAllSkills(unitId: UnitId): UnitSkillVariant[] {
     durationSec: base.durationSec,
     spawnerBoostSec: base.spawnerBoostSec,
     bonusCash: base.bonusCash,
+    knockbackDistance: base.knockbackDistance,
     requiresForm2: false,
     primaryColor: base.primaryColor,
     secondaryColor: base.secondaryColor,
@@ -2720,25 +2886,33 @@ export function getUnitStatsAtLevel(unitId: UnitId, level: number, customMaxCap 
           ? 50_000_000_000
           : unitId === 'long_dieu_thien' && clamped === 5
             ? 500_000_000_000
-            : unitId === 'titan_krampus' && clamped === 5
-              ? 630_000
-              : unitId === 'northern_titan_clockman' && clamped === 5
-                ? 56_000
-                : Math.round(def.baseDamage * dmgMultiplier);
+            : unitId === 'titan_fanman' && clamped === 5
+              ? 35_000_000
+              : unitId === 'glitch_converter' && clamped === 5
+                ? 100_000
+                : unitId === 'titan_krampus' && clamped === 5
+                  ? 630_000
+                  : unitId === 'northern_titan_clockman' && clamped === 5
+                    ? 56_000
+                    : Math.round(def.baseDamage * dmgMultiplier);
 
   const computedRange =
-    unitId === 'titan_krampus' && clamped === 5
-      ? 56
-      : unitId === 'northern_titan_clockman' && clamped === 5
-        ? 52
-        : Number((def.baseRange + rangeBonus).toFixed(1));
+    unitId === 'glitch_converter'
+      ? 55
+      : unitId === 'titan_krampus' && clamped === 5
+        ? 56
+        : unitId === 'northern_titan_clockman' && clamped === 5
+          ? 52
+          : Number((def.baseRange + rangeBonus).toFixed(1));
 
   const computedRate =
-    unitId === 'titan_krampus' && clamped === 5
-      ? 0.67 // 1.5s cooldown
-      : unitId === 'northern_titan_clockman' && clamped === 5
-        ? 2.5 // 0.4s cooldown -> 140,000 DPS
-        : Number((def.baseFireRate * rateMultiplier).toFixed(2));
+    unitId === 'glitch_converter'
+      ? 50 // 0.02s cooldown (100,000 * 50 = 5,000,000 max DPS)
+      : unitId === 'titan_krampus' && clamped === 5
+        ? 0.67 // 1.5s cooldown
+        : unitId === 'northern_titan_clockman' && clamped === 5
+          ? 2.5 // 0.4s cooldown -> 140,000 DPS
+          : Number((def.baseFireRate * rateMultiplier).toFixed(2));
 
   const aoeBonus = unitMax > MAX_UNIT_LEVEL ? progress * 5.0 : Math.min(4, (clamped - 1) * 0.28);
   const upgradeCost =
@@ -2786,6 +2960,8 @@ export function rollGachaUnit(rng: () => number = Math.random): UnitId {
 
 export const GEM_GACHA_POOL: GemRandomPoolEntry[] = [
   { unitId: 'dj_tv_man', probabilityPct: 0.1, weight: 1 },
+  { unitId: 'titan_fanman', probabilityPct: 0.1, weight: 1 },
+  { unitId: 'glitch_converter', probabilityPct: 0.1, weight: 1 },
   { unitId: 'titan_clockman', probabilityPct: 4.0, weight: 40 },
   { unitId: 'upgraded_titan_cinemaman', probabilityPct: 4.9, weight: 49 },
   { unitId: 'upgraded_titan_speakerman', probabilityPct: 5.0, weight: 50 },
@@ -2795,7 +2971,7 @@ export const GEM_GACHA_POOL: GemRandomPoolEntry[] = [
   { unitId: 'titan_speakerman', probabilityPct: 10.0, weight: 100 },
   { unitId: 'corrupted_cameraman', probabilityPct: 12.0, weight: 120 },
   { unitId: 'glitch_cameraman', probabilityPct: 15.0, weight: 150 },
-  { unitId: 'large_scientist_cameraman', probabilityPct: 30.0, weight: 300 },
+  { unitId: 'large_scientist_cameraman', probabilityPct: 29.8, weight: 298 },
 ];
 
 export function rollGemRandomUnit(rng: () => number = Math.random): UnitId {
