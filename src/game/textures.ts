@@ -13,6 +13,9 @@ export interface ProceduralTextures {
   titanFanSeal: THREE.CanvasTexture;
   glitchConverterSeal: THREE.CanvasTexture;
   cityFacade: THREE.CanvasTexture;
+  cityFacadeAlt: THREE.CanvasTexture;
+  lobbyPlazaTile: THREE.CanvasTexture;
+  lobbyCompassEmblem: THREE.CanvasTexture;
   soTanShirt: THREE.CanvasTexture;
   soHienVienPortrait: THREE.Texture;
   truongSinhPortrait: THREE.Texture;
@@ -663,55 +666,195 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   whiteDragonSeaSeal.colorSpace = THREE.SRGBColorSpace;
   whiteDragonSeaSeal.anisotropy = maxAnisotropy;
 
-  // 12. Illuminated Midnight City Skyline Facade for Upgraded Lobby Perimeter Towers
-  const cfCanvas = document.createElement('canvas');
-  cfCanvas.width = 256;
-  cfCanvas.height = 512;
-  const cfCtx = cfCanvas.getContext('2d')!;
-  const cfGrad = cfCtx.createLinearGradient(0, 0, 0, 512);
-  cfGrad.addColorStop(0, '#1e293b');
-  cfGrad.addColorStop(0.5, '#0f172a');
-  cfGrad.addColorStop(1, '#090d16');
-  cfCtx.fillStyle = cfGrad;
-  cfCtx.fillRect(0, 0, 256, 512);
+  // 12. Illuminated Midnight City Skyline Facades for Upgraded Lobby Perimeter Towers
+  const buildCityFacadeTex = (accentHex: string, warmBias: boolean): THREE.CanvasTexture => {
+    const cfCanvas = document.createElement('canvas');
+    cfCanvas.width = 256;
+    cfCanvas.height = 512;
+    const cfCtx = cfCanvas.getContext('2d')!;
+    const cfGrad = cfCtx.createLinearGradient(0, 0, 0, 512);
+    cfGrad.addColorStop(0, '#1e293b');
+    cfGrad.addColorStop(0.45, '#0f172a');
+    cfGrad.addColorStop(1, '#060a14');
+    cfCtx.fillStyle = cfGrad;
+    cfCtx.fillRect(0, 0, 256, 512);
 
-  // Subtle architectural structural mullions
-  cfCtx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-  cfCtx.lineWidth = 2;
-  for (let x = 0; x <= 256; x += 32) {
-    cfCtx.beginPath();
-    cfCtx.moveTo(x, 0);
-    cfCtx.lineTo(x, 512);
-    cfCtx.stroke();
-  }
+    // Architectural structural mullions & horizontal floor bands
+    cfCtx.strokeStyle = 'rgba(148, 163, 184, 0.18)';
+    cfCtx.lineWidth = 2;
+    for (let x = 0; x <= 256; x += 32) {
+      cfCtx.beginPath();
+      cfCtx.moveTo(x, 0);
+      cfCtx.lineTo(x, 512);
+      cfCtx.stroke();
+    }
+    for (let y = 0; y <= 512; y += 64) {
+      cfCtx.fillStyle = 'rgba(56, 189, 248, 0.12)';
+      cfCtx.fillRect(0, y, 256, 3);
+    }
 
-  // Deterministic lit window pattern (warm gold, sky cyan, soft white)
-  const winPalette = ['#fde68a', '#7dd3fc', '#f8fafc', '#fbbf24', '#38bdf8'];
-  for (let row = 1; row < 31; row++) {
-    for (let col = 0; col < 8; col++) {
-      const hash = ((row * 37 + col * 17) * 2654435761) >>> 0;
-      const lit = (hash % 10) < 6;
-      if (lit) {
-        cfCtx.fillStyle = winPalette[hash % winPalette.length];
-        cfCtx.globalAlpha = 0.72 + ((hash % 4) * 0.07);
-        cfCtx.fillRect(col * 32 + 6, row * 16 + 4, 20, 9);
-      } else {
-        cfCtx.fillStyle = '#1e293b';
-        cfCtx.globalAlpha = 0.55;
-        cfCtx.fillRect(col * 32 + 6, row * 16 + 4, 20, 9);
+    const winPalette = warmBias
+      ? ['#fde68a', '#fbbf24', '#f8fafc', '#fed7aa', '#7dd3fc']
+      : ['#7dd3fc', '#38bdf8', '#fde68a', '#f8fafc', '#a78bfa'];
+    for (let row = 1; row < 31; row++) {
+      const bandLit = row % 8 === 0;
+      for (let col = 0; col < 8; col++) {
+        const hash = ((row * 41 + col * 19 + (warmBias ? 7 : 0)) * 2654435761) >>> 0;
+        const lit = bandLit || hash % 10 < 6;
+        if (lit) {
+          cfCtx.fillStyle = winPalette[hash % winPalette.length];
+          cfCtx.globalAlpha = bandLit ? 0.85 : 0.65 + (hash % 4) * 0.08;
+          cfCtx.fillRect(col * 32 + 5, row * 16 + 4, 22, 9);
+        } else {
+          cfCtx.fillStyle = '#172033';
+          cfCtx.globalAlpha = 0.6;
+          cfCtx.fillRect(col * 32 + 5, row * 16 + 4, 22, 9);
+        }
       }
     }
-  }
-  cfCtx.globalAlpha = 1;
-  // Rooftop beacon strip near top
-  cfCtx.fillStyle = '#38bdf8';
-  cfCtx.fillRect(0, 4, 256, 6);
+    cfCtx.globalAlpha = 1;
+    cfCtx.fillStyle = accentHex;
+    cfCtx.fillRect(0, 4, 256, 7);
+    cfCtx.fillStyle = 'rgba(255,255,255,0.4)';
+    cfCtx.fillRect(0, 14, 256, 2);
 
-  const cityFacade = new THREE.CanvasTexture(cfCanvas);
-  cityFacade.colorSpace = THREE.SRGBColorSpace;
-  cityFacade.wrapS = THREE.RepeatWrapping;
-  cityFacade.wrapT = THREE.RepeatWrapping;
-  cityFacade.anisotropy = maxAnisotropy;
+    const tex = new THREE.CanvasTexture(cfCanvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = maxAnisotropy;
+    return tex;
+  };
+
+  const cityFacade = buildCityFacadeTex('#38bdf8', false);
+  const cityFacadeAlt = buildCityFacadeTex('#f59e0b', true);
+
+  // 13. Upgraded Tactical Obsidian-Marble Lobby Plaza Mosaic Texture
+  const lpCanvas = document.createElement('canvas');
+  lpCanvas.width = 512;
+  lpCanvas.height = 512;
+  const lpCtx = lpCanvas.getContext('2d')!;
+  lpCtx.fillStyle = '#141e33';
+  lpCtx.fillRect(0, 0, 512, 512);
+
+  // Subtle brushed stone grain
+  for (let i = 0; i < 4500; i++) {
+    const x = (i * 73) % 512;
+    const y = ((i * 199) % 512);
+    lpCtx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(2,6,23,0.08)';
+    lpCtx.fillRect(x, y, 3, 2);
+  }
+
+  // Alternating chamfered stone pavers (128x128 blocks)
+  for (let gx = 0; gx < 4; gx++) {
+    for (let gy = 0; gy < 4; gy++) {
+      const px = gx * 128;
+      const py = gy * 128;
+      const checker = (gx + gy) % 2 === 0;
+      lpCtx.fillStyle = checker ? 'rgba(30, 41, 59, 0.72)' : 'rgba(15, 23, 42, 0.72)';
+      lpCtx.fillRect(px + 4, py + 4, 120, 120);
+
+      lpCtx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+      lpCtx.lineWidth = 2;
+      lpCtx.strokeRect(px + 6, py + 6, 116, 116);
+
+      // Corner brass/cyan micro rivets
+      lpCtx.fillStyle = checker ? 'rgba(245, 158, 11, 0.35)' : 'rgba(56, 189, 248, 0.35)';
+      lpCtx.fillRect(px + 12, py + 12, 5, 5);
+      lpCtx.fillRect(px + 111, py + 12, 5, 5);
+      lpCtx.fillRect(px + 12, py + 111, 5, 5);
+      lpCtx.fillRect(px + 111, py + 111, 5, 5);
+    }
+  }
+
+  // Crisp gold/slate grout seams
+  lpCtx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+  lpCtx.lineWidth = 3;
+  for (let i = 0; i <= 512; i += 128) {
+    lpCtx.beginPath();
+    lpCtx.moveTo(i, 0);
+    lpCtx.lineTo(i, 512);
+    lpCtx.stroke();
+    lpCtx.beginPath();
+    lpCtx.moveTo(0, i);
+    lpCtx.lineTo(512, i);
+    lpCtx.stroke();
+  }
+
+  const lobbyPlazaTile = new THREE.CanvasTexture(lpCanvas);
+  lobbyPlazaTile.colorSpace = THREE.SRGBColorSpace;
+  lobbyPlazaTile.wrapS = THREE.RepeatWrapping;
+  lobbyPlazaTile.wrapT = THREE.RepeatWrapping;
+  lobbyPlazaTile.repeat.set(16, 16);
+  lobbyPlazaTile.anisotropy = maxAnisotropy;
+
+  // 14. Central Alliance Command Compass-Rose Floor Emblem Texture
+  const ceCanvas = document.createElement('canvas');
+  ceCanvas.width = 512;
+  ceCanvas.height = 512;
+  const ceCtx = ceCanvas.getContext('2d')!;
+  ceCtx.clearRect(0, 0, 512, 512);
+
+  const ceGlow = ceCtx.createRadialGradient(256, 256, 40, 256, 256, 250);
+  ceGlow.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+  ceGlow.addColorStop(0.55, 'rgba(245, 158, 11, 0.16)');
+  ceGlow.addColorStop(1, 'rgba(15, 23, 42, 0)');
+  ceCtx.fillStyle = ceGlow;
+  ceCtx.beginPath();
+  ceCtx.arc(256, 256, 250, 0, Math.PI * 2);
+  ceCtx.fill();
+
+  // Concentric calibration rings
+  ceCtx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+  ceCtx.lineWidth = 5;
+  ceCtx.beginPath();
+  ceCtx.arc(256, 256, 232, 0, Math.PI * 2);
+  ceCtx.stroke();
+
+  ceCtx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+  ceCtx.lineWidth = 3;
+  ceCtx.setLineDash([18, 10]);
+  ceCtx.beginPath();
+  ceCtx.arc(256, 256, 206, 0, Math.PI * 2);
+  ceCtx.stroke();
+  ceCtx.setLineDash([]);
+
+  // 32 radial compass ticks
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2;
+    ceCtx.save();
+    ceCtx.translate(256, 256);
+    ceCtx.rotate(a);
+    ceCtx.fillStyle = i % 4 === 0 ? '#facc15' : 'rgba(125, 211, 252, 0.65)';
+    ceCtx.fillRect(i % 4 === 0 ? 172 : 186, -2, i % 4 === 0 ? 28 : 14, 4);
+    ceCtx.restore();
+  }
+
+  // 4 Primary Cardinal Spears + NE Christmas Star Pointer
+  const pointers: Array<{ angle: number; color: string; len: number }> = [
+    { angle: -Math.PI / 2, color: '#f59e0b', len: 162 }, // North Gacha
+    { angle: 0, color: '#22c55e', len: 162 }, // East Online
+    { angle: Math.PI / 2, color: '#f43f5e', len: 162 }, // South Battle
+    { angle: Math.PI, color: '#38bdf8', len: 162 }, // West Armory
+    { angle: -Math.PI / 4, color: '#e0f2fe', len: 138 }, // NE Christmas
+  ];
+  for (const ptr of pointers) {
+    ceCtx.save();
+    ceCtx.translate(256, 256);
+    ceCtx.rotate(ptr.angle);
+    ceCtx.fillStyle = ptr.color;
+    ceCtx.beginPath();
+    ceCtx.moveTo(90, -10);
+    ceCtx.lineTo(ptr.len, 0);
+    ceCtx.lineTo(90, 10);
+    ceCtx.closePath();
+    ceCtx.fill();
+    ceCtx.restore();
+  }
+
+  const lobbyCompassEmblem = new THREE.CanvasTexture(ceCanvas);
+  lobbyCompassEmblem.colorSpace = THREE.SRGBColorSpace;
+  lobbyCompassEmblem.anisotropy = maxAnisotropy;
 
   return {
     groundTile,
@@ -726,6 +869,9 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     titanFanSeal,
     glitchConverterSeal,
     cityFacade,
+    cityFacadeAlt,
+    lobbyPlazaTile,
+    lobbyCompassEmblem,
     soTanShirt,
     soHienVienPortrait,
     truongSinhPortrait,
@@ -745,6 +891,9 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       titanFanSeal.dispose();
       glitchConverterSeal.dispose();
       cityFacade.dispose();
+      cityFacadeAlt.dispose();
+      lobbyPlazaTile.dispose();
+      lobbyCompassEmblem.dispose();
       soTanShirt.dispose();
       soHienVienPortrait.dispose();
       truongSinhPortrait.dispose();

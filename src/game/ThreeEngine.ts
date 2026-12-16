@@ -29,7 +29,7 @@ import {
   UNITS,
   WAVES,
 } from './catalog';
-import { loadExternalModel } from './externalAssets';
+import { buildWideLobbyScene, LobbyAnimatedHandles } from './lobbyBuilder';
 import {
   AnimatedEnemyRig,
   AnimatedUnitRig,
@@ -415,17 +415,11 @@ export class ThreeEngine {
   // Scene groups
   private lobbyGroup = new THREE.Group();
   private lobbyPedestalGroup = new THREE.Group();
-  private lobbyExternalGroup = new THREE.Group();
   private battleGroup = new THREE.Group();
-  private lobbyPortalRings: THREE.Mesh[] = [];
+  private lobbyHandles: LobbyAnimatedHandles | null = null;
   private lobbyPedestalUnits: THREE.Group[] = [];
   private lobbyPedestalRigs: AnimatedUnitRig[] = [];
-  private lobbyRelicAnchor: THREE.Group | null = null;
-  private lobbyTwinkleBulbs: THREE.Mesh[] = [];
-  private lobbyBeaconOrbs: THREE.Mesh[] = [];
-  private lobbySnowPoints: THREE.Points | null = null;
   private battleSnowPoints: THREE.Points | null = null;
-  private externalMixers: THREE.AnimationMixer[] = [];
   private battlePortalRings: THREE.Mesh[] = [];
   private battleCoreCrystal: THREE.Mesh | null = null;
 
@@ -1493,11 +1487,9 @@ export class ThreeEngine {
 
     this.scene.add(this.lobbyGroup);
     this.lobbyGroup.add(this.lobbyPedestalGroup);
-    this.lobbyGroup.add(this.lobbyExternalGroup);
     this.scene.add(this.battleGroup);
 
-    this.buildWideLobbyStatic();
-    this.loadLobbyExternalModels();
+    this.lobbyHandles = buildWideLobbyScene(this.lobbyGroup, this.textures, this.isSoftwareGl);
     this.setScreen('lobby', ['cameraman_basic', 'speakerman_mini'], MAPS[0].id, false, null, 1);
 
     if (!this.isSoftwareGl) {
@@ -1824,64 +1816,77 @@ export class ThreeEngine {
     this.lobbyPedestalUnits = [];
     this.lobbyPedestalRigs = [];
 
-    // 5 Tiered Illuminated Display Pedestals in West Armory Pavilion (-15, 0) facing East (+X)
+    // 5 Tiered Illuminated Octagonal Display Pedestals in West Armory Pavilion (-15, 0) facing East (+X)
     const pedBaseMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
+      color: 0x0b1220,
       map: this.textures.metalPlate,
-      roughness: 0.36,
-      metalness: 0.78,
+      roughness: 0.42,
+      metalness: 0.72,
     });
     const pedCapMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      roughness: 0.28,
-      metalness: 0.85,
+      color: 0x334155,
+      roughness: 0.24,
+      metalness: 0.88,
     });
     const pedRimMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       side: THREE.DoubleSide,
     });
+    const pedGoldMat = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      roughness: 0.22,
+      metalness: 0.9,
+    });
     const pedSpotMat = new THREE.MeshBasicMaterial({
       color: 0x38bdf8,
       transparent: true,
-      opacity: 0.09,
+      opacity: 0.1,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
-    const pedBaseGeo = new THREE.CylinderGeometry(1.05, 1.2, 0.16, 16);
-    const pedTopGeo = new THREE.CylinderGeometry(0.84, 0.94, 0.16, 16);
-    const pedRingGeo = new THREE.RingGeometry(0.9, 1.02, 24);
-    const pedBeamGeo = new THREE.ConeGeometry(1.05, 3.6, 16, 1, true);
+    const pedBaseGeo = new THREE.CylinderGeometry(1.1, 1.28, 0.18, 8);
+    const pedTopGeo = new THREE.CylinderGeometry(0.86, 0.98, 0.18, 8);
+    const pedGoldGeo = new THREE.TorusGeometry(0.92, 0.035, 8, 24);
+    const pedRingGeo = new THREE.RingGeometry(0.94, 1.08, 24);
+    const pedBeamGeo = new THREE.ConeGeometry(1.12, 3.8, 16, 1, true);
 
     for (let i = 0; i < 5; i++) {
       const px = -15.2 + (i % 2 === 0 ? 0.2 : -1.35);
       const pz = (i - 2) * 2.85;
 
       const pedBase = new THREE.Mesh(pedBaseGeo, pedBaseMat);
-      pedBase.position.set(px, 0.08, pz);
+      pedBase.position.set(px, 0.09, pz);
+      pedBase.rotation.y = Math.PI / 8;
       pedBase.receiveShadow = true;
       pedBase.castShadow = true;
       this.lobbyPedestalGroup.add(pedBase);
 
       const pedTop = new THREE.Mesh(pedTopGeo, pedCapMat);
-      pedTop.position.set(px, 0.24, pz);
+      pedTop.position.set(px, 0.26, pz);
+      pedTop.rotation.y = Math.PI / 8;
       pedTop.receiveShadow = true;
       this.lobbyPedestalGroup.add(pedTop);
 
+      const pedGold = new THREE.Mesh(pedGoldGeo, pedGoldMat);
+      pedGold.rotation.x = Math.PI / 2;
+      pedGold.position.set(px, 0.19, pz);
+      this.lobbyPedestalGroup.add(pedGold);
+
       const pedRim = new THREE.Mesh(pedRingGeo, pedRimMat);
       pedRim.rotation.x = -Math.PI / 2;
-      pedRim.position.set(px, 0.325, pz);
+      pedRim.position.set(px, 0.355, pz);
       this.lobbyPedestalGroup.add(pedRim);
 
       const spotBeam = new THREE.Mesh(pedBeamGeo, pedSpotMat);
-      spotBeam.position.set(px, 2.12, pz);
+      spotBeam.position.set(px, 2.25, pz);
       this.lobbyPedestalGroup.add(spotBeam);
 
       const unitId = equippedUnits[i];
       if (unitId) {
         const rig = buildUnitModel(unitId, this.textures);
-        rig.group.position.set(px, 0.32, pz);
-        rig.group.lookAt(0, 0.32, pz);
+        rig.group.position.set(px, 0.35, pz);
+        rig.group.lookAt(0, 0.35, pz);
         this.lobbyPedestalGroup.add(rig.group);
         this.lobbyPedestalUnits.push(rig.group);
         this.lobbyPedestalRigs.push(rig);
@@ -2494,852 +2499,6 @@ export class ThreeEngine {
     }
   }
 
-  private buildWideLobbyStatic() {
-    this.lobbyBeaconOrbs = [];
-    this.lobbyPortalRings = [];
-    this.lobbyTwinkleBulbs = [];
-
-    // Shared PBR architectural materials
-    const darkArmorMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      map: this.textures.metalPlate,
-      roughness: 0.36,
-      metalness: 0.78,
-    });
-    const slateSteelMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      map: this.textures.metalPlate,
-      roughness: 0.32,
-      metalness: 0.82,
-    });
-    const goldTrimMat = new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0x78350f,
-      emissiveIntensity: 0.35,
-      roughness: 0.25,
-      metalness: 0.9,
-    });
-    const cyanGlowMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 1.15,
-      roughness: 0.2,
-      metalness: 0.4,
-    });
-    const emeraldGlowMat = new THREE.MeshStandardMaterial({
-      color: 0x22c55e,
-      emissive: 0x16a34a,
-      emissiveIntensity: 1.1,
-      roughness: 0.22,
-      metalness: 0.4,
-    });
-    const crimsonGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xf43f5e,
-      emissive: 0xe11d48,
-      emissiveIntensity: 1.1,
-      roughness: 0.22,
-      metalness: 0.4,
-    });
-
-    // 1. Expansive 180m ground plane fading into midnight skyline fog
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x1e293b,
-      map: this.textures.groundTile,
-      roughness: 0.78,
-      metalness: 0.16,
-    });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.lobbyGroup.add(floor);
-
-    // 2. Upgraded Central Octagonal Terrace & Glowing Cross Avenues
-    const walkwayMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.44,
-      metalness: 0.62,
-    });
-    const outerHubDisk = new THREE.Mesh(new THREE.CylinderGeometry(7.7, 8.2, 0.16, 8), walkwayMat);
-    outerHubDisk.position.y = 0.04;
-    outerHubDisk.rotation.y = Math.PI / 8;
-    outerHubDisk.receiveShadow = true;
-    this.lobbyGroup.add(outerHubDisk);
-
-    const innerHubDisk = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 5.9, 0.14, 8), darkArmorMat);
-    innerHubDisk.position.y = 0.14;
-    innerHubDisk.rotation.y = Math.PI / 8;
-    innerHubDisk.receiveShadow = true;
-    this.lobbyGroup.add(innerHubDisk);
-
-    const hubOuterRing = new THREE.Mesh(
-      new THREE.RingGeometry(7.35, 7.65, 8),
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
-    hubOuterRing.rotation.x = -Math.PI / 2;
-    hubOuterRing.rotation.z = Math.PI / 8;
-    hubOuterRing.position.y = 0.13;
-    this.lobbyGroup.add(hubOuterRing);
-
-    const hubInnerRing = new THREE.Mesh(
-      new THREE.RingGeometry(5.25, 5.5, 8),
-      new THREE.MeshBasicMaterial({
-        color: 0xfacc15,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
-    hubInnerRing.rotation.x = -Math.PI / 2;
-    hubInnerRing.rotation.z = Math.PI / 8;
-    hubInnerRing.position.y = 0.22;
-    this.lobbyGroup.add(hubInnerRing);
-
-    // Main Cross Avenues + Glowing Center Lane Strips + NE Christmas Path
-    const roadNS = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.06, 36), walkwayMat);
-    roadNS.position.set(0, 0.03, 0);
-    roadNS.receiveShadow = true;
-    this.lobbyGroup.add(roadNS);
-
-    const roadEW = new THREE.Mesh(new THREE.BoxGeometry(36, 0.06, 4.4), walkwayMat);
-    roadEW.position.set(0, 0.03, 0);
-    roadEW.receiveShadow = true;
-    this.lobbyGroup.add(roadEW);
-
-    const avenueTrimMat = new THREE.MeshBasicMaterial({
-      color: 0x0ea5e9,
-      transparent: true,
-      opacity: 0.45,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    });
-    const stripNS = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 30), avenueTrimMat);
-    stripNS.rotation.x = -Math.PI / 2;
-    stripNS.position.set(0, 0.075, 0);
-    this.lobbyGroup.add(stripNS);
-
-    const stripEW = new THREE.Mesh(new THREE.PlaneGeometry(30, 0.22), avenueTrimMat);
-    stripEW.rotation.x = -Math.PI / 2;
-    stripEW.position.set(0, 0.075, 0);
-    this.lobbyGroup.add(stripEW);
-
-    const xmasRoad = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.06, 15.5), walkwayMat);
-    xmasRoad.position.set(5.4, 0.03, -5.4);
-    xmasRoad.rotation.y = -Math.PI / 4;
-    xmasRoad.receiveShadow = true;
-    this.lobbyGroup.add(xmasRoad);
-
-    // Central Cyber Relic Monument (at 0, 0) with Stepped Base, Buttress Fins & Orbital Gyro Rings
-    const relicStep1 = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.65, 0.35, 8), darkArmorMat);
-    relicStep1.position.set(0, 0.35, 0);
-    relicStep1.castShadow = true;
-    relicStep1.receiveShadow = true;
-    this.lobbyGroup.add(relicStep1);
-
-    const relicBase = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.75, 0.95, 8), slateSteelMat);
-    relicBase.position.set(0, 0.95, 0);
-    relicBase.castShadow = true;
-    this.lobbyGroup.add(relicBase);
-
-    const relicCollar = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.08, 8, 24), goldTrimMat);
-    relicCollar.rotation.x = Math.PI / 2;
-    relicCollar.position.set(0, 1.42, 0);
-    this.lobbyGroup.add(relicCollar);
-
-    for (let f = 0; f < 4; f++) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.15, 0.72), darkArmorMat);
-      const a = (f * Math.PI) / 2 + Math.PI / 4;
-      fin.position.set(Math.cos(a) * 1.68, 0.82, Math.sin(a) * 1.68);
-      fin.rotation.y = -a + Math.PI / 2;
-      fin.castShadow = true;
-      this.lobbyGroup.add(fin);
-    }
-
-    const gyro1 = new THREE.Mesh(
-      new THREE.TorusGeometry(1.75, 0.055, 8, 32),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
-    );
-    gyro1.position.set(0, 2.35, 0);
-    gyro1.rotation.x = 0.55;
-    this.lobbyGroup.add(gyro1);
-    this.lobbyPortalRings.push(gyro1);
-
-    const gyro2 = new THREE.Mesh(
-      new THREE.TorusGeometry(1.38, 0.05, 8, 28),
-      new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
-    );
-    gyro2.position.set(0, 2.35, 0);
-    gyro2.rotation.x = -0.55;
-    gyro2.rotation.y = 0.7;
-    this.lobbyGroup.add(gyro2);
-    this.lobbyPortalRings.push(gyro2);
-
-    this.lobbyRelicAnchor = new THREE.Group();
-    this.lobbyRelicAnchor.position.set(0, 1.6, 0);
-    this.lobbyGroup.add(this.lobbyRelicAnchor);
-
-    // Procedural fallback orb inside relic anchor until external helmet loads
-    const fallbackRelic = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.75, 0),
-      new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.9,
-        roughness: 0.2,
-        metalness: 0.8,
-      }),
-    );
-    fallbackRelic.position.y = 0.75;
-    this.lobbyRelicAnchor.add(fallbackRelic);
-
-    // 3. NORTH ZONE (0, -14.5): Grand Gacha Summon Triumphal Arch Monument
-    const gachaGroup = new THREE.Group();
-    gachaGroup.position.set(0, 0, -14.5);
-    this.lobbyGroup.add(gachaGroup);
-
-    const gachaStage = new THREE.Mesh(new THREE.CylinderGeometry(4.1, 4.5, 0.28, 8), darkArmorMat);
-    gachaStage.position.y = 0.14;
-    gachaStage.receiveShadow = true;
-    gachaGroup.add(gachaStage);
-
-    const gachaPad = new THREE.Mesh(
-      new THREE.RingGeometry(3.4, 3.85, 32),
-      new THREE.MeshBasicMaterial({
-        color: 0xf59e0b,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
-    gachaPad.rotation.x = -Math.PI / 2;
-    gachaPad.position.y = 0.29;
-    gachaGroup.add(gachaPad);
-
-    const pillarGeo = new THREE.BoxGeometry(0.78, 5.0, 0.92);
-    const pedBlockGeo = new THREE.BoxGeometry(1.25, 0.55, 1.35);
-    const capBlockGeo = new THREE.BoxGeometry(1.12, 0.36, 1.2);
-    [-2.45, 2.45].forEach((px) => {
-      const pBase = new THREE.Mesh(pedBlockGeo, slateSteelMat);
-      pBase.position.set(px, 0.52, 0);
-      pBase.castShadow = true;
-      const pCol = new THREE.Mesh(pillarGeo, slateSteelMat);
-      pCol.position.set(px, 3.0, 0);
-      pCol.castShadow = true;
-      const pCap = new THREE.Mesh(capBlockGeo, goldTrimMat);
-      pCap.position.set(px, 5.55, 0);
-      const pStrip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 4.2, 0.98), cyanGlowMat);
-      pStrip.position.set(px, 3.0, 0);
-      gachaGroup.add(pBase, pCol, pCap, pStrip);
-    });
-
-    const gachaArch = new THREE.Mesh(
-      new THREE.TorusGeometry(2.45, 0.34, 10, 28, Math.PI),
-      slateSteelMat,
-    );
-    gachaArch.position.set(0, 5.45, 0);
-    gachaArch.castShadow = true;
-    gachaGroup.add(gachaArch);
-
-    const gachaCrown = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), goldTrimMat);
-    gachaCrown.position.set(0, 8.35, 0);
-    gachaGroup.add(gachaCrown);
-    this.lobbyBeaconOrbs.push(gachaCrown);
-
-    [0x38bdf8, 0xa855f7, 0xf59e0b].forEach((col, i) => {
-      const ring = new THREE.Mesh(
-        new THREE.TorusGeometry(2.05 - i * 0.36, 0.075, 8, 32),
-        new THREE.MeshBasicMaterial({ color: col }),
-      );
-      ring.position.set(0, 2.95, 0);
-      gachaGroup.add(ring);
-      this.lobbyPortalRings.push(ring);
-    });
-
-    const summonOrb = new THREE.Mesh(
-      new THREE.IcosahedronGeometry(0.45, 0),
-      new THREE.MeshStandardMaterial({
-        color: 0xfacc15,
-        emissive: 0xf59e0b,
-        emissiveIntensity: 1.25,
-        roughness: 0.15,
-        metalness: 0.7,
-      }),
-    );
-    summonOrb.position.set(0, 2.95, 0);
-    gachaGroup.add(summonOrb);
-    this.lobbyBeaconOrbs.push(summonOrb);
-
-    // 4. EAST ZONE (+14.5, 0): Online Multiplayer Co-op Relay Gate
-    const onlineGroup = new THREE.Group();
-    onlineGroup.position.set(14.5, 0, 0);
-    onlineGroup.rotation.y = -Math.PI / 2;
-    this.lobbyGroup.add(onlineGroup);
-
-    const onlineStage = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 4.1, 0.24, 16), darkArmorMat);
-    onlineStage.position.y = 0.12;
-    onlineStage.receiveShadow = true;
-    onlineGroup.add(onlineStage);
-
-    const onlinePad = new THREE.Mesh(
-      new THREE.RingGeometry(3.15, 3.55, 32),
-      new THREE.MeshBasicMaterial({
-        color: 0x22c55e,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
-    onlinePad.rotation.x = -Math.PI / 2;
-    onlinePad.position.y = 0.25;
-    onlineGroup.add(onlinePad);
-
-    [-2.15, 2.15].forEach((px) => {
-      const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.9, 0.85), slateSteelMat);
-      pylon.position.set(px, 2.5, 0);
-      pylon.castShadow = true;
-      const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.1, 1.5, 8), slateSteelMat);
-      antenna.position.set(px, 5.6, 0);
-      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), emeraldGlowMat);
-      beacon.position.set(px, 6.4, 0);
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 3.8, 0.9), emeraldGlowMat);
-      strip.position.set(px, 2.5, 0);
-      onlineGroup.add(pylon, antenna, beacon, strip);
-      this.lobbyBeaconOrbs.push(beacon);
-    });
-
-    const onlineHeader = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.52, 0.92), darkArmorMat);
-    onlineHeader.position.set(0, 5.0, 0);
-    onlineGroup.add(onlineHeader);
-
-    const onlineRing = new THREE.Mesh(
-      new THREE.TorusGeometry(1.65, 0.09, 8, 32),
-      new THREE.MeshBasicMaterial({ color: 0x22c55e }),
-    );
-    onlineRing.position.set(0, 2.65, 0);
-    onlineGroup.add(onlineRing);
-    this.lobbyPortalRings.push(onlineRing);
-
-    const onlineMembrane = new THREE.Mesh(
-      new THREE.CircleGeometry(1.56, 28),
-      new THREE.MeshBasicMaterial({
-        color: 0x10b981,
-        transparent: true,
-        opacity: 0.18,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    onlineMembrane.position.set(0, 2.65, 0);
-    onlineGroup.add(onlineMembrane);
-
-    // 5. WEST ZONE (-14.5, 0): Armory & Loadout Cyber Display Pavilion
-    const armoryGroup = new THREE.Group();
-    armoryGroup.position.set(-15.0, 0, 0);
-    this.lobbyGroup.add(armoryGroup);
-
-    const armoryStage = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.0, 0.22, 24), darkArmorMat);
-    armoryStage.position.y = 0.11;
-    armoryStage.receiveShadow = true;
-    armoryGroup.add(armoryStage);
-
-    const armoryPad = new THREE.Mesh(
-      new THREE.RingGeometry(5.05, 5.45, 36),
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
-    armoryPad.rotation.x = -Math.PI / 2;
-    armoryPad.position.y = 0.23;
-    armoryGroup.add(armoryPad);
-
-    const armoryBackdrop = new THREE.Mesh(
-      new THREE.CylinderGeometry(5.35, 5.35, 4.1, 20, 1, true, Math.PI * 1.15, Math.PI * 0.7),
-      new THREE.MeshStandardMaterial({
-        color: 0x0f172a,
-        map: this.textures.metalPlate,
-        roughness: 0.42,
-        metalness: 0.72,
-        side: THREE.DoubleSide,
-      }),
-    );
-    armoryBackdrop.position.set(0, 2.25, 0);
-    armoryGroup.add(armoryBackdrop);
-
-    for (let r = -2; r <= 2; r++) {
-      const a = Math.PI + r * 0.38;
-      const ribPillar = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.5, 0.45), slateSteelMat);
-      ribPillar.position.set(Math.cos(a) * 5.25, 2.35, Math.sin(a) * 5.25);
-      ribPillar.rotation.y = -a;
-      ribPillar.castShadow = true;
-      armoryGroup.add(ribPillar);
-
-      const ribArm = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, 0.34), slateSteelMat);
-      ribArm.position.set(Math.cos(a) * 4.1, 4.55, Math.sin(a) * 4.1);
-      ribArm.rotation.y = -a;
-      armoryGroup.add(ribArm);
-    }
-
-    const armoryHalo = new THREE.Mesh(
-      new THREE.TorusGeometry(4.4, 0.08, 8, 28, Math.PI * 0.75),
-      cyanGlowMat,
-    );
-    armoryHalo.rotation.x = Math.PI / 2;
-    armoryHalo.rotation.z = Math.PI * 0.625;
-    armoryHalo.position.set(0, 4.68, 0);
-    armoryGroup.add(armoryHalo);
-
-    // 6. SOUTH ZONE (0, +14.5): Fortified Battle Launch Gate
-    const battleGate = new THREE.Group();
-    battleGate.position.set(0, 0, 14.5);
-    this.lobbyGroup.add(battleGate);
-
-    const gateStage = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 4.2, 0.24, 12), darkArmorMat);
-    gateStage.position.y = 0.12;
-    gateStage.receiveShadow = true;
-    battleGate.add(gateStage);
-
-    const gatePad = new THREE.Mesh(
-      new THREE.RingGeometry(3.15, 3.55, 32),
-      new THREE.MeshBasicMaterial({
-        color: 0xf43f5e,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
-    gatePad.rotation.x = -Math.PI / 2;
-    gatePad.position.y = 0.25;
-    battleGate.add(gatePad);
-
-    [-2.35, 2.35].forEach((px) => {
-      const bastionBase = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.1, 1.5), darkArmorMat);
-      bastionBase.position.set(px, 0.65, 0);
-      bastionBase.castShadow = true;
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(1.05, 4.4, 1.1), slateSteelMat);
-      tower.position.set(px, 3.3, 0);
-      tower.castShadow = true;
-      const turretCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 0.5, 8), darkArmorMat);
-      turretCap.position.set(px, 5.75, 0);
-      const warnOrb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), crimsonGlowMat);
-      warnOrb.position.set(px, 6.2, 0);
-      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.4, 1.16), crimsonGlowMat);
-      slit.position.set(px, 3.3, 0);
-      battleGate.add(bastionBase, tower, turretCap, warnOrb, slit);
-      this.lobbyBeaconOrbs.push(warnOrb);
-    });
-
-    const bBridge = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.78, 1.25), darkArmorMat);
-    bBridge.position.set(0, 5.15, 0);
-    bBridge.castShadow = true;
-    battleGate.add(bBridge);
-
-    const bCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), crimsonGlowMat);
-    bCrest.position.set(0, 5.95, 0);
-    battleGate.add(bCrest);
-    this.lobbyBeaconOrbs.push(bCrest);
-
-    const bBarrier = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.6, 4.2),
-      new THREE.MeshBasicMaterial({
-        color: 0xf43f5e,
-        transparent: true,
-        opacity: 0.16,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    bBarrier.position.set(0, 2.55, 0);
-    battleGate.add(bBarrier);
-
-    // 7. Plaza Street Lamps along the 4 Main Avenues (shared geometry/materials)
-    const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35, metalness: 0.85 });
-    const lampBulbMat = new THREE.MeshStandardMaterial({
-      color: 0xfef3c7,
-      emissive: 0xfbbf24,
-      emissiveIntensity: 1.35,
-      roughness: 0.2,
-    });
-    const lampHaloMat = new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
-      transparent: true,
-      opacity: 0.14,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    const poleGeo = new THREE.CylinderGeometry(0.08, 0.14, 3.8, 8);
-    const armGeo = new THREE.BoxGeometry(0.75, 0.1, 0.1);
-    const lanternGeo = new THREE.SphereGeometry(0.22, 10, 8);
-    const haloGeo = new THREE.CircleGeometry(1.25, 18);
-
-    const lampPositions: [number, number, number][] = [
-      [-2.85, -8.5, 0],
-      [2.85, -8.5, Math.PI],
-      [-2.85, 8.5, 0],
-      [2.85, 8.5, Math.PI],
-      [-8.5, -2.85, -Math.PI / 2],
-      [-8.5, 2.85, Math.PI / 2],
-      [8.5, -2.85, -Math.PI / 2],
-      [8.5, 2.85, Math.PI / 2],
-    ];
-    for (const [lx, lz, rotY] of lampPositions) {
-      const lamp = new THREE.Group();
-      lamp.position.set(lx, 0, lz);
-      lamp.rotation.y = rotY;
-      const pole = new THREE.Mesh(poleGeo, lampPoleMat);
-      pole.position.y = 1.9;
-      pole.castShadow = true;
-      const arm = new THREE.Mesh(armGeo, lampPoleMat);
-      arm.position.set(0.32, 3.78, 0);
-      const lantern = new THREE.Mesh(lanternGeo, lampBulbMat);
-      lantern.position.set(0.64, 3.62, 0);
-      const halo = new THREE.Mesh(haloGeo, lampHaloMat);
-      halo.rotation.x = -Math.PI / 2;
-      halo.position.set(0.64, 0.05, 0);
-      lamp.add(pole, arm, lantern, halo);
-      this.lobbyGroup.add(lamp);
-    }
-
-    // 8. Instanced Perimeter Bollards, 2-Tier Pine Trees & Illuminated City Skyline
-    const bollardCount = 24;
-    const bollardMesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.14, 0.18, 0.95, 8),
-      slateSteelMat,
-      bollardCount,
-    );
-    const bollardCapMesh = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.16, 8, 6),
-      cyanGlowMat,
-      bollardCount,
-    );
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < bollardCount; i++) {
-      const a = (i / bollardCount) * Math.PI * 2 + 0.13;
-      const r = 24.4;
-      const bx = Math.cos(a) * r;
-      const bz = Math.sin(a) * r;
-      dummy.position.set(bx, 0.48, bz);
-      dummy.scale.setScalar(1);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      bollardMesh.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(bx, 1.0, bz);
-      dummy.updateMatrix();
-      bollardCapMesh.setMatrixAt(i, dummy.matrix);
-    }
-    bollardMesh.computeBoundingSphere();
-    bollardCapMesh.computeBoundingSphere();
-    this.lobbyGroup.add(bollardMesh, bollardCapMesh);
-
-    const treeCount = 28;
-    const trunkMesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.18, 0.26, 1.4, 8),
-      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 }),
-      treeCount,
-    );
-    const crownLowerMesh = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(1.3, 2.2, 8),
-      new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.8 }),
-      treeCount,
-    );
-    const crownUpperMesh = new THREE.InstancedMesh(
-      new THREE.ConeGeometry(0.92, 1.85, 8),
-      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.78 }),
-      treeCount,
-    );
-    for (let i = 0; i < treeCount; i++) {
-      const a = (i / treeCount) * Math.PI * 2 + 0.11;
-      const r = 26.8 + (i % 3) * 2.8;
-      const tx = Math.cos(a) * r;
-      const tz = Math.sin(a) * r;
-      const sc = 0.9 + (i % 4) * 0.16;
-
-      dummy.position.set(tx, 0.7 * sc, tz);
-      dummy.scale.setScalar(sc);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      trunkMesh.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(tx, 2.0 * sc, tz);
-      dummy.updateMatrix();
-      crownLowerMesh.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(tx, 3.25 * sc, tz);
-      dummy.updateMatrix();
-      crownUpperMesh.setMatrixAt(i, dummy.matrix);
-    }
-    trunkMesh.computeBoundingSphere();
-    crownLowerMesh.computeBoundingSphere();
-    crownUpperMesh.computeBoundingSphere();
-    this.lobbyGroup.add(trunkMesh, crownLowerMesh, crownUpperMesh);
-
-    // Illuminated Skyscraper City Skyline using Procedural cityFacade texture
-    const bldgCount = 30;
-    const bldgMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: this.textures.cityFacade,
-      emissive: 0xffffff,
-      emissiveMap: this.textures.cityFacade,
-      emissiveIntensity: 0.72,
-      roughness: 0.45,
-      metalness: 0.55,
-    });
-    const bldgMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(4.6, 1, 4.6), bldgMat, bldgCount);
-    const spireMesh = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.06, 0.14, 2.8, 6),
-      cyanGlowMat,
-      bldgCount,
-    );
-    for (let i = 0; i < bldgCount; i++) {
-      const a = (i / bldgCount) * Math.PI * 2;
-      const r = 36 + (i % 3) * 5.8;
-      const h = 11 + (i % 5) * 4.8;
-      const wScale = 0.85 + (i % 3) * 0.28;
-      const bx = Math.cos(a) * r;
-      const bz = Math.sin(a) * r;
-
-      dummy.position.set(bx, h / 2, bz);
-      dummy.scale.set(wScale, h, wScale);
-      dummy.rotation.set(0, -a, 0);
-      dummy.updateMatrix();
-      bldgMesh.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(bx, h + 1.35, bz);
-      dummy.scale.setScalar(i % 2 === 0 ? 1 : 0.001);
-      dummy.rotation.set(0, 0, 0);
-      dummy.updateMatrix();
-      spireMesh.setMatrixAt(i, dummy.matrix);
-    }
-    bldgMesh.computeBoundingSphere();
-    spireMesh.computeBoundingSphere();
-    this.lobbyGroup.add(bldgMesh, spireMesh);
-
-    // 9. Christmas Event Decorations: Giant Christmas Trees, Twinkling Lights, Gifts & Snowman
-    const buildGiftBox = (x: number, z: number, scale: number, boxHex: number, ribbonHex: number) => {
-      const gift = new THREE.Group();
-      gift.position.set(x, 0.42 * scale, z);
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(0.84 * scale, 0.84 * scale, 0.84 * scale),
-        new THREE.MeshStandardMaterial({ color: boxHex, roughness: 0.45, metalness: 0.15 }),
-      );
-      box.castShadow = true;
-      gift.add(box);
-      const ribMat = new THREE.MeshStandardMaterial({ color: ribbonHex, roughness: 0.3, metalness: 0.5 });
-      const rib1 = new THREE.Mesh(new THREE.BoxGeometry(0.88 * scale, 0.86 * scale, 0.16 * scale), ribMat);
-      const rib2 = new THREE.Mesh(new THREE.BoxGeometry(0.16 * scale, 0.86 * scale, 0.88 * scale), ribMat);
-      gift.add(rib1, rib2);
-      this.lobbyGroup.add(gift);
-    };
-
-    const buildChristmasTree = (tx: number, tz: number, treeScale = 1.0) => {
-      const tree = new THREE.Group();
-      tree.position.set(tx, 0, tz);
-      tree.scale.setScalar(treeScale);
-      const tTrunk = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.46, 1.4, 10),
-        new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 }),
-      );
-      tTrunk.position.y = 0.7;
-      tree.add(tTrunk);
-      const foliageMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.72 });
-      const tierWidths = [2.2, 1.75, 1.25, 0.78];
-      const tierHeights = [1.85, 1.6, 1.4, 1.15];
-      const tierY = [2.0, 3.15, 4.15, 5.0];
-      for (let i = 0; i < 4; i++) {
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(tierWidths[i], tierHeights[i], 12), foliageMat);
-        cone.position.y = tierY[i];
-        cone.castShadow = true;
-        tree.add(cone);
-      }
-      const star = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.45, 0),
-        new THREE.MeshStandardMaterial({
-          color: 0xfacc15,
-          emissive: 0xeab308,
-          emissiveIntensity: 1.1,
-          roughness: 0.2,
-          metalness: 0.85,
-        }),
-      );
-      star.position.y = 5.85;
-      tree.add(star);
-
-      const bulbColors = [0xef4444, 0xfacc15, 0x38bdf8, 0x22c55e, 0xf472b6];
-      const bulbGeo = new THREE.SphereGeometry(0.11, 8, 6);
-      for (let b = 0; b < 14; b++) {
-        const layer = b % 4;
-        const angle = b * 1.45;
-        const rad = tierWidths[layer] * 0.72;
-        const bulb = new THREE.Mesh(
-          bulbGeo,
-          new THREE.MeshStandardMaterial({
-            color: bulbColors[b % bulbColors.length],
-            emissive: bulbColors[b % bulbColors.length],
-            emissiveIntensity: 1.15,
-          }),
-        );
-        bulb.position.set(Math.cos(angle) * rad, tierY[layer] - 0.35, Math.sin(angle) * rad);
-        tree.add(bulb);
-        this.lobbyTwinkleBulbs.push(bulb);
-      }
-      this.lobbyGroup.add(tree);
-    };
-
-    buildChristmasTree(-9.0, -9.5, 1.25);
-    buildChristmasTree(9.2, 9.2, 0.95);
-    buildChristmasTree(-9.5, 9.2, 0.9);
-    buildGiftBox(-7.4, -8.2, 1.0, 0xdc2626, 0xfacc15);
-    buildGiftBox(-10.4, -8.0, 0.85, 0x16a34a, 0xf8fafc);
-    buildGiftBox(-8.5, -11.3, 1.15, 0x2563eb, 0xfde047);
-    buildGiftBox(2.8, 3.6, 0.75, 0xdc2626, 0xfde047);
-    buildGiftBox(-2.9, 3.8, 0.7, 0x059669, 0xf8fafc);
-
-    // 10. NORTHEAST ZONE (+10.5, -10.5): Upgraded "Random Unit Christmas" Portal + Candy-Cane Arch + Snowman
-    const xmasGachaGroup = new THREE.Group();
-    xmasGachaGroup.position.set(10.5, 0, -10.5);
-    xmasGachaGroup.rotation.y = -Math.PI / 4;
-    this.lobbyGroup.add(xmasGachaGroup);
-
-    const xmasStage = new THREE.Mesh(
-      new THREE.CylinderGeometry(3.65, 3.95, 0.2, 24),
-      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.7, metalness: 0.1 }),
-    );
-    xmasStage.position.y = 0.1;
-    xmasStage.receiveShadow = true;
-    xmasGachaGroup.add(xmasStage);
-
-    const xmasPadOuter = new THREE.Mesh(
-      new THREE.RingGeometry(3.2, 3.62, 36),
-      new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
-    xmasPadOuter.rotation.x = -Math.PI / 2;
-    xmasPadOuter.position.y = 0.21;
-    xmasGachaGroup.add(xmasPadOuter);
-
-    const xmasPadInner = new THREE.Mesh(
-      new THREE.CircleGeometry(3.15, 32),
-      new THREE.MeshBasicMaterial({
-        color: 0x0c4a6e,
-        transparent: true,
-        opacity: 0.55,
-        side: THREE.DoubleSide,
-      }),
-    );
-    xmasPadInner.rotation.x = -Math.PI / 2;
-    xmasPadInner.position.y = 0.205;
-    xmasGachaGroup.add(xmasPadInner);
-
-    const candyRedMat = new THREE.MeshStandardMaterial({
-      color: 0xdc2626,
-      emissive: 0x7f1d1d,
-      emissiveIntensity: 0.35,
-      roughness: 0.32,
-      metalness: 0.25,
-    });
-    const candyWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      roughness: 0.35,
-      metalness: 0.1,
-    });
-    [-2.15, 2.15].forEach((px) => {
-      for (let seg = 0; seg < 6; seg++) {
-        const stripe = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.32, 0.34, 0.72, 12),
-          seg % 2 === 0 ? candyRedMat : candyWhiteMat,
-        );
-        stripe.position.set(px, 0.45 + seg * 0.72, 0);
-        stripe.castShadow = true;
-        xmasGachaGroup.add(stripe);
-      }
-    });
-
-    const candyArch = new THREE.Mesh(
-      new THREE.TorusGeometry(2.15, 0.28, 10, 24, Math.PI),
-      candyRedMat,
-    );
-    candyArch.position.set(0, 4.45, 0);
-    candyArch.castShadow = true;
-    xmasGachaGroup.add(candyArch);
-
-    // Festive Wreath & Golden Bell on Arch Crown
-    const wreath = new THREE.Mesh(
-      new THREE.TorusGeometry(0.62, 0.16, 8, 20),
-      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 }),
-    );
-    wreath.position.set(0, 6.55, 0.22);
-    xmasGachaGroup.add(wreath);
-
-    const bell = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.42, 12), goldTrimMat);
-    bell.position.set(0, 6.45, 0.28);
-    xmasGachaGroup.add(bell);
-
-    // Sculpted 3D Snowman beside the Christmas Portal
-    const snowman = new THREE.Group();
-    snowman.position.set(2.85, 0.2, 1.35);
-    snowman.rotation.y = -0.35;
-    const snowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
-    const sBot = new THREE.Mesh(new THREE.SphereGeometry(0.68, 14, 12), snowMat);
-    sBot.position.y = 0.62;
-    sBot.castShadow = true;
-    const sMid = new THREE.Mesh(new THREE.SphereGeometry(0.48, 14, 12), snowMat);
-    sMid.position.y = 1.48;
-    sMid.castShadow = true;
-    const sHead = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 12), snowMat);
-    sHead.position.y = 2.16;
-    sHead.castShadow = true;
-    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.08, 8, 16), candyRedMat);
-    scarf.rotation.x = Math.PI / 2;
-    scarf.position.y = 1.88;
-    const carrot = new THREE.Mesh(
-      new THREE.ConeGeometry(0.06, 0.34, 8),
-      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.5 }),
-    );
-    carrot.rotation.x = Math.PI / 2;
-    carrot.position.set(0, 2.16, 0.42);
-    const hatMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
-    const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 14), hatMat);
-    hatBrim.position.y = 2.46;
-    const hatCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.42, 14), hatMat);
-    hatCrown.position.y = 2.68;
-    snowman.add(sBot, sMid, sHead, scarf, carrot, hatBrim, hatCrown);
-    xmasGachaGroup.add(snowman);
-
-    const xRing1 = new THREE.Mesh(
-      new THREE.TorusGeometry(1.75, 0.08, 8, 28),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
-    );
-    xRing1.position.set(0, 2.55, 0);
-    xmasGachaGroup.add(xRing1);
-    this.lobbyPortalRings.push(xRing1);
-
-    const xRing2 = new THREE.Mesh(
-      new THREE.TorusGeometry(1.35, 0.07, 8, 28),
-      new THREE.MeshBasicMaterial({ color: 0xef4444 }),
-    );
-    xRing2.position.set(0, 2.55, 0);
-    xmasGachaGroup.add(xRing2);
-    this.lobbyPortalRings.push(xRing2);
-
-    buildGiftBox(10.5, -10.5, 0.95, 0x0ea5e9, 0xfde047);
-    buildGiftBox(8.2, -12.2, 0.72, 0xdc2626, 0xf8fafc);
-
-    // 11. Falling Snow Particles in Lobby
-    this.lobbySnowPoints = this.createSnowParticleSystem(260, 56);
-    this.lobbyGroup.add(this.lobbySnowPoints);
-  }
-
   private createSnowParticleSystem(count: number, span: number): THREE.Points {
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -3376,30 +2535,19 @@ export class ThreeEngine {
     attr.needsUpdate = true;
   }
 
-  private loadLobbyExternalModels() {
-    // Load real 3D GLB models from CDN asynchronously with graceful fallback
-    loadExternalModel('cyber_helmet', 1.45, !this.isSoftwareGl).then((res) => {
-      if (this.disposed || !res || !this.lobbyRelicAnchor) return;
-      this.clearGroupChildren(this.lobbyRelicAnchor);
-      res.group.position.y = 0.25;
-      this.lobbyRelicAnchor.add(res.group);
-    });
-
-    loadExternalModel('robot_guard', 2.4, !this.isSoftwareGl).then((res) => {
-      if (this.disposed || !res) return;
-      res.group.position.set(4.5, 0, -12.1);
-      res.group.rotation.y = -0.45;
-      this.lobbyExternalGroup.add(res.group);
-      if (res.mixer) this.externalMixers.push(res.mixer);
-    });
-
-    loadExternalModel('soldier_guard', 2.0, !this.isSoftwareGl).then((res) => {
-      if (this.disposed || !res) return;
-      res.group.position.set(-4.3, 0, 12.2);
-      res.group.rotation.y = Math.PI - 0.45;
-      this.lobbyExternalGroup.add(res.group);
-      if (res.mixer) this.externalMixers.push(res.mixer);
-    });
+  private updateLobbySummonMotes(points: THREE.Points | null, dt: number, elapsed: number) {
+    if (!points) return;
+    const attr = points.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    for (let i = 0; i < attr.count; i++) {
+      const idx = i * 3;
+      arr[idx + 1] += (0.8 + (i % 4) * 0.25) * dt;
+      arr[idx] += Math.sin(elapsed * 1.4 + i) * 0.14 * dt;
+      if (arr[idx + 1] > 8.6) {
+        arr[idx + 1] = 0.55;
+      }
+    }
+    attr.needsUpdate = true;
   }
 
   // --- Battle Map Builder ---
@@ -6784,11 +5932,41 @@ export class ThreeEngine {
       this.updateCommander(dt, elapsed);
 
       if (this.screen === 'lobby') {
-        this.lobbyPortalRings.forEach((ring, idx) => {
-          ring.rotation.z = elapsed * (idx % 2 === 0 ? 1.1 : -1.4);
-        });
+        const lh = this.lobbyHandles;
+        if (lh) {
+          for (const pr of lh.portalRings) {
+            pr.mesh.rotation[pr.axis] = elapsed * pr.speed;
+          }
+          for (const orb of lh.beaconOrbs) {
+            orb.mesh.rotation.y = elapsed * orb.spinSpeed;
+            orb.mesh.position.y = orb.baseY + Math.sin(elapsed * 2.2 + orb.phase) * orb.bobAmp;
+          }
+          for (const rd of lh.radarDishes) {
+            rd.mesh.rotation.y = Math.sin(elapsed * rd.speed + rd.phase) * rd.sweepAmp;
+          }
+          for (const hd of lh.hoverDrones) {
+            const ang = elapsed * hd.orbitSpeed + hd.phase;
+            hd.group.position.set(
+              hd.centerX + Math.cos(ang) * hd.radius,
+              hd.baseY + Math.sin(elapsed * 2.6 + hd.phase) * 0.22,
+              hd.centerZ + Math.sin(ang) * hd.radius,
+            );
+            hd.group.rotation.y = -ang;
+          }
+          for (const bf of lh.bannerFlags) {
+            bf.mesh.rotation.x = Math.sin(elapsed * 2.4 + bf.phase) * 0.085;
+          }
+          lh.twinkleMaterials.forEach((mat, idx) => {
+            mat.emissiveIntensity = 0.68 + 0.62 * Math.sin(elapsed * 3.8 + idx * 1.25);
+          });
+          lh.relicCenterGroup.rotation.y = elapsed * 0.55;
+          lh.relicCenterGroup.position.y = 2.22 + Math.sin(elapsed * 1.9) * 0.1;
+          this.updateLobbySummonMotes(lh.summonMotes, dt, elapsed);
+          this.updateSnowPoints(lh.snowPoints, dt, 58);
+        }
+
         this.lobbyPedestalUnits.forEach((u, idx) => {
-          u.position.y = 0.28 + Math.sin(elapsed * 2 + idx) * 0.04;
+          u.position.y = 0.35 + Math.sin(elapsed * 2 + idx) * 0.04;
         });
         this.lobbyPedestalRigs.forEach((rig, idx) => {
           rig.auraBase.rotation.z = elapsed * (idx % 2 === 0 ? 0.9 : -0.9);
@@ -6818,23 +5996,7 @@ export class ThreeEngine {
             }
           }
         });
-        this.lobbyTwinkleBulbs.forEach((bulb, idx) => {
-          const mat = bulb.material as THREE.MeshStandardMaterial;
-          mat.emissiveIntensity = 0.55 + 0.65 * Math.sin(elapsed * 4.5 + idx * 0.9);
-        });
-        this.lobbyBeaconOrbs.forEach((orb, idx) => {
-          orb.rotation.y = elapsed * (idx % 2 === 0 ? 1.4 : -1.2);
-          const sc = 1 + Math.sin(elapsed * 3.2 + idx * 1.1) * 0.08;
-          orb.scale.setScalar(sc);
-        });
         this.updateEffects(dt, dt);
-        this.updateSnowPoints(this.lobbySnowPoints, dt, 56);
-        if (this.lobbyRelicAnchor) {
-          this.lobbyRelicAnchor.rotation.y = elapsed * 0.7;
-        }
-        for (const mixer of this.externalMixers) {
-          mixer.update(dt);
-        }
       } else {
         this.updateSnowPoints(this.battleSnowPoints, dt, 44);
         const simDt = dt * this.speedMultiplier;
