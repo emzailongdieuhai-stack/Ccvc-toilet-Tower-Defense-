@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Move, Zap } from 'lucide-react';
+import { ArrowUp, Move, Zap } from 'lucide-react';
 
 interface CharacterPadProps {
   onMove: (x: number, z: number) => void;
@@ -7,6 +7,7 @@ interface CharacterPadProps {
   skillCooldown?: number;
   skillMaxCooldown?: number;
   showSkill?: boolean;
+  variant?: 'battle' | 'lobby';
 }
 
 const DEADZONE = 0.1;
@@ -17,6 +18,7 @@ export const CharacterPad: React.FC<CharacterPadProps> = ({
   skillCooldown = 0,
   skillMaxCooldown = 10,
   showSkill = true,
+  variant = 'battle',
 }) => {
   const padRef = useRef<HTMLDivElement | null>(null);
   const activePointerIdRef = useRef<number | null>(null);
@@ -150,20 +152,36 @@ export const CharacterPad: React.FC<CharacterPadProps> = ({
           onLostPointerCapture={() => {
             if (activePointerIdRef.current !== null) resetStick();
           }}
-          className={`relative flex h-[106px] w-[106px] items-center justify-center rounded-full border-2 shadow-2xl touch-none select-none sm:h-[124px] sm:w-[124px] ${
-            dragging
-              ? 'cursor-grabbing border-sky-400 bg-slate-950/92 shadow-sky-500/25'
-              : 'cursor-grab border-slate-600/90 bg-slate-950/88 hover:border-sky-400/70'
+          className={`relative flex items-center justify-center rounded-full touch-none select-none ${
+            variant === 'lobby'
+              ? `h-[84px] w-[84px] border-2 shadow-xl backdrop-blur-xs lg:h-[104px] lg:w-[104px] ${
+                  dragging
+                    ? 'cursor-grabbing border-sky-300/80 bg-slate-900/60'
+                    : 'cursor-grab border-slate-200/40 bg-slate-900/45 hover:border-slate-200/65'
+                }`
+              : `h-[106px] w-[106px] border-2 shadow-2xl sm:h-[124px] sm:w-[124px] ${
+                  dragging
+                    ? 'cursor-grabbing border-sky-400 bg-slate-950/92 shadow-sky-500/25'
+                    : 'cursor-grab border-slate-600/90 bg-slate-950/88 hover:border-sky-400/70'
+                }`
           }`}
         >
           {/* Inner precision ring */}
-          <div className="pointer-events-none absolute inset-3 rounded-full border border-slate-700/80" />
+          <div
+            className={`pointer-events-none absolute inset-2.5 rounded-full border lg:inset-3 ${
+              variant === 'lobby' ? 'border-white/15' : 'border-slate-700/80'
+            }`}
+          />
 
-          {/* Cardinal orientation ticks */}
-          <div className="pointer-events-none absolute top-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rotate-45 bg-sky-400/70" />
-          <div className="pointer-events-none absolute bottom-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rotate-45 bg-slate-500/70" />
-          <div className="pointer-events-none absolute top-1/2 left-1.5 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-slate-500/70" />
-          <div className="pointer-events-none absolute top-1/2 right-1.5 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-slate-500/70" />
+          {variant === 'battle' && (
+            <>
+              {/* Cardinal orientation ticks */}
+              <div className="pointer-events-none absolute top-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rotate-45 bg-sky-400/70" />
+              <div className="pointer-events-none absolute bottom-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rotate-45 bg-slate-500/70" />
+              <div className="pointer-events-none absolute top-1/2 left-1.5 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-slate-500/70" />
+              <div className="pointer-events-none absolute top-1/2 right-1.5 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-slate-500/70" />
+            </>
+          )}
 
           {/* Directional vector beam when tilted */}
           {tiltMag > 0.05 && (
@@ -178,23 +196,39 @@ export const CharacterPad: React.FC<CharacterPadProps> = ({
 
           {/* Movable Thumb Knob */}
           <div
-            className={`pointer-events-none relative flex h-11 w-11 items-center justify-center rounded-full border-2 shadow-lg sm:h-12 sm:w-12 ${
-              dragging
-                ? 'transition-none border-cyan-200 bg-gradient-to-b from-sky-400 to-cyan-600 shadow-sky-400/50'
-                : 'transition-transform duration-150 ease-out border-sky-400/80 bg-gradient-to-b from-slate-700 to-slate-800'
+            className={`pointer-events-none relative flex items-center justify-center rounded-full shadow-lg ${
+              variant === 'lobby'
+                ? `h-9 w-9 border lg:h-11 lg:w-11 ${
+                    dragging
+                      ? 'transition-none border-sky-200 bg-sky-400/85'
+                      : 'transition-transform duration-150 ease-out border-white/25 bg-slate-700/75'
+                  }`
+                : `h-11 w-11 border-2 sm:h-12 sm:w-12 ${
+                    dragging
+                      ? 'transition-none border-cyan-200 bg-gradient-to-b from-sky-400 to-cyan-600 shadow-sky-400/50'
+                      : 'transition-transform duration-150 ease-out border-sky-400/80 bg-gradient-to-b from-slate-700 to-slate-800'
+                  }`
             }`}
             style={{
               transform: `translate3d(${knobOffset.x.toFixed(1)}px, ${knobOffset.y.toFixed(1)}px, 0)`,
             }}
           >
-            <Move
-              className={`h-4 w-4 sm:h-5 sm:w-5 ${dragging ? 'text-slate-950' : 'text-sky-300'}`}
-            />
+            {variant === 'lobby' ? (
+              <ArrowUp
+                className={`h-4 w-4 sm:h-5 sm:w-5 ${dragging ? 'text-slate-950' : 'text-slate-200/90'}`}
+              />
+            ) : (
+              <Move
+                className={`h-4 w-4 sm:h-5 sm:w-5 ${dragging ? 'text-slate-950' : 'text-sky-300'}`}
+              />
+            )}
           </div>
         </div>
-        <span className="hidden rounded-md bg-slate-950/85 px-2 py-0.5 text-[9px] font-bold tracking-wider text-sky-300 uppercase sm:block">
-          Di chuyển · WASD
-        </span>
+        {variant === 'battle' && (
+          <span className="hidden rounded-md bg-slate-950/85 px-2 py-0.5 text-[9px] font-bold tracking-wider text-sky-300 uppercase sm:block">
+            Di chuyển · WASD
+          </span>
+        )}
       </div>
 
       {/* Commander Shockwave Skill Button */}
