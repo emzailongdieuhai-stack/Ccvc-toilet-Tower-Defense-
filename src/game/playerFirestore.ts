@@ -177,7 +177,7 @@ export async function loadPlayerSaveFromFirestore(uid: string): Promise<CloudPla
   const unitsPath = `players/${uid}/units`;
   const units: InventoryItemRecord[] = [];
   try {
-    const q = query(collection(db, 'players', uid, 'units'), limit(200));
+    const q = query(collection(db, 'players', uid, 'units'), limit(500));
     const unitSnaps = await getDocs(q);
     for (const uDoc of unitSnaps.docs) {
       const item = reconstructInventoryItem(uid, uDoc.data() as Record<string, unknown>);
@@ -330,17 +330,31 @@ export async function savePlayerProfileToFirestore(input: {
   });
 
   if (!input.profileExists) {
+    let existsNow = false;
     try {
-      await setDoc(profileRef, {
-        ...fields,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, `players/${uid}`);
+      const snap = await getDoc(profileRef);
+      existsNow = snap.exists();
+    } catch {
+      existsNow = false;
     }
-    await syncPrivateAccountDoc(input.user, input.cookieAccepted);
-    return;
+
+    if (!existsNow) {
+      try {
+        await setDoc(profileRef, {
+          ...fields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, `players/${uid}`);
+      }
+      try {
+        await syncPrivateAccountDoc(input.user, input.cookieAccepted);
+      } catch (err) {
+        console.warn('Non-fatal private account sync error:', err);
+      }
+      return;
+    }
   }
 
   try {
@@ -404,7 +418,7 @@ export async function syncPlayerUnitsDiffToFirestore(
     | { kind: 'delete'; instanceId: string }
   > = [];
 
-  for (const item of inventory.slice(0, 200)) {
+  for (const item of inventory.slice(0, 500)) {
     if (!item.instanceId || item.instanceId.length < 3 || !VALID_UID_REGEX.test(item.instanceId)) {
       continue;
     }

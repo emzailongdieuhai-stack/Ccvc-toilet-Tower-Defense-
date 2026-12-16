@@ -64,6 +64,9 @@ import {
   UnitDef,
   UnitId,
   WalletSnapshot,
+  WealthLeaderboardCategory,
+  WealthLeaderboardEntry,
+  WealthLeaderboardResponse,
 } from '../src/game/types';
 
 export const TRADE_CONFIG = {
@@ -3630,6 +3633,52 @@ export class TradeStore {
       availableSeasons,
       entries: archived.entries.slice(0, limit),
       myEntry: archived.entries.find((e) => e.playerId === playerId) || null,
+    };
+  }
+
+  public getWealthLeaderboard(
+    playerId: string,
+    category: WealthLeaderboardCategory,
+    limit = 50,
+  ): WealthLeaderboardResponse {
+    const safeLimit = Math.min(100, Math.max(1, Math.floor(limit || 50)));
+    const rows = Array.from(this.wallets.values()).map((w) => {
+      const meta = this.playerMeta.get(w.playerId);
+      const value =
+        category === 'gems' ? w.gemsAvailable : category === 'candy' ? w.candy : w.coins;
+      return {
+        playerId: w.playerId,
+        playerName: this.playerNames.get(w.playerId) || meta?.name || 'Chỉ Huy',
+        coins: w.coins,
+        gemsAvailable: w.gemsAvailable,
+        candy: w.candy,
+        totalCandyEarned: w.totalCandyEarned,
+        bestWave: meta?.bestWave ?? 0,
+        value,
+      };
+    });
+
+    rows.sort((a, b) => {
+      if (b.value !== a.value) return b.value - a.value;
+      if (category === 'candy' && b.totalCandyEarned !== a.totalCandyEarned) {
+        return b.totalCandyEarned - a.totalCandyEarned;
+      }
+      if (b.gemsAvailable !== a.gemsAvailable) return b.gemsAvailable - a.gemsAvailable;
+      if (b.coins !== a.coins) return b.coins - a.coins;
+      if (b.bestWave !== a.bestWave) return b.bestWave - a.bestWave;
+      return a.playerId.localeCompare(b.playerId);
+    });
+
+    const ranked: WealthLeaderboardEntry[] = rows.map((row, idx) => ({
+      rank: idx + 1,
+      ...row,
+    }));
+
+    return {
+      category,
+      entries: ranked.slice(0, safeLimit),
+      myEntry: ranked.find((e) => e.playerId === playerId) || null,
+      totalPlayers: ranked.length,
     };
   }
 

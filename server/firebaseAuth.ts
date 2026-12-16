@@ -18,18 +18,23 @@ export interface VerifiedFirebaseUser {
 }
 
 let cachedProjectId: string | null = null;
+let cachedConfigMtimeMs = 0;
 let cachedCerts: Record<string, string> = {};
 let certsExpiresAt = 0;
 
 function getFirebaseProjectId(): string {
-  if (cachedProjectId) return cachedProjectId;
   const configPath = path.resolve(__dirname, '..', 'firebase-applet-config.json');
+  const stat = fs.statSync(configPath);
+  if (cachedProjectId && stat.mtimeMs === cachedConfigMtimeMs) {
+    return cachedProjectId;
+  }
   const raw = fs.readFileSync(configPath, 'utf-8');
   const parsed = JSON.parse(raw) as { projectId?: string };
   if (!parsed.projectId) {
     throw new Error('Missing projectId in firebase-applet-config.json');
   }
   cachedProjectId = parsed.projectId;
+  cachedConfigMtimeMs = stat.mtimeMs;
   return cachedProjectId;
 }
 

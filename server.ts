@@ -17,10 +17,19 @@ const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
 const PLAYER_COLORS = ['#38bdf8', '#22c55e', '#f59e0b', '#ec4899', '#a855f7', '#2dd4bf'];
-const ADMIN_GOOGLE_EMAIL = 'emzailongdieuhai@gmail.com';
+const DEFAULT_ADMIN_EMAILS = ['truongsinhdieudeccvcpro5@gmail.com', 'emzailongdieuhai@gmail.com'];
+const ADMIN_EMAIL_SET = new Set(
+  [
+    ...DEFAULT_ADMIN_EMAILS,
+    ...String(process.env.ADMIN_GOOGLE_EMAILS || '')
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean),
+  ].map((e) => e.toLowerCase()),
+);
 
 function isVerifiedAdminEmail(email?: string, emailVerified?: boolean): boolean {
-  return Boolean(emailVerified && email && email.trim().toLowerCase() === ADMIN_GOOGLE_EMAIL);
+  return Boolean(emailVerified && email && ADMIN_EMAIL_SET.has(email.trim().toLowerCase()));
 }
 
 interface ClientSession {
@@ -597,6 +606,18 @@ async function startServer() {
       const seasonId = typeof req.query.season === 'string' ? req.query.season : undefined;
       const limit = Number(req.query.limit || 50);
       res.json(tradeStore.getLeaderboard(pid, { seasonId, limit }));
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.get('/api/leaderboard/wealth', requireAuth, (req: AuthedRequest, res: Response) => {
+    try {
+      const pid = req.playerId!;
+      const rawCat = String(req.query.category || 'coins').toLowerCase();
+      const category = rawCat === 'gems' ? 'gems' : rawCat === 'candy' ? 'candy' : 'coins';
+      const limit = Number(req.query.limit || 50);
+      res.json(tradeStore.getWealthLeaderboard(pid, category, limit));
     } catch (err) {
       handleApiError(res, err);
     }

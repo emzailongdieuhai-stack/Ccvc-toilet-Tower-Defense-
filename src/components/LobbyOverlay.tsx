@@ -224,27 +224,6 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   const selectedMap = MAPS.find((m) => m.id === progress.selectedMapId) || MAPS[0];
   const isChristmasSelected = selectedMap.id === 'christmas_wonderland';
 
-  const handleZoneTrigger = () => {
-    if (activeZone === 'gacha') setActivePanel('gacha');
-    else if (activeZone === 'christmas_gacha') onOpenChristmasModal();
-    else if (activeZone === 'armory') setActivePanel('equip');
-    else if (activeZone === 'online') setActivePanel('online');
-    else if (activeZone === 'battle') onStartSoloBattle();
-  };
-
-  const zoneLabel =
-    activeZone === 'gacha'
-      ? 'Cổng Triệu Hồi · Chạm để Quay Unit'
-      : activeZone === 'christmas_gacha'
-        ? 'Khu Giáng Sinh · Chạm để Mở Rương Noel'
-        : activeZone === 'armory'
-          ? 'Kho Trang Bị · Chạm để Đổi Đội Hình'
-          : activeZone === 'online'
-            ? 'Cổng Co-op · Chạm để Ghép Phòng'
-            : activeZone === 'battle'
-              ? 'Cổng Xuất Kích · Chạm để Vào Trận'
-              : null;
-
   const togglePanel = (panel: LobbyPanel) => {
     setShowSettings(false);
     setShowUpdateLog(false);
@@ -1131,19 +1110,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           </div>
         </div>
 
-        {/* Bottom-Center Stack (Contextual Banner + 3 Currencies + Rainbow + 5 Circular Slots + Play/Map) */}
+        {/* Bottom-Center Stack (Active Room & Trade Invite + 3 Currencies + Rainbow + 5 Circular Slots + Play/Map) */}
         <div className="pointer-events-auto flex min-w-0 flex-1 flex-col items-center gap-1.5">
-          {/* Contextual Zone Prompt, Active Room & Trade Invite */}
-          {zoneLabel && activePanel === 'none' && (
-            <button
-              type="button"
-              onClick={handleZoneTrigger}
-              className="rounded-full border-2 border-slate-950 bg-amber-400 px-3.5 py-0.5 text-[11px] font-black text-slate-950 shadow-lg transition hover:bg-amber-300 active:scale-95 sm:px-4 sm:py-1 sm:text-xs"
-            >
-              {zoneLabel}
-            </button>
-          )}
-
           {currentRoom && activePanel !== 'online' && (
             <div className="flex items-center gap-2 rounded-full border border-emerald-400/70 bg-slate-950/90 px-3 py-0.5 text-[11px] font-bold text-emerald-200 shadow-xl sm:text-xs">
               <span>

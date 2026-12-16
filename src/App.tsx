@@ -27,7 +27,7 @@ import {
   syncPlayerUnitsDiffToFirestore,
   syncPrivateAccountDoc,
 } from './game/playerFirestore';
-import { loadProgress, saveProgress } from './game/storage';
+import { getDefaultProgress, hasMeaningfulProgress, loadProgress, saveProgress } from './game/storage';
 import { ThreeEngine } from './game/ThreeEngine';
 import {
   AdminSessionInfo,
@@ -250,7 +250,7 @@ export default function App() {
   const updateProgress = useCallback((updater: (prev: PlayerProgress) => PlayerProgress) => {
     setProgress((prev) => {
       const next = updater(prev);
-      saveProgress(next, firebaseUserRef.current?.uid);
+      saveProgress(next, firebaseUserRef.current?.uid, firebaseUserRef.current?.email);
       return next;
     });
   }, []);
@@ -281,6 +281,38 @@ export default function App() {
     },
     [updateProgress],
   );
+
+  const buildLiveCloudSavePayload = useCallback((uid: string): CloudPlayerSave => {
+    const p = progressRef.current;
+    const w = walletRef.current;
+    const cw = candyWalletRef.current;
+    const cp = christmasPassRef.current;
+    const inv = inventoryRef.current;
+    return {
+      ownerUid: uid,
+      playerName: p.playerName,
+      coins: w.coins,
+      gemsAvailable: w.gemsAvailable,
+      candyBalance: cw.candyBalance,
+      totalCandyEarned: cw.totalCandyEarned,
+      totalCandySpent: cw.totalCandySpent,
+      dailyEarned: w.dailyEarned,
+      dailyCheckinClaimed: w.dailyCheckinClaimed,
+      nextUnitIndex: w.nextUnitIndex,
+      bestWave: p.bestWave,
+      christmasBestWave: cw.christmasBestWave,
+      christmasWins: cw.christmasWins,
+      totalWins: p.totalWins,
+      selectedMapId: p.selectedMapId,
+      equippedUnits: p.equippedUnits,
+      spells: { ...w.spells },
+      christmasPassPoints: cp.points,
+      christmasClaimedTiers: [...cp.claimedTiers],
+      christmasPurchasedShop: [...cp.purchasedShopUnits],
+      muted: p.muted,
+      units: [...inv],
+    };
+  }, []);
 
   const flushCloudSave = useCallback(async () => {
     const user = firebaseUserRef.current;
@@ -333,13 +365,14 @@ export default function App() {
           lastUnitsSigRef.current,
         );
       }
+      cloudSaveRef.current = buildLiveCloudSavePayload(uid);
     } catch (err) {
       console.error('Failed to sync player save to Firestore:', err);
     } finally {
       savingInFlightRef.current = false;
       setCloudSyncing(false);
     }
-  }, []);
+  }, [buildLiveCloudSavePayload]);
 
   // Subscribe to Firebase Auth persistence state so signed-in users auto-enter immediately
   useEffect(() => {
@@ -471,9 +504,12 @@ export default function App() {
         setUnreadMailCount(ev.unreadMailCount || 0);
         engine.syncRemotePlayers(ev.players, ev.playerId);
 
-        const cloudSave = cloudSaveRef.current;
-        if (cloudSave) {
-          mp.hydratePlayerState(cloudSave)
+        const hydrateSource: CloudPlayerSave | null = cloudReadyRef.current
+          ? buildLiveCloudSavePayload(ev.playerId)
+          : cloudSaveRef.current;
+
+        if (hydrateSource) {
+          mp.hydratePlayerState(hydrateSource)
             .then((res) => {
               syncWalletToProgress(res.wallet);
               syncInventoryOwned(res.inventory);
@@ -491,6 +527,51 @@ export default function App() {
                 candyWallet: res.candyWallet,
                 christmasPass: res.passState,
               });
+              setCloudReady(true);
+            })
+            .catch(() => {
+              syncWalletToProgress(ev.wallet);
+              syncInventoryOwned(ev.inventory);
+              setCloudReady(true);
+            });
+        } else if (hasMeaningfulProgress(progressRef.current)) {
+          const localP = progressRef.current;
+          const seedSave: CloudPlayerSave = {
+            ownerUid: ev.playerId,
+            playerName: localP.playerName,
+            coins: localP.coins,
+            gemsAvailable: localP.gems,
+            candyBalance: 0,
+            totalCandyEarned: 0,
+            totalCandySpent: 0,
+            dailyEarned: 0,
+            dailyCheckinClaimed: false,
+            nextUnitIndex: 1,
+            bestWave: localP.bestWave,
+            christmasBestWave: 0,
+            christmasWins: 0,
+            totalWins: localP.totalWins,
+            selectedMapId: localP.selectedMapId,
+            equippedUnits: localP.equippedUnits,
+            spells: { ...localP.ownedSpells },
+            christmasPassPoints: 0,
+            christmasClaimedTiers: [],
+            christmasPurchasedShop: [],
+            muted: localP.muted,
+            units: [],
+          };
+          mp.hydratePlayerState(seedSave)
+            .then(async (res) => {
+              try {
+                const synced = await mp.syncInitialUnits(localP.ownedUnits);
+                syncWalletToProgress(synced.wallet);
+                syncInventoryOwned(synced.inventory);
+              } catch {
+                syncWalletToProgress(res.wallet);
+                syncInventoryOwned(res.inventory);
+              }
+              setCandyWallet(res.candyWallet);
+              setChristmasPass(res.passState);
               setCloudReady(true);
             })
             .catch(() => {
@@ -717,7 +798,7 @@ export default function App() {
       mpRef.current = null;
       engineRef.current = null;
     };
-  }, [pushNotification, syncInventoryOwned, syncWalletToProgress, updateProgress]);
+  }, [buildLiveCloudSavePayload, pushNotification, syncInventoryOwned, syncWalletToProgress, updateProgress]);
 
   // Load player's saved Firestore data & authenticate WebSocket when Google + Cookie ready
   useEffect(() => {
@@ -737,7 +818,7 @@ export default function App() {
     }
 
     let cancelled = false;
-    const cached = loadProgress(firebaseUser.uid, firebaseUser.displayName);
+    const cached = loadProgress(firebaseUser.uid, firebaseUser.displayName, firebaseUser.email);
     soundEngine.setMuted(cached.muted);
     setProgress(cached);
 
@@ -767,7 +848,7 @@ export default function App() {
           };
           soundEngine.setMuted(restoredProgress.muted);
           setProgress(restoredProgress);
-          saveProgress(restoredProgress, firebaseUser.uid);
+          saveProgress(restoredProgress, firebaseUser.uid, firebaseUser.email);
 
           const unitSigs = new Map<string, string>();
           for (const item of cloudSave.units) {
@@ -778,7 +859,8 @@ export default function App() {
           void syncPrivateAccountDoc(firebaseUser, true).catch(() => {});
           mp.connect(restoredProgress.playerName, () => firebaseUser.getIdToken());
         } else {
-          mp.connect(cached.playerName, () => firebaseUser.getIdToken());
+          const fallbackSeed = hasMeaningfulProgress(cached) ? cached : getDefaultProgress(firebaseUser.displayName);
+          mp.connect(fallbackSeed.playerName, () => firebaseUser.getIdToken());
         }
       } catch (err) {
         if (!cancelled) {
@@ -798,7 +880,7 @@ export default function App() {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
     }
-    const delayMs = profileExistsRef.current ? 900 : 120;
+    const delayMs = profileExistsRef.current ? 350 : 100;
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
       void flushCloudSave();
@@ -1654,12 +1736,15 @@ export default function App() {
         />
       )}
 
-      {/* Global Endless Leaderboard Modal */}
+      {/* Global Endless & Wealth Leaderboard Modal */}
       {showLeaderboard && mpRef.current && (
         <LeaderboardModal
           localPlayerId={localPlayerId}
           onClose={() => setShowLeaderboard(false)}
           onFetchLeaderboard={(seasonId, limit) => mpRef.current!.fetchLeaderboard(seasonId, limit)}
+          onFetchWealthLeaderboard={(category, limit) =>
+            mpRef.current!.fetchWealthLeaderboard(category, limit)
+          }
         />
       )}
 

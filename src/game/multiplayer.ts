@@ -37,6 +37,8 @@ import {
   UnitDef,
   UnitId,
   WalletSnapshot,
+  WealthLeaderboardCategory,
+  WealthLeaderboardResponse,
 } from './types';
 
 export type ServerEvent =
@@ -647,6 +649,14 @@ export class MultiplayerClient {
     if (seasonId) qs.set('season', seasonId);
     qs.set('limit', String(limit));
     return this.apiRequest<LeaderboardResponse>(`/api/leaderboard?${qs.toString()}`);
+  }
+
+  public fetchWealthLeaderboard(category: WealthLeaderboardCategory, limit = 50) {
+    const qs = new URLSearchParams({
+      category,
+      limit: String(limit),
+    });
+    return this.apiRequest<WealthLeaderboardResponse>(`/api/leaderboard/wealth?${qs.toString()}`);
   }
 
   // --- Hidden Admin APIs ---

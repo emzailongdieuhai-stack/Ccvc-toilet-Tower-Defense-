@@ -698,6 +698,27 @@ export interface LeaderboardResponse {
   myEntry: LeaderboardEntry | null;
 }
 
+export type WealthLeaderboardCategory = 'coins' | 'gems' | 'candy';
+
+export interface WealthLeaderboardEntry {
+  rank: number;
+  playerId: string;
+  playerName: string;
+  coins: number;
+  gemsAvailable: number;
+  candy: number;
+  totalCandyEarned: number;
+  bestWave: number;
+  value: number;
+}
+
+export interface WealthLeaderboardResponse {
+  category: WealthLeaderboardCategory;
+  entries: WealthLeaderboardEntry[];
+  myEntry: WealthLeaderboardEntry | null;
+  totalPlayers: number;
+}
+
 // --- Coin Random (Server-Authoritative) ---
 
 export interface CoinRandomResponse {

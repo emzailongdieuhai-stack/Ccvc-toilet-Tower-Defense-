@@ -29,11 +29,16 @@ export function getDefaultProgress(preferredName?: string | null): PlayerProgres
   };
 }
 
-export function loadProgress(uid?: string | null, preferredName?: string | null): PlayerProgress {
+const STORAGE_EMAIL_PREFIX = 'toilet_defense_3d_email_v1_';
+
+function getEmailStorageKey(email?: string | null): string | null {
+  const clean = email ? email.trim().toLowerCase() : '';
+  return clean ? `${STORAGE_EMAIL_PREFIX}${clean}` : null;
+}
+
+function parseStoredProgress(raw: string | null, preferredName?: string | null): PlayerProgress | null {
+  if (!raw) return null;
   try {
-    const key = getStorageKey(uid);
-    const raw = localStorage.getItem(key);
-    if (!raw) return getDefaultProgress(preferredName);
     const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
     const defaults = getDefaultProgress(preferredName);
 
@@ -79,13 +84,58 @@ export function loadProgress(uid?: string | null, preferredName?: string | null)
       muted: Boolean(parsed.muted),
     };
   } catch {
-    return getDefaultProgress(preferredName);
+    return null;
   }
 }
 
-export function saveProgress(progress: PlayerProgress, uid?: string | null): void {
+export function hasMeaningfulProgress(progress: PlayerProgress): boolean {
+  if (progress.coins !== 500 || progress.gems > 0 || progress.bestWave > 0 || progress.totalWins > 0) {
+    return true;
+  }
+  const spellTotal =
+    (progress.ownedSpells.meteor_strike || 0) +
+    (progress.ownedSpells.time_freeze || 0) +
+    (progress.ownedSpells.cash_boost || 0) +
+    (progress.ownedSpells.heal_citadel || 0);
+  if (spellTotal > 0) return true;
+  for (const [uid, count] of Object.entries(progress.ownedUnits)) {
+    const baseline = uid === 'cameraman_basic' || uid === 'speakerman_mini' ? 1 : 0;
+    if ((count || 0) > baseline) return true;
+  }
+  return false;
+}
+
+export function loadProgress(
+  uid?: string | null,
+  preferredName?: string | null,
+  email?: string | null,
+): PlayerProgress {
+  const byUid = uid ? parseStoredProgress(localStorage.getItem(getStorageKey(uid)), preferredName) : null;
+  if (byUid && hasMeaningfulProgress(byUid)) {
+    return byUid;
+  }
+
+  const emailKey = getEmailStorageKey(email);
+  const byEmail = emailKey ? parseStoredProgress(localStorage.getItem(emailKey), preferredName) : null;
+  if (byEmail && hasMeaningfulProgress(byEmail)) {
+    return byEmail;
+  }
+
+  if (byUid) return byUid;
+  if (byEmail) return byEmail;
+
+  const legacy = parseStoredProgress(localStorage.getItem(STORAGE_KEY_PREFIX), preferredName);
+  return legacy || getDefaultProgress(preferredName);
+}
+
+export function saveProgress(progress: PlayerProgress, uid?: string | null, email?: string | null): void {
   try {
-    localStorage.setItem(getStorageKey(uid), JSON.stringify(progress));
+    const serialized = JSON.stringify(progress);
+    localStorage.setItem(getStorageKey(uid), serialized);
+    const emailKey = getEmailStorageKey(email);
+    if (emailKey) {
+      localStorage.setItem(emailKey, serialized);
+    }
   } catch {
     // Ignore storage quota errors
   }
