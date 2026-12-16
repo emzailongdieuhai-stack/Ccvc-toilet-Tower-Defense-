@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { getUnitMaxLevel } from './src/game/catalog';
 import { MailUnitAttachment, MapConfig, SpeedMultiplier, SpellId, UnitId } from './src/game/types';
+import { verifyFirebaseIdToken } from './server/firebaseAuth';
 import { TradeError, TradeStore, TradeStoreEvent } from './server/tradeStore';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -16,10 +17,17 @@ const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
 const PLAYER_COLORS = ['#38bdf8', '#22c55e', '#f59e0b', '#ec4899', '#a855f7', '#2dd4bf'];
+const ADMIN_GOOGLE_EMAIL = 'emzailongdieuhai@gmail.com';
+
+function isVerifiedAdminEmail(email?: string, emailVerified?: boolean): boolean {
+  return Boolean(emailVerified && email && email.trim().toLowerCase() === ADMIN_GOOGLE_EMAIL);
+}
 
 interface ClientSession {
   id: string;
   sessionToken: string;
+  email: string;
+  emailVerified: boolean;
   name: string;
   color: string;
   ip: string;
@@ -212,6 +220,14 @@ function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
 function requireAdminSession(req: AuthedRequest, res: Response, next: NextFunction) {
   try {
     const pid = req.playerId!;
+    const clientSess = clients.get(pid);
+    if (!clientSess || !isVerifiedAdminEmail(clientSess.email, clientSess.emailVerified)) {
+      res.status(403).json({
+        error: 'Chỉ tài khoản email Admin được phép truy cập Admin Panel.',
+        code: 'ADMIN_FORBIDDEN',
+      });
+      return;
+    }
     const adminToken = String(req.headers['x-admin-token'] || '').trim();
     if (!adminToken) {
       res.status(403).json({ error: 'Yêu cầu quyền Admin.', code: 'ADMIN_FORBIDDEN' });
@@ -264,6 +280,16 @@ async function startServer() {
       inventory: tradeStore.getPlayerInventory(pid, limit),
       totalUnits: tradeStore.getPlayerUnitCount(pid),
     });
+  });
+
+  app.post('/api/player/hydrate', requireAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const pid = req.playerId!;
+      const result = await tradeStore.hydratePlayerFromCloudSave(pid, req.body || {});
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
   });
 
   app.post('/api/gameplay/sync-units', requireAuth, async (req: AuthedRequest, res: Response) => {
@@ -580,6 +606,11 @@ async function startServer() {
 
   app.post('/api/admin/activate', requireAuth, (req: AuthedRequest, res: Response) => {
     const pid = req.playerId!;
+    const clientSess = clients.get(pid);
+    if (!clientSess || !isVerifiedAdminEmail(clientSess.email, clientSess.emailVerified)) {
+      res.status(403).json({ error: 'Chỉ tài khoản email Admin được phép kích hoạt Admin Panel.' });
+      return;
+    }
     const cmd = typeof req.body?.command === 'string' ? req.body.command : '';
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const device = String(req.headers['user-agent'] || 'unknown');
@@ -916,6 +947,14 @@ async function startServer() {
 
       let verifiedAdminId: string | undefined;
       if (adminToken) {
+        const clientSess = clients.get(pid);
+        if (!clientSess || !isVerifiedAdminEmail(clientSess.email, clientSess.emailVerified)) {
+          res.status(403).json({
+            error: 'Chỉ tài khoản email Admin được phép sử dụng quyền Admin.',
+            code: 'ADMIN_FORBIDDEN',
+          });
+          return;
+        }
         tradeStore.verifyAdminToken(pid, adminToken);
         verifiedAdminId = pid;
       }
@@ -1058,61 +1097,17 @@ async function startServer() {
       return;
     }
 
-    const id = `p_${nextIdSeq++}`;
-    const sessionToken = crypto.randomBytes(24).toString('hex');
-    const color = PLAYER_COLORS[nextIdSeq % PLAYER_COLORS.length];
-    const defaultName = `Chỉ Huy #${nextIdSeq + 100}`;
+    let session: ClientSession | null = null;
+    let authenticating = false;
 
-    const session: ClientSession = {
-      id,
-      sessionToken,
-      name: defaultName,
-      color,
-      ip: clientIp,
-      device: clientDevice,
-      x: (Math.random() - 0.5) * 8,
-      z: 3 + Math.random() * 4,
-      yaw: 0,
-      roomCode: null,
-      ws,
-    };
-    clients.set(id, session);
-    tokenToPlayerId.set(sessionToken, id);
+    const authTimeout = setTimeout(() => {
+      if (!session && ws.readyState === WebSocket.OPEN) {
+        sendJson(ws, { type: 'auth:error', error: 'Hết thời gian xác thực tài khoản Google.' });
+        ws.close(1008, 'Auth timeout');
+      }
+    }, 15000);
 
-    const wallet = tradeStore.registerPlayer(id, defaultName, clientIp, clientDevice);
-    const inventory = tradeStore.getPlayerInventory(id, 120);
-    const mailbox = tradeStore.getMailbox(id, 1, 1);
-
-    sendJson(ws, {
-      type: 'welcome',
-      playerId: id,
-      sessionToken,
-      color,
-      wallet,
-      inventory,
-      unreadMailCount: mailbox.unreadCount,
-      players: serializeAllPlayers(),
-      rooms: serializeAllRooms(),
-      chatHistory: chatHistory.slice(-20),
-    });
-
-    broadcastAll(
-      {
-        type: 'player:joined',
-        player: {
-          id: session.id,
-          name: session.name,
-          color: session.color,
-          x: session.x,
-          z: session.z,
-          yaw: session.yaw,
-          roomCode: null,
-        },
-      },
-      id,
-    );
-
-    ws.on('message', (raw) => {
+    ws.on('message', async (raw) => {
       let msg: Record<string, unknown>;
       try {
         msg = JSON.parse(String(raw));
@@ -1122,8 +1117,120 @@ async function startServer() {
 
       const type = String(msg.type || '');
 
+      if (type === 'player:auth') {
+        if (session || authenticating) return;
+        authenticating = true;
+        try {
+          const idToken = typeof msg.idToken === 'string' ? msg.idToken.trim() : '';
+          const verified = await verifyFirebaseIdToken(idToken);
+          if (ws.readyState !== WebSocket.OPEN) return;
+
+          const uid = verified.uid;
+          const uidBan = tradeStore.isPlayerOrIpBanned(uid, clientIp);
+          if (uidBan.banned) {
+            sendJson(ws, {
+              type: 'player:moderated',
+              playerId: uid,
+              action: 'ban',
+              reason: uidBan.reason || 'Tài khoản này đã bị Admin khóa.',
+            });
+            ws.close(1008, 'Banned account');
+            return;
+          }
+
+          // Replace stale socket if the same Google account reconnected
+          const existingSession = clients.get(uid);
+          if (existingSession && existingSession.ws !== ws) {
+            leaveCurrentRoom(existingSession);
+            tokenToPlayerId.delete(existingSession.sessionToken);
+            clients.delete(uid);
+            try {
+              existingSession.ws.close(4000, 'Session replaced');
+            } catch {
+              // ignore
+            }
+          }
+
+          const requestedName = typeof msg.name === 'string' ? msg.name.trim().slice(0, 24) : '';
+          const displayName = requestedName || verified.name || `Chỉ Huy #${nextIdSeq + 100}`;
+          const sessionToken = crypto.randomBytes(24).toString('hex');
+          const color = existingSession?.color || PLAYER_COLORS[nextIdSeq++ % PLAYER_COLORS.length];
+          const normalizedEmail = verified.email.trim().toLowerCase();
+
+          const newSession: ClientSession = {
+            id: uid,
+            sessionToken,
+            email: normalizedEmail,
+            emailVerified: verified.emailVerified,
+            name: displayName,
+            color,
+            ip: clientIp,
+            device: clientDevice,
+            x: existingSession?.x ?? (Math.random() - 0.5) * 8,
+            z: existingSession?.z ?? 3 + Math.random() * 4,
+            yaw: existingSession?.yaw ?? 0,
+            roomCode: null,
+            ws,
+          };
+          session = newSession;
+          clearTimeout(authTimeout);
+
+          clients.set(uid, newSession);
+          tokenToPlayerId.set(sessionToken, uid);
+
+          const wallet = tradeStore.registerPlayer(uid, displayName, clientIp, clientDevice);
+          const inventory = tradeStore.getPlayerInventory(uid, 200);
+          const mailbox = tradeStore.getMailbox(uid, 1, 1);
+          const adminSession = isVerifiedAdminEmail(normalizedEmail, verified.emailVerified)
+            ? tradeStore.grantEmailAdminSession(uid, normalizedEmail, clientIp, clientDevice)
+            : (() => {
+                tradeStore.revokeAdminSessionsForPlayer(uid);
+                return null;
+              })();
+
+          sendJson(ws, {
+            type: 'welcome',
+            playerId: uid,
+            sessionToken,
+            color,
+            wallet,
+            inventory,
+            unreadMailCount: mailbox.unreadCount,
+            adminSession,
+            players: serializeAllPlayers(),
+            rooms: serializeAllRooms(),
+            chatHistory: chatHistory.slice(-20),
+          });
+
+          broadcastAll(
+            {
+              type: 'player:joined',
+              player: {
+                id: newSession.id,
+                name: newSession.name,
+                color: newSession.color,
+                x: newSession.x,
+                z: newSession.z,
+                yaw: newSession.yaw,
+                roomCode: null,
+              },
+            },
+            uid,
+          );
+        } catch (err) {
+          const message = err instanceof Error ? err.message : 'Xác thực Google thất bại.';
+          sendJson(ws, { type: 'auth:error', error: message });
+          ws.close(1008, 'Unauthorized');
+        } finally {
+          authenticating = false;
+        }
+        return;
+      }
+
+      if (!session) return;
+
       if (type === 'player:hello') {
-        const name = typeof msg.name === 'string' ? msg.name.trim().slice(0, 18) : '';
+        const name = typeof msg.name === 'string' ? msg.name.trim().slice(0, 24) : '';
         if (name) {
           session.name = name;
           tradeStore.updatePlayerName(session.id, name);
@@ -1170,6 +1277,13 @@ async function startServer() {
 
         // Slash commands are NEVER recorded in chatHistory and NEVER broadcast to other players!
         if (rawText.startsWith('/')) {
+          if (!isVerifiedAdminEmail(session.email, session.emailVerified)) {
+            sendJson(ws, {
+              type: 'chat:system_private',
+              text: 'Chỉ tài khoản email Admin mới có thể dùng lệnh hệ thống.',
+            });
+            return;
+          }
           const unlockRes = tradeStore.tryUnlockAdmin(
             session.id,
             rawText,
@@ -1385,11 +1499,16 @@ async function startServer() {
     });
 
     ws.on('close', () => {
-      void tradeStore.handlePlayerDisconnect(session.id);
-      leaveCurrentRoom(session);
-      tokenToPlayerId.delete(session.sessionToken);
-      clients.delete(id);
-      broadcastAll({ type: 'player:left', id });
+      clearTimeout(authTimeout);
+      if (!session) return;
+      const current = clients.get(session.id);
+      if (current && current.ws === ws) {
+        void tradeStore.handlePlayerDisconnect(session.id);
+        leaveCurrentRoom(session);
+        tokenToPlayerId.delete(session.sessionToken);
+        clients.delete(session.id);
+        broadcastAll({ type: 'player:left', id: session.id });
+      }
     });
   });
 

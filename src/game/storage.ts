@@ -1,12 +1,17 @@
 import { createDefaultOwnedUnitsRecord, MAX_EQUIP_SLOTS, UNITS } from './catalog';
 import { PlayerProgress, UnitId } from './types';
 
-const STORAGE_KEY = 'toilet_defense_3d_progress_v2';
+const STORAGE_KEY_PREFIX = 'toilet_defense_3d_progress_v2';
 
-export function getDefaultProgress(): PlayerProgress {
+function getStorageKey(uid?: string | null): string {
+  return uid ? `${STORAGE_KEY_PREFIX}_${uid}` : STORAGE_KEY_PREFIX;
+}
+
+export function getDefaultProgress(preferredName?: string | null): PlayerProgress {
   const randomSuffix = Math.floor(100 + Math.random() * 900);
+  const cleanName = preferredName ? preferredName.trim().slice(0, 24) : '';
   return {
-    playerName: `Chỉ Huy #${randomSuffix}`,
+    playerName: cleanName || `Chỉ Huy #${randomSuffix}`,
     coins: 500,
     gems: 0,
     ownedUnits: createDefaultOwnedUnitsRecord(),
@@ -24,12 +29,13 @@ export function getDefaultProgress(): PlayerProgress {
   };
 }
 
-export function loadProgress(): PlayerProgress {
+export function loadProgress(uid?: string | null, preferredName?: string | null): PlayerProgress {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('toilet_defense_3d_progress_v1');
-    if (!raw) return getDefaultProgress();
+    const key = getStorageKey(uid);
+    const raw = localStorage.getItem(key);
+    if (!raw) return getDefaultProgress(preferredName);
     const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
-    const defaults = getDefaultProgress();
+    const defaults = getDefaultProgress(preferredName);
 
     const ownedUnits = { ...defaults.ownedUnits, ...(parsed.ownedUnits || {}) };
     if (ownedUnits.cameraman_basic < 1) ownedUnits.cameraman_basic = 1;
@@ -60,7 +66,7 @@ export function loadProgress(): PlayerProgress {
     return {
       playerName:
         typeof parsed.playerName === 'string' && parsed.playerName.trim().length > 0
-          ? parsed.playerName.trim().slice(0, 18)
+          ? parsed.playerName.trim().slice(0, 24)
           : defaults.playerName,
       coins: typeof parsed.coins === 'number' && parsed.coins >= 0 ? parsed.coins : defaults.coins,
       gems: typeof parsed.gems === 'number' && parsed.gems >= 0 ? Math.floor(parsed.gems) : 0,
@@ -73,13 +79,13 @@ export function loadProgress(): PlayerProgress {
       muted: Boolean(parsed.muted),
     };
   } catch {
-    return getDefaultProgress();
+    return getDefaultProgress(preferredName);
   }
 }
 
-export function saveProgress(progress: PlayerProgress): void {
+export function saveProgress(progress: PlayerProgress, uid?: string | null): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    localStorage.setItem(getStorageKey(uid), JSON.stringify(progress));
   } catch {
     // Ignore storage quota errors
   }

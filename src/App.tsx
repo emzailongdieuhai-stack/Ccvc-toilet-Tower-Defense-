@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { Gem, Layers, Mail, ShieldAlert, X } from 'lucide-react';
 import { AdminPanelModal } from './components/AdminPanelModal';
+import { AuthGateOverlay } from './components/AuthGateOverlay';
 import { BattleHUD } from './components/BattleHUD';
 import { ChristmasRandomModal } from './components/ChristmasRandomModal';
 import { LandscapeGuard } from './components/LandscapeGuard';
@@ -11,9 +13,20 @@ import { SpellShopModal } from './components/SpellShopModal';
 import { TradeHistoryModal } from './components/TradeHistoryModal';
 import { TradeModal } from './components/TradeModal';
 import { UnitGemsManagerModal } from './components/UnitGemsManagerModal';
+import { auth, authPersistenceReady, signInWithGoogle, signOutGoogle } from './firebase';
 import { soundEngine } from './game/audio';
-import { DAILY_GEMS_CAP, formatCompactDamage, MAX_EQUIP_SLOTS } from './game/catalog';
+import { createDefaultOwnedUnitsRecord, DAILY_GEMS_CAP, formatCompactDamage, MAX_EQUIP_SLOTS } from './game/catalog';
+import { acceptCookies, hasAcceptedCookies } from './game/cookieConsent';
 import { MultiplayerClient } from './game/multiplayer';
+import {
+  buildProfileSignature,
+  buildUnitSignature,
+  CloudPlayerSave,
+  loadPlayerSaveFromFirestore,
+  savePlayerProfileToFirestore,
+  syncPlayerUnitsDiffToFirestore,
+  syncPrivateAccountDoc,
+} from './game/playerFirestore';
 import { loadProgress, saveProgress } from './game/storage';
 import { ThreeEngine } from './game/ThreeEngine';
 import {
@@ -183,6 +196,14 @@ export default function App() {
   const [gachaError, setGachaError] = useState<string | null>(null);
   const [moderationNotice, setModerationNotice] = useState<string | null>(null);
 
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [cookieAccepted, setCookieAccepted] = useState(() => hasAcceptedCookies());
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [cloudReady, setCloudReady] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+
   const rewardBankedRef = useRef(false);
   const matchTokenRef = useRef<string | null>(null);
   const endlessMatchRef = useRef(false);
@@ -191,10 +212,29 @@ export default function App() {
   inventoryRef.current = inventory;
   const progressRef = useRef(progress);
   progressRef.current = progress;
+  const walletRef = useRef(wallet);
+  walletRef.current = wallet;
+  const candyWalletRef = useRef(candyWallet);
+  candyWalletRef.current = candyWallet;
+  const christmasPassRef = useRef(christmasPass);
+  christmasPassRef.current = christmasPass;
   const screenRef = useRef(screen);
   screenRef.current = screen;
   const currentRoomRef = useRef(currentRoom);
   currentRoomRef.current = currentRoom;
+  const firebaseUserRef = useRef<User | null>(firebaseUser);
+  firebaseUserRef.current = firebaseUser;
+  const cookieAcceptedRef = useRef(cookieAccepted);
+  cookieAcceptedRef.current = cookieAccepted;
+  const cloudReadyRef = useRef(cloudReady);
+  cloudReadyRef.current = cloudReady;
+
+  const cloudSaveRef = useRef<CloudPlayerSave | null>(null);
+  const profileExistsRef = useRef(false);
+  const lastProfileSigRef = useRef('');
+  const lastUnitsSigRef = useRef<Map<string, string>>(new Map());
+  const saveTimerRef = useRef<number | null>(null);
+  const savingInFlightRef = useRef(false);
 
   const pushNotification = useCallback(
     (kind: AppNotification['kind'], title: string, detail: string) => {
@@ -210,7 +250,7 @@ export default function App() {
   const updateProgress = useCallback((updater: (prev: PlayerProgress) => PlayerProgress) => {
     setProgress((prev) => {
       const next = updater(prev);
-      saveProgress(next);
+      saveProgress(next, firebaseUserRef.current?.uid);
       return next;
     });
   }, []);
@@ -242,7 +282,83 @@ export default function App() {
     [updateProgress],
   );
 
-  // Initialize ThreeEngine & MultiplayerClient once
+  const flushCloudSave = useCallback(async () => {
+    const user = firebaseUserRef.current;
+    if (!user || !cookieAcceptedRef.current || !cloudReadyRef.current || savingInFlightRef.current) {
+      return;
+    }
+    const uid = user.uid;
+    const p = progressRef.current;
+    const w = walletRef.current;
+    const cw = candyWalletRef.current;
+    const cp = christmasPassRef.current;
+    const inv = inventoryRef.current;
+
+    const nextSig = buildProfileSignature({
+      uid,
+      progress: p,
+      wallet: w,
+      candyWallet: cw,
+      christmasPass: cp,
+    });
+
+    const unitsNeedSync =
+      inv.length !== lastUnitsSigRef.current.size ||
+      inv.some((it) => lastUnitsSigRef.current.get(it.instanceId) !== buildUnitSignature(it));
+
+    if (profileExistsRef.current && nextSig === lastProfileSigRef.current && !unitsNeedSync) {
+      return;
+    }
+
+    savingInFlightRef.current = true;
+    setCloudSyncing(true);
+    try {
+      if (!profileExistsRef.current || nextSig !== lastProfileSigRef.current) {
+        await savePlayerProfileToFirestore({
+          user,
+          progress: p,
+          wallet: w,
+          candyWallet: cw,
+          christmasPass: cp,
+          profileExists: profileExistsRef.current,
+          cookieAccepted: true,
+        });
+        profileExistsRef.current = true;
+        lastProfileSigRef.current = nextSig;
+      }
+      if (unitsNeedSync) {
+        lastUnitsSigRef.current = await syncPlayerUnitsDiffToFirestore(
+          uid,
+          inv,
+          lastUnitsSigRef.current,
+        );
+      }
+    } catch (err) {
+      console.error('Failed to sync player save to Firestore:', err);
+    } finally {
+      savingInFlightRef.current = false;
+      setCloudSyncing(false);
+    }
+  }, []);
+
+  // Subscribe to Firebase Auth persistence state so signed-in users auto-enter immediately
+  useEffect(() => {
+    let active = true;
+    let unsub: (() => void) | null = null;
+    void authPersistenceReady.finally(() => {
+      if (!active) return;
+      unsub = onAuthStateChanged(auth, (user) => {
+        setFirebaseUser(user);
+        setAuthReady(true);
+      });
+    });
+    return () => {
+      active = false;
+      if (unsub) unsub();
+    };
+  }, []);
+
+  // Initialize ThreeEngine once for the lifetime of App
   useEffect(() => {
     const container = canvasMountRef.current;
     if (!container) return;
@@ -337,31 +453,64 @@ export default function App() {
 
     const unsubStatus = mp.onStatus((c) => setWsConnected(c));
     const unsubEvents = mp.onEvent((ev) => {
-      if (ev.type === 'welcome') {
+      if (ev.type === 'auth:error') {
+        setAuthError(ev.error || 'Xác thực Google thất bại.');
+      } else if (ev.type === 'welcome') {
         setLocalPlayerId(ev.playerId);
-        setAdminSession(null);
-        setShowAdminPanel(false);
+        if (ev.adminSession) {
+          setAdminSession(ev.adminSession);
+          setShowAdminPanel(true);
+        } else {
+          setAdminSession(null);
+          setShowAdminPanel(false);
+        }
         engine.setLocalIdentity(ev.playerId, progressRef.current.playerName);
         setOnlinePlayers(ev.players);
         setOnlineRooms(ev.rooms);
         setChatMessages(ev.chatHistory);
         setUnreadMailCount(ev.unreadMailCount || 0);
-        syncWalletToProgress(ev.wallet);
-        syncInventoryOwned(ev.inventory);
         engine.syncRemotePlayers(ev.players, ev.playerId);
 
-        mp.syncInitialUnits(progressRef.current.ownedUnits)
-          .then((res) => {
-            syncInventoryOwned(res.inventory);
-            syncWalletToProgress(res.wallet);
-          })
-          .catch(() => {});
-        mp.getCandyBalance()
-          .then((res) => {
-            setCandyWallet(res.candyWallet);
-            setChristmasPass(res.passState);
-          })
-          .catch(() => {});
+        const cloudSave = cloudSaveRef.current;
+        if (cloudSave) {
+          mp.hydratePlayerState(cloudSave)
+            .then((res) => {
+              syncWalletToProgress(res.wallet);
+              syncInventoryOwned(res.inventory);
+              setCandyWallet(res.candyWallet);
+              setChristmasPass(res.passState);
+              lastProfileSigRef.current = buildProfileSignature({
+                uid: ev.playerId,
+                progress: {
+                  ...progressRef.current,
+                  coins: res.wallet.coins,
+                  gems: res.wallet.gemsAvailable,
+                  ownedSpells: { ...res.wallet.spells },
+                },
+                wallet: res.wallet,
+                candyWallet: res.candyWallet,
+                christmasPass: res.passState,
+              });
+              setCloudReady(true);
+            })
+            .catch(() => {
+              syncWalletToProgress(ev.wallet);
+              syncInventoryOwned(ev.inventory);
+              setCloudReady(true);
+            });
+        } else {
+          syncWalletToProgress(ev.wallet);
+          syncInventoryOwned(ev.inventory);
+          mp.getCandyBalance()
+            .then((res) => {
+              setCandyWallet(res.candyWallet);
+              setChristmasPass(res.passState);
+              setCloudReady(true);
+            })
+            .catch(() => {
+              setCloudReady(true);
+            });
+        }
       } else if (ev.type === 'player:joined') {
         setOnlinePlayers((prev) => {
           const next = [...prev.filter((p) => p.id !== ev.player.id), ev.player];
@@ -560,8 +709,6 @@ export default function App() {
       }
     });
 
-    mp.connect(progressRef.current.playerName);
-
     return () => {
       unsubStatus();
       unsubEvents();
@@ -571,6 +718,117 @@ export default function App() {
       engineRef.current = null;
     };
   }, [pushNotification, syncInventoryOwned, syncWalletToProgress, updateProgress]);
+
+  // Load player's saved Firestore data & authenticate WebSocket when Google + Cookie ready
+  useEffect(() => {
+    const mp = mpRef.current;
+    if (!mp) return;
+
+    setCloudReady(false);
+    profileExistsRef.current = false;
+    lastProfileSigRef.current = '';
+    lastUnitsSigRef.current = new Map();
+    cloudSaveRef.current = null;
+
+    if (!authReady || !firebaseUser || !cookieAccepted) {
+      mp.dispose();
+      setLocalPlayerId(null);
+      return;
+    }
+
+    let cancelled = false;
+    const cached = loadProgress(firebaseUser.uid, firebaseUser.displayName);
+    soundEngine.setMuted(cached.muted);
+    setProgress(cached);
+
+    (async () => {
+      try {
+        const cloudSave = await loadPlayerSaveFromFirestore(firebaseUser.uid);
+        if (cancelled) return;
+        cloudSaveRef.current = cloudSave;
+
+        if (cloudSave) {
+          profileExistsRef.current = true;
+          const nextOwned = createDefaultOwnedUnitsRecord();
+          for (const item of cloudSave.units) {
+            nextOwned[item.unitId] = (nextOwned[item.unitId] || 0) + 1;
+          }
+          const restoredProgress: PlayerProgress = {
+            playerName: cloudSave.playerName,
+            coins: cloudSave.coins,
+            gems: cloudSave.gemsAvailable,
+            ownedUnits: nextOwned,
+            ownedSpells: { ...cloudSave.spells },
+            equippedUnits: cloudSave.equippedUnits,
+            selectedMapId: cloudSave.selectedMapId,
+            bestWave: cloudSave.bestWave,
+            totalWins: cloudSave.totalWins,
+            muted: cloudSave.muted,
+          };
+          soundEngine.setMuted(restoredProgress.muted);
+          setProgress(restoredProgress);
+          saveProgress(restoredProgress, firebaseUser.uid);
+
+          const unitSigs = new Map<string, string>();
+          for (const item of cloudSave.units) {
+            unitSigs.set(item.instanceId, buildUnitSignature(item));
+          }
+          lastUnitsSigRef.current = unitSigs;
+
+          void syncPrivateAccountDoc(firebaseUser, true).catch(() => {});
+          mp.connect(restoredProgress.playerName, () => firebaseUser.getIdToken());
+        } else {
+          mp.connect(cached.playerName, () => firebaseUser.getIdToken());
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setAuthError(err instanceof Error ? err.message : 'Không thể tải dữ liệu người chơi.');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser, cookieAccepted]);
+
+  // Debounced auto-save to Firestore whenever player state changes
+  useEffect(() => {
+    if (!cloudReady || !firebaseUser || !cookieAccepted) return;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    const delayMs = profileExistsRef.current ? 900 : 120;
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      void flushCloudSave();
+    }, delayMs);
+
+    return () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [cloudReady, firebaseUser, cookieAccepted, progress, wallet, inventory, candyWallet, christmasPass, flushCloudSave]);
+
+  // Flush pending cloud save when tab goes hidden or page closes
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') {
+        void flushCloudSave();
+      }
+    };
+    const onBeforeUnload = () => {
+      void flushCloudSave();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [flushCloudSave]);
 
   useEffect(() => {
     if (screen === 'lobby') {
@@ -1131,9 +1389,68 @@ export default function App() {
     }
   };
 
+  const handleGoogleLoginAndAcceptCookies = async () => {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      acceptCookies();
+      setCookieAccepted(true);
+      await signInWithGoogle();
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-blocked') {
+        setAuthError('Trình duyệt đang chặn cửa sổ đăng nhập Google. Hãy bật cho phép Pop-up và thử lại.');
+      } else if (code === 'auth/popup-closed-by-user') {
+        setAuthError('Bạn đã đóng cửa sổ đăng nhập Google.');
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Đăng nhập Google thất bại.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleAcceptCookiesOnly = () => {
+    acceptCookies();
+    setCookieAccepted(true);
+    setAuthError(null);
+    if (firebaseUser && profileExistsRef.current) {
+      void syncPrivateAccountDoc(firebaseUser, true).catch(() => {});
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await flushCloudSave();
+    } catch {
+      // ignore flush error on logout
+    }
+    mpRef.current?.dispose();
+    setAdminSession(null);
+    setShowAdminPanel(false);
+    setCurrentRoom(null);
+    setActiveTrade(null);
+    setIncomingTrade(null);
+    setScreen('lobby');
+    await signOutGoogle();
+  };
+
   return (
     <div className="relative h-dvh w-screen overflow-hidden bg-slate-950">
       <LandscapeGuard />
+
+      <AuthGateOverlay
+        authReady={authReady}
+        user={firebaseUser}
+        cookieAccepted={cookieAccepted}
+        busy={authBusy}
+        error={authError}
+        onGoogleLoginAndAcceptCookies={handleGoogleLoginAndAcceptCookies}
+        onAcceptCookiesOnly={handleAcceptCookiesOnly}
+        onSwitchAccount={() => {
+          void handleSignOut();
+        }}
+      />
 
       {/* Isolated Full-Viewport WebGL Container */}
       <div ref={canvasMountRef} className="fixed inset-0 h-full w-full touch-none" />
@@ -1198,6 +1515,18 @@ export default function App() {
           }}
           onOpenChristmasModal={() => setShowChristmasModal(true)}
           onTeleportZone={(zone) => engineRef.current?.teleportCommanderToZone(zone)}
+          authAccount={
+            firebaseUser
+              ? {
+                  email: firebaseUser.email,
+                  displayName: firebaseUser.displayName,
+                  syncing: cloudSyncing,
+                }
+              : null
+          }
+          onSignOut={() => {
+            void handleSignOut();
+          }}
         />
       ) : (
         <BattleHUD

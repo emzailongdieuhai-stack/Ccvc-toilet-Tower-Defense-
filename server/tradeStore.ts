@@ -239,6 +239,7 @@ export class TradeStore {
   private bannedIps = new Set<string>();
   private matchTickets = new Map<string, MatchTicket>();
   private syncedUnitsOnce = new Set<string>();
+  private hydratedFromCloud = new Set<string>();
 
   // Coin & Gem Random idempotency caches: `${playerId}:${key}` -> response
   private coinRandomCache = new Map<string, CoinRandomResponse>();
@@ -460,6 +461,186 @@ export class TradeStore {
     }
 
     return this.toWalletSnapshot(wallet);
+  }
+
+  public async hydratePlayerFromCloudSave(
+    playerId: string,
+    save: {
+      playerName?: string;
+      coins?: number;
+      gemsAvailable?: number;
+      candyBalance?: number;
+      totalCandyEarned?: number;
+      totalCandySpent?: number;
+      dailyEarned?: number;
+      dailyCheckinClaimed?: boolean;
+      nextUnitIndex?: number;
+      bestWave?: number;
+      christmasBestWave?: number;
+      christmasWins?: number;
+      christmasPassPoints?: number;
+      christmasClaimedTiers?: number[];
+      christmasPurchasedShop?: UnitId[];
+      spells?: Partial<Record<SpellId, number>>;
+      units?: Array<{
+        instanceId: string;
+        unitId: UnitId;
+        unitIndex?: string;
+        unitIndexNum: number;
+        originOwnerId?: string;
+        originIndex?: string;
+        level: number;
+        attackCooldownSec?: number | null;
+        bound?: boolean;
+        acquiredAt?: number;
+      }>;
+    },
+  ): Promise<{
+    wallet: WalletSnapshot;
+    inventory: InventoryItemRecord[];
+    candyWallet: CandyWalletSnapshot;
+    passState: ChristmasPassState;
+    hydrated: boolean;
+  }> {
+    return this.withPlayerLock(playerId, () => {
+      const wallet = this.ensureWallet(playerId);
+      const alreadyActive = this.hydratedFromCloud.has(playerId) || wallet.version > 1;
+      if (alreadyActive) {
+        return {
+          wallet: this.toWalletSnapshot(wallet),
+          inventory: this.getPlayerInventory(playerId, 200),
+          candyWallet: this.toCandyWalletSnapshot(wallet),
+          passState: this.toChristmasPassState(wallet),
+          hydrated: false,
+        };
+      }
+
+      this.hydratedFromCloud.add(playerId);
+      this.syncedUnitsOnce.add(playerId);
+
+      const cleanName = typeof save.playerName === 'string' ? save.playerName.trim().slice(0, 24) : '';
+      if (cleanName) {
+        this.updatePlayerName(playerId, cleanName);
+      }
+
+      const toInt = (v: unknown, min = 0) => Math.max(min, Math.floor(Number(v) || 0));
+      wallet.coins = toInt(save.coins, 0);
+      wallet.gemsAvailable = toInt(save.gemsAvailable, 0);
+      wallet.candy = toInt(save.candyBalance, 0);
+      wallet.totalCandyEarned = toInt(save.totalCandyEarned, 0);
+      wallet.totalCandySpent = toInt(save.totalCandySpent, 0);
+      wallet.dailyEarned = toInt(save.dailyEarned, 0);
+      wallet.dailyCheckinClaimed = Boolean(save.dailyCheckinClaimed);
+      wallet.christmasBestWave = toInt(save.christmasBestWave, 0);
+      wallet.christmasWins = toInt(save.christmasWins, 0);
+      wallet.christmasPassPoints = toInt(save.christmasPassPoints, 0);
+      wallet.christmasClaimedTiers = new Set(
+        Array.isArray(save.christmasClaimedTiers)
+          ? save.christmasClaimedTiers.map((n) => toInt(n, 1)).slice(0, 20)
+          : [],
+      );
+      wallet.christmasPurchasedShop = new Set(
+        Array.isArray(save.christmasPurchasedShop)
+          ? save.christmasPurchasedShop.filter((uid): uid is UnitId => uid in UNITS).slice(0, 20)
+          : [],
+      );
+      wallet.spells = {
+        meteor_strike: toInt(save.spells?.meteor_strike, 0),
+        time_freeze: toInt(save.spells?.time_freeze, 0),
+        cash_boost: toInt(save.spells?.cash_boost, 0),
+        heal_citadel: toInt(save.spells?.heal_citadel, 0),
+      };
+
+      const meta = this.playerMeta.get(playerId);
+      if (meta && typeof save.bestWave === 'number') {
+        meta.bestWave = Math.max(meta.bestWave, toInt(save.bestWave, 0));
+      }
+
+      // Replace freshly-seeded starter items with persisted cloud unit instances
+      const indexSet = this.getOwnerIndexSet(playerId);
+      for (const [iid, it] of Array.from(this.inventory.entries())) {
+        if (it.ownerId === playerId) {
+          this.inventory.delete(iid);
+          this.itemOwnerCache.delete(iid);
+        }
+      }
+      indexSet.clear();
+
+      let maxIndexNum = 0;
+      const savedUnits = Array.isArray(save.units) ? save.units.slice(0, 200) : [];
+      for (const raw of savedUnits) {
+        if (!raw || !(raw.unitId in UNITS)) continue;
+        const unitId = raw.unitId;
+        const def = UNITS[unitId];
+        const instanceId = String(raw.instanceId || '').trim().slice(0, 64);
+        if (!instanceId || this.inventory.has(instanceId)) continue;
+
+        let indexNum = toInt(raw.unitIndexNum, 1);
+        while (indexSet.has(indexNum)) {
+          indexNum += 1;
+        }
+        maxIndexNum = Math.max(maxIndexNum, indexNum);
+
+        const unitMax = getUnitMaxLevel(unitId);
+        const clampedLevel = Math.max(1, Math.min(Math.max(1000, unitMax), toInt(raw.level, 1)));
+        const stats = getUnitStatsAtLevel(unitId, clampedLevel, Math.max(clampedLevel, unitMax));
+        const defaultCd = Number((1 / Math.max(0.05, stats.fireRate)).toFixed(3));
+        const rawCd = Number(raw.attackCooldownSec);
+        const computedCd =
+          Number.isFinite(rawCd) && rawCd > 0 && rawCd <= 3600
+            ? Number(rawCd.toFixed(3))
+            : defaultCd;
+        const computedRate = Number((1 / computedCd).toFixed(2));
+        const unitIndex = formatUnitIndex(indexNum);
+
+        const item: InventoryItemRecord = {
+          instanceId,
+          ownerId: playerId,
+          unitIndex,
+          unitIndexNum: indexNum,
+          originOwnerId: String(raw.originOwnerId || playerId).slice(0, 128) || playerId,
+          originIndex: String(raw.originIndex || unitIndex).slice(0, 16) || unitIndex,
+          unitId,
+          name: def.name,
+          rarity: def.rarity,
+          metaTier: def.metaTier,
+          level: clampedLevel,
+          damage: stats.damage,
+          range: stats.range,
+          attackSpeed: computedRate,
+          attackCooldownSec: computedCd,
+          isCustomAttackSpeed: Math.abs(computedCd - defaultCd) > 0.01,
+          ability: def.ability,
+          quantity: 1,
+          estimatedValue: stats.estimatedValue,
+          bound: Boolean(raw.bound) || !def.isTradeable,
+          status: def.status,
+          eventTag: def.eventTag,
+          lockedByTradeId: null,
+          acquiredAt: toInt(raw.acquiredAt, 0) || Date.now(),
+          expiresAt: null,
+        };
+
+        this.inventory.set(instanceId, item);
+        indexSet.add(indexNum);
+        this.itemOwnerCache.set(instanceId, playerId);
+      }
+
+      wallet.nextUnitIndex = Math.max(toInt(save.nextUnitIndex, 1), maxIndexNum + 1);
+      if (indexSet.size === 0) {
+        this.seedStarterInventory(playerId);
+      }
+      wallet.version += 1;
+      this.assertAntiDupeInvariant(playerId);
+
+      return {
+        wallet: this.toWalletSnapshot(wallet),
+        inventory: this.getPlayerInventory(playerId, 200),
+        candyWallet: this.toCandyWalletSnapshot(wallet),
+        passState: this.toChristmasPassState(wallet),
+        hydrated: true,
+      };
+    });
   }
 
   public isPlayerOrIpBanned(playerId: string, ip?: string): { banned: boolean; reason: string | null } {
@@ -2579,6 +2760,82 @@ export class TradeStore {
         expiresAt: session.expiresAt,
       },
     };
+  }
+
+  public grantEmailAdminSession(
+    playerId: string,
+    email: string,
+    ip = 'unknown',
+    device = 'unknown',
+  ): AdminSessionInfo {
+    const now = Date.now();
+    for (const [token, existing] of this.adminSessions.entries()) {
+      if (existing.playerId === playerId) {
+        this.adminSessions.delete(token);
+      }
+    }
+
+    const meta = this.playerMeta.get(playerId);
+    if (meta) {
+      meta.role = 'SUPER_ADMIN';
+      if (ip !== 'unknown') meta.ip = ip;
+      if (device !== 'unknown') meta.device = device;
+    }
+
+    const adminToken = `adm_${crypto.randomBytes(24).toString('hex')}`;
+    const session: InternalAdminSession = {
+      adminToken,
+      playerId,
+      playerName: this.playerNames.get(playerId) || playerId,
+      role: 'SUPER_ADMIN',
+      ip,
+      device,
+      activatedAt: now,
+      expiresAt: now + 2 * 60 * 60 * 1000,
+    };
+    this.adminSessions.set(adminToken, session);
+
+    this.pushAuditLog({
+      category: 'ADMIN',
+      playerId,
+      action: 'ADMIN_PANEL_ACTIVATED',
+      unitInstanceId: null,
+      unitIndex: null,
+      unitId: null,
+      unitName: null,
+      eventTag: null,
+      gemsDelta: 0,
+      balanceBefore: null,
+      balanceAfter: null,
+      reason: `Tự động mở Admin Panel theo email xác thực (${email})`,
+      metadata: {
+        email,
+        ip,
+        device: device.slice(0, 100),
+        activatedAt: now,
+      },
+    });
+
+    return {
+      adminToken: session.adminToken,
+      playerId: session.playerId,
+      playerName: session.playerName,
+      role: session.role,
+      activatedAt: session.activatedAt,
+      expiresAt: session.expiresAt,
+    };
+  }
+
+  public revokeAdminSessionsForPlayer(playerId: string): void {
+    for (const [token, existing] of this.adminSessions.entries()) {
+      if (existing.playerId === playerId) {
+        this.adminSessions.delete(token);
+      }
+    }
+    const meta = this.playerMeta.get(playerId);
+    if (meta && meta.role !== 'PLAYER') {
+      meta.role = 'PLAYER';
+    }
   }
 
   public verifyAdminToken(playerId: string, adminToken: string): InternalAdminSession {

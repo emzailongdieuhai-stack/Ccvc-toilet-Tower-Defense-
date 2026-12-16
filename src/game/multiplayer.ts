@@ -48,6 +48,7 @@ export type ServerEvent =
       wallet: WalletSnapshot;
       inventory: InventoryItemRecord[];
       unreadMailCount?: number;
+      adminSession?: AdminSessionInfo | null;
       players: OnlinePlayerSummary[];
       rooms: OnlineRoomSummary[];
       chatHistory: ChatMessage[];
@@ -88,7 +89,8 @@ export type ServerEvent =
   | { type: 'mail:received'; mail: MailRecord }
   | { type: 'leaderboard:updated'; seasonId: string; entries: LeaderboardEntry[] }
   | { type: 'player:moderated'; playerId: string; action: 'kick' | 'ban' | 'unban'; reason: string }
-  | { type: 'admin:add_money'; playerId: string; amount: number; reason: string };
+  | { type: 'admin:add_money'; playerId: string; amount: number; reason: string }
+  | { type: 'auth:error'; error: string };
 
 export class MultiplayerClient {
   private ws: WebSocket | null = null;
@@ -104,10 +106,14 @@ export class MultiplayerClient {
   public playerColor = '#38bdf8';
   public connected = false;
   private pendingName = '';
+  private idTokenProvider: (() => Promise<string | null>) | null = null;
   private lastMoveSentAt = 0;
 
-  public connect(playerName: string) {
+  public connect(playerName: string, idTokenProvider?: () => Promise<string | null>) {
     this.pendingName = playerName;
+    if (idTokenProvider) {
+      this.idTokenProvider = idTokenProvider;
+    }
     this.closedByUser = false;
     this.openSocket();
   }
@@ -123,11 +129,18 @@ export class MultiplayerClient {
       const ws = new WebSocket(url);
       this.ws = ws;
 
-      ws.onopen = () => {
-        this.connected = true;
-        this.emitStatus(true);
-        if (this.pendingName) {
-          this.send({ type: 'player:hello', name: this.pendingName });
+      ws.onopen = async () => {
+        try {
+          const idToken = this.idTokenProvider ? await this.idTokenProvider() : null;
+          if (!idToken || ws.readyState !== WebSocket.OPEN) {
+            ws.close(1008, 'Missing Google auth token');
+            return;
+          }
+          this.connected = true;
+          this.emitStatus(true);
+          this.send({ type: 'player:auth', idToken, name: this.pendingName });
+        } catch {
+          ws.close(1008, 'Auth token fetch failed');
         }
       };
 
@@ -137,7 +150,7 @@ export class MultiplayerClient {
           if (ev.type === 'welcome') {
             this.playerId = ev.playerId;
             this.sessionToken = ev.sessionToken;
-            this.adminToken = null;
+            this.adminToken = ev.adminSession?.adminToken ?? null;
             this.playerColor = ev.color;
           } else if (ev.type === 'admin:unlocked') {
             this.adminToken = ev.session.adminToken;
@@ -154,7 +167,7 @@ export class MultiplayerClient {
         this.adminToken = null;
         this.emitStatus(false);
         this.ws = null;
-        if (!this.closedByUser) {
+        if (!this.closedByUser && this.idTokenProvider) {
           clearTimeout(this.reconnectTimer);
           this.reconnectTimer = window.setTimeout(() => this.openSocket(), 2500);
         }
@@ -212,6 +225,37 @@ export class MultiplayerClient {
       inventory: InventoryItemRecord[];
       totalUnits: number;
     }>('/api/wallet');
+  }
+
+  public hydratePlayerState(payload: {
+    playerName: string;
+    coins: number;
+    gemsAvailable: number;
+    candyBalance: number;
+    totalCandyEarned: number;
+    totalCandySpent: number;
+    dailyEarned: number;
+    dailyCheckinClaimed: boolean;
+    nextUnitIndex: number;
+    bestWave: number;
+    christmasBestWave: number;
+    christmasWins: number;
+    christmasPassPoints: number;
+    christmasClaimedTiers: number[];
+    christmasPurchasedShop: UnitId[];
+    spells: Record<SpellId, number>;
+    units: InventoryItemRecord[];
+  }) {
+    return this.apiRequest<{
+      wallet: WalletSnapshot;
+      inventory: InventoryItemRecord[];
+      candyWallet: CandyWalletSnapshot;
+      passState: ChristmasPassState;
+      hydrated: boolean;
+    }>('/api/player/hydrate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   }
 
   public syncInitialUnits(ownedUnits: Record<UnitId, number>) {

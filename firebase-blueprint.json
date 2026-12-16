@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "PlayerProfile",
+      "description": "Persistent progression, currencies, equipped squad, spells, and Christmas event state for a signed-in player.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player.",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Commander display name shown in lobby and leaderboard.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "coins": {
+          "type": "integer",
+          "description": "Current Coins balance."
+        },
+        "gemsAvailable": {
+          "type": "integer",
+          "description": "Available Gems balance."
+        },
+        "candyBalance": {
+          "type": "integer",
+          "description": "Available Christmas Candy balance."
+        },
+        "totalCandyEarned": {
+          "type": "integer",
+          "description": "Lifetime Christmas Candy earned."
+        },
+        "totalCandySpent": {
+          "type": "integer",
+          "description": "Lifetime Christmas Candy spent."
+        },
+        "dailyEarned": {
+          "type": "integer",
+          "description": "Daily Gems earned toward daily cap."
+        },
+        "dailyCheckinClaimed": {
+          "type": "boolean",
+          "description": "Whether daily Gems check-in has been claimed."
+        },
+        "nextUnitIndex": {
+          "type": "integer",
+          "description": "Next sequential unit index (#001, #002...)."
+        },
+        "bestWave": {
+          "type": "integer",
+          "description": "Highest wave reached."
+        },
+        "christmasBestWave": {
+          "type": "integer",
+          "description": "Highest wave reached in Christmas Wonderland."
+        },
+        "christmasWins": {
+          "type": "integer",
+          "description": "Total victories in Christmas Wonderland."
+        },
+        "totalWins": {
+          "type": "integer",
+          "description": "Total victories across all maps."
+        },
+        "selectedMapId": {
+          "type": "string",
+          "description": "Currently selected map identifier.",
+          "enum": ["city_avenue", "reactor_yard", "hell_abyss", "christmas_wonderland"]
+        },
+        "equippedUnits": {
+          "type": "array",
+          "description": "Equipped squad unit IDs (1 to 5 slots)."
+        },
+        "spells": {
+          "type": "object",
+          "description": "Owned battle spell counts (meteor_strike, time_freeze, cash_boost, heal_citadel)."
+        },
+        "christmasPassPoints": {
+          "type": "integer",
+          "description": "Accumulated Christmas Pass points."
+        },
+        "christmasClaimedTiers": {
+          "type": "array",
+          "description": "Claimed Christmas Pass tier numbers."
+        },
+        "christmasPurchasedShop": {
+          "type": "array",
+          "description": "Purchased Christmas Shop unit IDs."
+        },
+        "muted": {
+          "type": "boolean",
+          "description": "Audio mute preference."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last saved."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "playerName",
+        "coins",
+        "gemsAvailable",
+        "candyBalance",
+        "totalCandyEarned",
+        "totalCandySpent",
+        "dailyEarned",
+        "dailyCheckinClaimed",
+        "nextUnitIndex",
+        "bestWave",
+        "christmasBestWave",
+        "christmasWins",
+        "totalWins",
+        "selectedMapId",
+        "equippedUnits",
+        "spells",
+        "christmasPassPoints",
+        "christmasClaimedTiers",
+        "christmasPurchasedShop",
+        "muted",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerPrivateAccount": {
+      "title": "PlayerPrivateAccount",
+      "description": "Private PII and cookie/session consent metadata isolated from public player data.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player.",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google account email address.",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Google profile display name.",
+          "maxLength": 80
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Google profile avatar URL.",
+          "maxLength": 320
+        },
+        "cookieConsentAccepted": {
+          "type": "boolean",
+          "description": "Whether the player accepted persistent cookies and auto-login."
+        },
+        "cookieConsentAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cookie consent was recorded."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest Google sign-in or session restore."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial account creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "email",
+        "displayName",
+        "photoUrl",
+        "cookieConsentAccepted",
+        "cookieConsentAt",
+        "lastLoginAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerUnitInstance": {
+      "title": "PlayerUnitInstance",
+      "description": "Indexed unit instance owned by a player in their inventory.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player.",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "instanceId": {
+          "type": "string",
+          "description": "Unique unit instance ID.",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitId": {
+          "type": "string",
+          "description": "Catalog unit definition ID.",
+          "minLength": 2,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_]+$"
+        },
+        "unitIndex": {
+          "type": "string",
+          "description": "Formatted sequential index (#001).",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^#[0-9]+$"
+        },
+        "unitIndexNum": {
+          "type": "integer",
+          "description": "Numeric sequential index."
+        },
+        "originOwnerId": {
+          "type": "string",
+          "description": "Original minter player ID.",
+          "minLength": 2,
+          "maxLength": 128
+        },
+        "originIndex": {
+          "type": "string",
+          "description": "Original sequential index.",
+          "minLength": 2,
+          "maxLength": 16
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current upgraded level of this unit instance."
+        },
+        "attackCooldownSec": {
+          "type": "number",
+          "description": "Attack cooldown in seconds."
+        },
+        "bound": {
+          "type": "boolean",
+          "description": "Whether this unit is account-bound and untradeable."
+        },
+        "acquiredAt": {
+          "type": "integer",
+          "description": "Epoch millisecond timestamp when acquired."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "instanceId",
+        "unitId",
+        "unitIndex",
+        "unitIndexNum",
+        "originOwnerId",
+        "originIndex",
+        "level",
+        "attackCooldownSec",
+        "bound",
+        "acquiredAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin role marker document.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["SUPER_ADMIN"]
+        }
+      },
+      "required": ["uid", "role"]
+    }
+  },
+  "firestore": {
+    "/players/{playerId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Per-player persistent game profile and progression state keyed by Firebase UID."
+    },
+    "/players/{playerId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PlayerPrivateAccount" },
+      "description": "Isolated PII & cookie consent metadata for the player."
+    },
+    "/players/{playerId}/units/{instanceId}": {
+      "schema": { "$ref": "#/entities/PlayerUnitInstance" },
+      "description": "Subcollection of owned indexed unit instances per player."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted admin registry."
+    }
+  }
+}

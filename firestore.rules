@@ -1,0 +1,282 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'emzailongdieuhai@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isPlayerParentOwner(playerId) {
+      return exists(/databases/$(database)/documents/players/$(playerId)) &&
+        get(/databases/$(database)/documents/players/$(playerId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isValidMapId(mapId) {
+      return mapId is string && mapId in ['city_avenue', 'reactor_yard', 'hell_abyss', 'christmas_wonderland'];
+    }
+
+    function isValidSpells(spells) {
+      return spells is map &&
+        spells.keys().hasAll(['meteor_strike', 'time_freeze', 'cash_boost', 'heal_citadel']) &&
+        spells.keys().hasOnly(['meteor_strike', 'time_freeze', 'cash_boost', 'heal_citadel']) &&
+        spells.meteor_strike is int && spells.meteor_strike >= 0 && spells.meteor_strike <= 999999 &&
+        spells.time_freeze is int && spells.time_freeze >= 0 && spells.time_freeze <= 999999 &&
+        spells.cash_boost is int && spells.cash_boost >= 0 && spells.cash_boost <= 999999 &&
+        spells.heal_citadel is int && spells.heal_citadel >= 0 && spells.heal_citadel <= 999999;
+    }
+
+    function isValidPlayerProfile(data, playerId) {
+      return data.keys().hasAll([
+          'ownerUid', 'playerName', 'coins', 'gemsAvailable',
+          'candyBalance', 'totalCandyEarned', 'totalCandySpent',
+          'dailyEarned', 'dailyCheckinClaimed', 'nextUnitIndex',
+          'bestWave', 'christmasBestWave', 'christmasWins', 'totalWins',
+          'selectedMapId', 'equippedUnits', 'spells',
+          'christmasPassPoints', 'christmasClaimedTiers', 'christmasPurchasedShop',
+          'muted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'playerName', 'coins', 'gemsAvailable',
+          'candyBalance', 'totalCandyEarned', 'totalCandySpent',
+          'dailyEarned', 'dailyCheckinClaimed', 'nextUnitIndex',
+          'bestWave', 'christmasBestWave', 'christmasWins', 'totalWins',
+          'selectedMapId', 'equippedUnits', 'spells',
+          'christmasPassPoints', 'christmasClaimedTiers', 'christmasPurchasedShop',
+          'muted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 6 &&
+        data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerUid == playerId &&
+        data.playerName is string &&
+        data.playerName.size() >= 1 &&
+        data.playerName.size() <= 24 &&
+        data.coins is int && data.coins >= 0 &&
+        data.gemsAvailable is int && data.gemsAvailable >= 0 &&
+        data.candyBalance is int && data.candyBalance >= 0 &&
+        data.totalCandyEarned is int && data.totalCandyEarned >= 0 &&
+        data.totalCandySpent is int && data.totalCandySpent >= 0 &&
+        data.dailyEarned is int && data.dailyEarned >= 0 &&
+        data.dailyCheckinClaimed is bool &&
+        data.nextUnitIndex is int && data.nextUnitIndex >= 1 &&
+        data.bestWave is int && data.bestWave >= 0 &&
+        data.christmasBestWave is int && data.christmasBestWave >= 0 &&
+        data.christmasWins is int && data.christmasWins >= 0 &&
+        data.totalWins is int && data.totalWins >= 0 &&
+        isValidMapId(data.selectedMapId) &&
+        data.equippedUnits is list &&
+        data.equippedUnits.size() >= 1 &&
+        data.equippedUnits.size() <= 5 &&
+        data.equippedUnits[0] is string &&
+        data.equippedUnits[0].size() >= 2 &&
+        data.equippedUnits[0].size() <= 48 &&
+        isValidSpells(data.spells) &&
+        data.christmasPassPoints is int && data.christmasPassPoints >= 0 &&
+        data.christmasClaimedTiers is list &&
+        data.christmasClaimedTiers.size() <= 20 &&
+        (data.christmasClaimedTiers.size() == 0 || data.christmasClaimedTiers[0] is int) &&
+        data.christmasPurchasedShop is list &&
+        data.christmasPurchasedShop.size() <= 20 &&
+        (data.christmasPurchasedShop.size() == 0 || (
+          data.christmasPurchasedShop[0] is string &&
+          data.christmasPurchasedShop[0].size() >= 2 &&
+          data.christmasPurchasedShop[0].size() <= 48
+        )) &&
+        data.muted is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerProfileCreate(data, playerId) {
+      return isValidPlayerProfile(data, playerId) &&
+        data.ownerUid == request.auth.uid &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPlayerProfileUpdate(data, prev, playerId) {
+      return isValidPlayerProfile(data, playerId) &&
+        data.ownerUid == prev.ownerUid &&
+        data.createdAt == prev.createdAt &&
+        data.updatedAt == request.time &&
+        (
+          isAdmin() ||
+          data.diff(prev).affectedKeys().hasOnly([
+            'playerName', 'coins', 'gemsAvailable',
+            'candyBalance', 'totalCandyEarned', 'totalCandySpent',
+            'dailyEarned', 'dailyCheckinClaimed', 'nextUnitIndex',
+            'bestWave', 'christmasBestWave', 'christmasWins', 'totalWins',
+            'selectedMapId', 'equippedUnits', 'spells',
+            'christmasPassPoints', 'christmasClaimedTiers', 'christmasPurchasedShop',
+            'muted', 'updatedAt'
+          ])
+        );
+    }
+
+    function isValidPrivateAccount(data, playerId) {
+      return data.keys().hasAll([
+          'ownerUid', 'email', 'displayName', 'photoUrl',
+          'cookieConsentAccepted', 'cookieConsentAt', 'lastLoginAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'email', 'displayName', 'photoUrl',
+          'cookieConsentAccepted', 'cookieConsentAt', 'lastLoginAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 6 &&
+        data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerUid == playerId &&
+        data.email is string && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() <= 80 &&
+        data.photoUrl is string && data.photoUrl.size() <= 320 &&
+        data.cookieConsentAccepted is bool &&
+        data.cookieConsentAt is timestamp &&
+        data.lastLoginAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateAccountCreate(data, playerId) {
+      return isValidPrivateAccount(data, playerId) &&
+        data.ownerUid == request.auth.uid &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidPrivateAccountUpdate(data, prev, playerId) {
+      return isValidPrivateAccount(data, playerId) &&
+        data.ownerUid == prev.ownerUid &&
+        data.createdAt == prev.createdAt &&
+        data.updatedAt == request.time &&
+        data.diff(prev).affectedKeys().hasOnly([
+          'email', 'displayName', 'photoUrl',
+          'cookieConsentAccepted', 'cookieConsentAt', 'lastLoginAt', 'updatedAt'
+        ]);
+    }
+
+    function isValidUnitInstance(data, playerId, instanceId) {
+      return data.keys().hasAll([
+          'ownerUid', 'instanceId', 'unitId', 'unitIndex', 'unitIndexNum',
+          'originOwnerId', 'originIndex', 'level', 'attackCooldownSec',
+          'bound', 'acquiredAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'instanceId', 'unitId', 'unitIndex', 'unitIndexNum',
+          'originOwnerId', 'originIndex', 'level', 'attackCooldownSec',
+          'bound', 'acquiredAt', 'updatedAt'
+        ]) &&
+        data.ownerUid is string &&
+        data.ownerUid.size() >= 6 &&
+        data.ownerUid.size() <= 128 &&
+        data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerUid == playerId &&
+        data.instanceId is string &&
+        data.instanceId.size() >= 3 &&
+        data.instanceId.size() <= 64 &&
+        data.instanceId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.instanceId == instanceId &&
+        data.unitId is string &&
+        data.unitId.size() >= 2 &&
+        data.unitId.size() <= 48 &&
+        data.unitId.matches('^[a-zA-Z0-9_]+$') &&
+        data.unitIndex is string &&
+        data.unitIndex.size() >= 2 &&
+        data.unitIndex.size() <= 16 &&
+        data.unitIndex.matches('^#[0-9]+$') &&
+        data.unitIndexNum is int && data.unitIndexNum >= 1 &&
+        data.originOwnerId is string && data.originOwnerId.size() >= 2 && data.originOwnerId.size() <= 128 &&
+        data.originIndex is string && data.originIndex.size() >= 2 && data.originIndex.size() <= 16 &&
+        data.level is int && data.level >= 1 && data.level <= 1000 &&
+        data.attackCooldownSec is number && data.attackCooldownSec > 0 && data.attackCooldownSec <= 3600 &&
+        data.bound is bool &&
+        data.acquiredAt is int && data.acquiredAt >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUnitInstanceCreate(data, playerId, instanceId) {
+      return isValidUnitInstance(data, playerId, instanceId) &&
+        data.ownerUid == request.auth.uid &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidUnitInstanceUpdate(data, prev, playerId, instanceId) {
+      return isValidUnitInstance(data, playerId, instanceId) &&
+        data.ownerUid == prev.ownerUid &&
+        data.instanceId == prev.instanceId &&
+        data.originOwnerId == prev.originOwnerId &&
+        data.originIndex == prev.originIndex &&
+        data.updatedAt == request.time &&
+        data.diff(prev).affectedKeys().hasOnly([
+          'level', 'attackCooldownSec', 'bound', 'unitIndex', 'unitIndexNum', 'updatedAt'
+        ]);
+    }
+
+    // --- Collection Rules ---
+
+    match /players/{playerId} {
+      allow get: if isSignedIn() && isValidId(playerId) && (isOwner(playerId) || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser() && isValidId(playerId) && isOwner(playerId) && isValidPlayerProfileCreate(incoming(), playerId);
+      allow update: if isVerifiedUser() && isValidId(playerId) && (isOwner(playerId) || isAdmin()) && isValidPlayerProfileUpdate(incoming(), existing(), playerId);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(playerId) && docId == 'account' && (isOwner(playerId) || isAdmin()) && isPlayerParentOwner(playerId);
+        allow list: if isSignedIn() && isValidId(playerId) && existing().ownerUid == request.auth.uid && isPlayerParentOwner(playerId);
+        allow create: if isVerifiedUser() && isValidId(playerId) && docId == 'account' && isOwner(playerId) && isPlayerParentOwner(playerId) && isValidPrivateAccountCreate(incoming(), playerId);
+        allow update: if isVerifiedUser() && isValidId(playerId) && docId == 'account' && isOwner(playerId) && isPlayerParentOwner(playerId) && isValidPrivateAccountUpdate(incoming(), existing(), playerId);
+        allow delete: if false;
+      }
+
+      match /units/{instanceId} {
+        allow get: if isSignedIn() && isValidId(playerId) && isValidId(instanceId) && (isOwner(playerId) || isAdmin()) && isPlayerParentOwner(playerId);
+        allow list: if isSignedIn() && isValidId(playerId) && (existing().ownerUid == request.auth.uid || isAdmin()) && isPlayerParentOwner(playerId);
+        allow create: if isVerifiedUser() && isValidId(playerId) && isValidId(instanceId) && isOwner(playerId) && isPlayerParentOwner(playerId) && isValidUnitInstanceCreate(incoming(), playerId, instanceId);
+        allow update: if isVerifiedUser() && isValidId(playerId) && isValidId(instanceId) && isOwner(playerId) && isPlayerParentOwner(playerId) && isValidUnitInstanceUpdate(incoming(), existing(), playerId, instanceId);
+        allow delete: if isVerifiedUser() && isValidId(playerId) && isValidId(instanceId) && isOwner(playerId) && isPlayerParentOwner(playerId);
+      }
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && isOwner(adminId);
+      allow list, create, update, delete: if false;
+    }
+  }
+}

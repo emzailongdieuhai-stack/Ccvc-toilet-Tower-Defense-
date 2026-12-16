@@ -112,6 +112,8 @@ interface LobbyOverlayProps {
   onOpenAdminPanel: () => void;
   onOpenChristmasModal: () => void;
   onTeleportZone: (target: LobbyTeleportTarget) => void;
+  authAccount?: { email: string | null; displayName: string | null; syncing: boolean } | null;
+  onSignOut?: () => void;
 }
 
 type LobbyPanel = 'none' | 'gacha' | 'equip' | 'online' | 'trade' | 'chat';
@@ -204,6 +206,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onOpenAdminPanel,
   onOpenChristmasModal,
   onTeleportZone,
+  authAccount,
+  onSignOut,
 }) => {
   const [activePanel, setActivePanel] = useState<LobbyPanel>('none');
   const [showUpdateLog, setShowUpdateLog] = useState(false);
@@ -1487,6 +1491,32 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                   <span>Camera</span>
                 </button>
               </div>
+
+              {/* Google Account & Cloud Save */}
+              {authAccount && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-2.5">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-extrabold text-emerald-300">
+                      {authAccount.syncing ? 'Đang đồng bộ dữ liệu...' : 'Đã lưu tự động qua Google & Cookie'}
+                    </div>
+                    <div className="truncate text-xs font-bold text-white">
+                      {authAccount.email || authAccount.displayName || 'Tài khoản Google'}
+                    </div>
+                  </div>
+                  {onSignOut && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSettings(false);
+                        onSignOut();
+                      }}
+                      className="flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black text-rose-200 hover:bg-rose-500/25"
+                    >
+                      <LogOut className="h-3.5 w-3.5" /> Đăng xuất
+                    </button>
+                  )}
+                </div>
+              )}
 
               {/* Quick Teleport Zones */}
               <div className="rounded-xl border border-slate-800 bg-slate-950 p-2.5">
