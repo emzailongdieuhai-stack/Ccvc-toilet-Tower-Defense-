@@ -51,3 +51,181 @@
      0px    2px   0 #020617;
 }
 
+.gui-halftone {
+  background-color: #070a10;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.085) 1.4px, transparent 1.4px);
+  background-size: 7px 7px;
+}
+
+.gui-ribbon-halftone {
+  background-image:
+    radial-gradient(rgba(124, 45, 18, 0.24) 1.4px, transparent 1.4px),
+    linear-gradient(90deg, #ea580c 0%, #f59e0b 52%, #facc15 100%);
+  background-size: 6px 6px, 100% 100%;
+}
+
+.gui-panel-frame {
+  background-color: #070a10;
+  border: 2.5px solid #fbbf24;
+  box-shadow:
+    0 0 28px rgba(245, 158, 11, 0.55),
+    0 0 8px rgba(251, 191, 36, 0.55),
+    inset 0 0 20px rgba(0, 0, 0, 0.85);
+}
+
+.gui-tile-amber {
+  border-color: #f59e0b;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.55), inset 0 0 8px rgba(245, 158, 11, 0.16);
+}
+
+.gui-tile-sky {
+  border-color: #38bdf8;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.55), inset 0 0 8px rgba(56, 189, 248, 0.16);
+}
+
+.gui-tile-emerald {
+  border-color: #22c55e;
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.55), inset 0 0 8px rgba(34, 197, 94, 0.16);
+}
+
+.gui-tile-orange {
+  border-color: #f97316;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.55), inset 0 0 8px rgba(249, 115, 22, 0.16);
+}
+
+.gui-tile-purple {
+  border-color: #d946ef;
+  box-shadow: 0 0 12px rgba(217, 70, 239, 0.55), inset 0 0 8px rgba(217, 70, 239, 0.16);
+}
+
+.gui-tile-cyan {
+  border-color: #2dd4bf;
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.55), inset 0 0 8px rgba(45, 212, 191, 0.16);
+}
+
+.gui-tile-rose {
+  border-color: #fb7185;
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.55), inset 0 0 8px rgba(244, 63, 94, 0.16);
+}
+
+.gui-card-rainbow {
+  background: linear-gradient(135deg, #ec4899, #eab308, #22c55e, #06b6d4, #a855f7, #f97316);
+  box-shadow: 0 0 14px rgba(236, 72, 153, 0.42), 0 0 14px rgba(56, 189, 248, 0.35);
+}
+
+.gui-card-gold {
+  border-color: #fbbf24;
+  box-shadow: 0 0 13px rgba(251, 191, 36, 0.52);
+}
+
+.gui-card-purple {
+  border-color: #c084fc;
+  box-shadow: 0 0 13px rgba(192, 132, 252, 0.52);
+}
+
+.gui-card-sky {
+  border-color: #38bdf8;
+  box-shadow: 0 0 13px rgba(56, 189, 248, 0.5);
+}
+
+.gui-card-rose {
+  border-color: #fb7185;
+  box-shadow: 0 0 13px rgba(251, 113, 133, 0.5);
+}
+
+.gui-card-emerald {
+  border-color: #34d399;
+  box-shadow: 0 0 13px rgba(52, 211, 153, 0.48);
+}
+
+.gui-card-slate {
+  border-color: #64748b;
+  box-shadow: 0 0 8px rgba(100, 116, 139, 0.32);
+}
+
+/* Roblox-style Studded Admin Panel Textures */
+.gui-stud-pattern {
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.16) 22%, transparent 22%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.16) 22%, transparent 22%),
+    linear-gradient(to right, rgba(0, 0, 0, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.gui-stud-header {
+  background-color: #f59e0b;
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.18) 20%, transparent 20%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.15) 20%, transparent 20%),
+    linear-gradient(90deg, #fde047 0%, #f59e0b 48%, #ea580c 100%);
+  background-size: 16px 16px, 16px 16px, 100% 100%;
+}
+
+.gui-stud-btn-blue {
+  background-color: #0ea5e9;
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.18) 20%, transparent 20%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.16) 20%, transparent 20%),
+    linear-gradient(180deg, #38bdf8 0%, #0284c7 100%);
+  background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+
+.gui-stud-btn-orange {
+  background-color: #f97316;
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.18) 20%, transparent 20%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.18) 20%, transparent 20%),
+    linear-gradient(180deg, #fb923c 0%, #dc2626 100%);
+  background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+
+.gui-stud-btn-purple {
+  background-color: #9333ea;
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.18) 20%, transparent 20%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.18) 20%, transparent 20%),
+    linear-gradient(180deg, #c084fc 0%, #7e22ce 100%);
+  background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+
+.gui-stud-btn-gold {
+  background-color: #eab308;
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.2) 20%, transparent 20%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.16) 20%, transparent 20%),
+    linear-gradient(180deg, #fde047 0%, #ca8a04 100%);
+  background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+
+.gui-stud-btn-cyan {
+  background-color: #06b6d4;
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.2) 20%, transparent 20%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.16) 20%, transparent 20%),
+    linear-gradient(180deg, #22d3ee 0%, #0e7490 100%);
+  background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+
+.gui-stud-btn-emerald {
+  background-color: #10b981;
+  background-image:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.2) 20%, transparent 20%),
+    linear-gradient(315deg, rgba(0, 0, 0, 0.16) 20%, transparent 20%),
+    linear-gradient(180deg, #34d399 0%, #047857 100%);
+  background-size: 14px 14px, 14px 14px, 100% 100%;
+}
+
+/* Keep lobby neon docks compact on short landscape mobile viewports */
+@media (max-height: 520px) {
+  .gui-dock-tile {
+    width: 2.35rem !important;
+    height: 2.35rem !important;
+  }
+  .gui-dock-tile-label {
+    font-size: 8px !important;
+  }
+}
+
+
+

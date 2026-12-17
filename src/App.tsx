@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { Gem, Layers, Mail, ShieldAlert, X } from 'lucide-react';
+import { Gem, Layers, Mail, Megaphone, ShieldAlert, X } from 'lucide-react';
 import { AdminPanelModal } from './components/AdminPanelModal';
 import { AuthGateOverlay } from './components/AuthGateOverlay';
 import { BattleHUD } from './components/BattleHUD';
@@ -30,6 +30,7 @@ import {
 import { getDefaultProgress, hasMeaningfulProgress, loadProgress, saveProgress } from './game/storage';
 import { ThreeEngine } from './game/ThreeEngine';
 import {
+  ActiveWeatherState,
   AdminSessionInfo,
   AppNotification,
   BattleSnapshot,
@@ -39,6 +40,8 @@ import {
   ChristmasPassState,
   GachaResultItem,
   GameScreen,
+  GlobalAnnouncement,
+  GlobalAnnouncementTheme,
   InventoryItemRecord,
   LobbyZoneId,
   MapConfig,
@@ -195,6 +198,8 @@ export default function App() {
   const [gachaBusy, setGachaBusy] = useState(false);
   const [gachaError, setGachaError] = useState<string | null>(null);
   const [moderationNotice, setModerationNotice] = useState<string | null>(null);
+  const [activeWeather, setActiveWeather] = useState<ActiveWeatherState | null>(null);
+  const [globalAnnouncement, setGlobalAnnouncement] = useState<GlobalAnnouncement | null>(null);
 
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -470,6 +475,18 @@ export default function App() {
       },
       onLobbyZoneChange: (zone) => setActiveLobbyZone(zone),
       onLocalMove: (x, z, yaw) => mp.sendMove(x, z, yaw),
+      onWeatherBossDefeated: (weatherEventId) => {
+        mp.claimWeatherBossReward(weatherEventId)
+          .then((res) => {
+            syncWalletToProgress(res.wallet);
+            pushNotification(
+              'gems',
+              `Hạ gục ${res.bossName}!`,
+              `+${res.coinsAwarded.toLocaleString('vi-VN')} Coin & +${res.gemsAwarded.toLocaleString('vi-VN')} Gems (${res.weatherName})`,
+            );
+          })
+          .catch(() => {});
+      },
       onOnlineAction: {
         unitPlace: (unit) => mp.sendUnitPlace(unit),
         unitUpgrade: (uid, level, totalInvested) => mp.sendUnitUpgrade(uid, level, totalInvested),
@@ -502,6 +519,9 @@ export default function App() {
         setOnlineRooms(ev.rooms);
         setChatMessages(ev.chatHistory);
         setUnreadMailCount(ev.unreadMailCount || 0);
+        setActiveWeather(ev.activeWeather ?? null);
+        setGlobalAnnouncement(ev.activeAnnouncement ?? null);
+        engine.setWorldWeather(ev.activeWeather ?? null);
         engine.syncRemotePlayers(ev.players, ev.playerId);
 
         const hydrateSource: CloudPlayerSave | null = cloudReadyRef.current
@@ -778,6 +798,22 @@ export default function App() {
             ? 'Có phần thưởng đính kèm! Mở Hộp Thư để nhận.'
             : ev.mail.body,
         );
+      } else if (ev.type === 'weather:updated') {
+        setActiveWeather(ev.weather);
+        engine.setWorldWeather(ev.weather);
+        if (ev.weather) {
+          pushNotification(
+            'info',
+            `Thời tiết: ${ev.weather.def.name}`,
+            (ev.weather.def.spawnsBossHp ?? 0) > 0
+              ? 'Boss 50M HP xuất hiện trong trận! Hạ gục để nhận +50,000 Coin & +1,000 Gems.'
+              : ev.weather.def.description,
+          );
+        } else {
+          pushNotification('info', 'Thời tiết đã kết thúc', 'Bầu trời trở lại trạng thái bình thường.');
+        }
+      } else if (ev.type === 'announcement:global') {
+        setGlobalAnnouncement(ev.announcement);
       } else if (ev.type === 'player:moderated') {
         if (ev.playerId === mp.playerId && (ev.action === 'kick' || ev.action === 'ban')) {
           mp.clearAdminToken();
@@ -799,6 +835,25 @@ export default function App() {
       engineRef.current = null;
     };
   }, [buildLiveCloudSavePayload, pushNotification, syncInventoryOwned, syncWalletToProgress, updateProgress]);
+
+  // Keep engine synced & auto-expire server Weather / Global Announcement timers
+  useEffect(() => {
+    engineRef.current?.setWorldWeather(activeWeather);
+  }, [activeWeather]);
+
+  useEffect(() => {
+    if (!activeWeather && !globalAnnouncement) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      if (activeWeather && activeWeather.expiresAt <= now) {
+        setActiveWeather(null);
+      }
+      if (globalAnnouncement && globalAnnouncement.expiresAt <= now) {
+        setGlobalAnnouncement(null);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [activeWeather, globalAnnouncement]);
 
   // Load player's saved Firestore data & authenticate WebSocket when Google + Cookie ready
   useEffect(() => {
@@ -1064,6 +1119,15 @@ export default function App() {
         };
       }
       return { ...prev, equippedUnits: [...prev.equippedUnits, unitId] };
+    });
+  };
+
+  const handleSetEquippedUnits = (unitIds: UnitId[]) => {
+    updateProgress((prev) => {
+      const next = unitIds
+        .filter((id) => (prev.ownedUnits[id] || 0) > 0)
+        .slice(0, MAX_EQUIP_SLOTS);
+      return { ...prev, equippedUnits: next };
     });
   };
 
@@ -1559,10 +1623,12 @@ export default function App() {
           adminSession={adminSession}
           candyBalance={candyWallet.candyBalance}
           bgmEnabled={bgmEnabled}
+          activeWeather={activeWeather}
           onCloseGachaResults={() => setGachaResults(null)}
           onRollGacha={handleRollGacha}
           onRollGemGacha={handleRollGemGacha}
           onToggleEquip={handleToggleEquip}
+          onSetEquippedUnits={handleSetEquippedUnits}
           onSelectMap={handleSelectMap}
           onToggleEndlessMode={() => setEndlessMode((v) => !v)}
           onStartSoloBattle={handleStartSoloBattle}
@@ -1617,6 +1683,7 @@ export default function App() {
           wallet={wallet}
           muted={progress.muted}
           adminSession={adminSession}
+          activeWeather={activeWeather}
           onOpenAdminPanel={() => {
             if (adminSession) setShowAdminPanel(true);
           }}
@@ -1795,7 +1862,55 @@ export default function App() {
           onResetLeaderboardSeason={(seasonName) =>
             mpRef.current!.adminResetLeaderboardSeason(seasonName)
           }
+          activeWeather={activeWeather}
+          activeAnnouncement={globalAnnouncement}
+          onSetWeather={(weatherId, durationMinutes, durationSeconds) =>
+            mpRef.current!.adminSetWeather(weatherId, durationMinutes, durationSeconds)
+          }
+          onClearWeather={() => mpRef.current!.adminClearWeather()}
+          onSendAnnouncement={(payload) => mpRef.current!.adminSendAnnouncement(payload)}
+          onClearAnnouncement={() => mpRef.current!.adminClearAnnouncement()}
         />
+      )}
+
+      {/* Server-Wide Global Announcement Banner */}
+      {globalAnnouncement && (
+        <div className="pointer-events-none fixed top-2.5 left-1/2 z-40 w-[min(92vw,540px)] -translate-x-1/2 px-2">
+          <div
+            className={`pointer-events-auto flex items-start gap-2.5 rounded-2xl border-2 px-3.5 py-2 shadow-2xl backdrop-blur-md ${
+              globalAnnouncement.theme === 'rose'
+                ? 'border-rose-400 bg-rose-950/92 text-rose-100 shadow-[0_0_24px_rgba(244,63,94,0.45)]'
+                : globalAnnouncement.theme === 'sky'
+                  ? 'border-sky-400 bg-sky-950/92 text-sky-100 shadow-[0_0_24px_rgba(56,189,248,0.45)]'
+                  : globalAnnouncement.theme === 'fuchsia'
+                    ? 'border-fuchsia-400 bg-fuchsia-950/92 text-fuchsia-100 shadow-[0_0_24px_rgba(217,70,239,0.45)]'
+                    : globalAnnouncement.theme === 'emerald'
+                      ? 'border-emerald-400 bg-emerald-950/92 text-emerald-100 shadow-[0_0_24px_rgba(16,185,129,0.45)]'
+                      : 'border-amber-400 bg-slate-950/95 text-amber-100 shadow-[0_0_24px_rgba(245,158,11,0.5)]'
+            }`}
+          >
+            <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wide">
+                <span className="truncate">{globalAnnouncement.title}</span>
+                <span className="rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold text-white/80">
+                  {globalAnnouncement.senderName}
+                </span>
+              </div>
+              <div className="mt-0.5 text-xs font-bold leading-snug text-white">
+                {globalAnnouncement.message}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setGlobalAnnouncement(null)}
+              aria-label="Đóng thông báo"
+              className="shrink-0 rounded-lg p-0.5 text-white/75 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Moderation Notice Overlay (Kick / Ban) */}
@@ -1818,7 +1933,7 @@ export default function App() {
 
       {/* Acquisition & Gems Toast Notifications */}
       {notifications.length > 0 && (
-        <div className="pointer-events-none fixed top-14 right-3 z-50 flex w-72 flex-col gap-1.5">
+        <div className="pointer-events-none fixed top-2 left-1/2 z-50 flex w-72 -translate-x-1/2 flex-col gap-1.5">
           {notifications.map((n) => (
             <div
               key={n.id}

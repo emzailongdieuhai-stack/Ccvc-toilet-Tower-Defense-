@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
   Candy,
+  Clock,
+  CloudLightning,
   Coins,
   Crosshair,
   DollarSign,
@@ -29,8 +31,15 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { formatCompactDamage, RARITY_META, SPELL_LIST, UNITS } from '../game/catalog';
 import {
+  formatCompactDamage,
+  formatRemainingDuration,
+  RARITY_META,
+  SPELL_LIST,
+  UNITS,
+} from '../game/catalog';
+import {
+  ActiveWeatherState,
   AdminSessionInfo,
   BattleSnapshot,
   SPEED_MULTIPLIERS,
@@ -49,6 +58,7 @@ interface BattleHUDProps {
   wallet: WalletSnapshot;
   muted: boolean;
   adminSession?: AdminSessionInfo | null;
+  activeWeather?: ActiveWeatherState | null;
   onOpenAdminPanel?: () => void;
   onStartWave: () => void;
   onToggleAutoWave: () => void;
@@ -90,6 +100,7 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
   wallet,
   muted,
   adminSession,
+  activeWeather,
   onOpenAdminPanel,
   onStartWave,
   onToggleAutoWave,
@@ -111,6 +122,16 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
   onRestartBattle,
   onReturnToLobby,
 }) => {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!activeWeather) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [activeWeather]);
+
   const formatCash = (val: number) =>
     val >= 1_000_000 ? formatCompactDamage(val) : val.toLocaleString('vi-VN');
   const hpPct = Math.max(0, Math.min(100, (snapshot.baseHp / snapshot.maxBaseHp) * 100));
@@ -363,6 +384,37 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
               <div className="mt-1 text-center text-[10px] font-black tracking-wide text-amber-300 uppercase">
                 {snapshot.activeBoss.abilityBanner}
               </div>
+            )}
+          </div>
+        )}
+
+        {activeWeather && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5 rounded-xl border border-cyan-400/60 bg-slate-950/90 px-2.5 py-1 text-[10px] font-black text-cyan-100 shadow-lg">
+            <CloudLightning className="h-3.5 w-3.5 text-cyan-300" />
+            <span>{activeWeather.def.name}</span>
+            <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/20 px-1.5 py-0.5 font-mono-num text-[9px] text-emerald-300">
+              <Clock className="h-2.5 w-2.5" />
+              Còn {formatRemainingDuration(activeWeather.expiresAt, nowMs)}
+            </span>
+            {activeWeather.def.battleDamageMultiplier !== 1 && (
+              <span className="rounded bg-rose-500/20 px-1 py-0.5 font-mono-num text-[9px] text-rose-200">
+                ST x{activeWeather.def.battleDamageMultiplier}
+              </span>
+            )}
+            {activeWeather.def.battleCdMultiplier !== 1 && (
+              <span className="rounded bg-sky-500/20 px-1 py-0.5 font-mono-num text-[9px] text-sky-200">
+                Tốc x{activeWeather.def.battleCdMultiplier}
+              </span>
+            )}
+            {activeWeather.def.coinRewardMultiplier > 1 && (
+              <span className="rounded bg-amber-500/20 px-1 py-0.5 font-mono-num text-[9px] text-amber-300">
+                Xu x{activeWeather.def.coinRewardMultiplier}
+              </span>
+            )}
+            {(activeWeather.def.spawnsBossHp ?? 0) > 0 && (
+              <span className="rounded bg-amber-400/25 px-1.5 py-0.5 text-[9px] text-amber-200">
+                Boss 50M HP: +50K Coin &amp; +1K Gems
+              </span>
             )}
           </div>
         )}

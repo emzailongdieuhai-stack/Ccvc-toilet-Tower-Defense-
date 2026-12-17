@@ -209,7 +209,8 @@ export type EnemyType =
   | 'caroler_trio'
   | 'xmas_jetpack_trio'
   | 'frost_toilet'
-  | 'frost_skull_boss';
+  | 'frost_skull_boss'
+  | 'weather_boss_50m';
 
 export type TargetMode = 'first' | 'strongest' | 'closest';
 
@@ -730,6 +731,7 @@ export interface CoinRandomResponse {
   balanceBefore: number;
   balanceAfter: number;
   deduplicated: boolean;
+  luckMultiplier?: number;
 }
 
 export interface GemRandomPoolEntry {
@@ -747,6 +749,7 @@ export interface GemRandomResponse {
   balanceBefore: number;
   balanceAfter: number;
   deduplicated: boolean;
+  luckMultiplier?: number;
 }
 
 // --- Admin System ---
@@ -848,6 +851,7 @@ export interface ChristmasRollResponse {
   balanceBefore: number;
   balanceAfter: number;
   deduplicated: boolean;
+  luckMultiplier?: number;
 }
 
 export interface ChristmasPassTier {
@@ -874,4 +878,65 @@ export interface ChristmasLeaderboardEntry {
   achievedAt: number;
 }
 
+// --- Weather & Global Announcement System ---
 
+export type WeatherId =
+  | 'sunny_clover'
+  | 'aurora_luck'
+  | 'starfall_meteor'
+  | 'crimson_moon'
+  | 'chronos_wind'
+  | 'crystal_rain'
+  | 'arctic_blizzard'
+  | 'void_rift'
+  | 'golden_monsoon'
+  | 'thunder_overdrive'
+  | 'cyber_glitch_storm'
+  | 'emerald_blessing'
+  | 'cosmic_eclipse_boss'
+  | 'doomsday_storm_boss';
+
+export type WeatherParticleStyle = 'snow' | 'rain' | 'embers' | 'stardust' | 'void';
+
+export interface WeatherDef {
+  id: WeatherId;
+  name: string;
+  badge: string;
+  description: string;
+  accentColor: string;
+  skyColor: number;
+  fogColor: number;
+  particleColor: number;
+  particleStyle: WeatherParticleStyle;
+  gachaLuckMultiplier: number;
+  battleDamageMultiplier: number;
+  battleCdMultiplier: number;
+  coinRewardMultiplier: number;
+  candyRewardMultiplier: number;
+  enemySlowFactor: number;
+  spawnsBossHp: number | null;
+  bossName: string | null;
+  bossRewardCoins: number;
+  bossRewardGems: number;
+}
+
+export interface ActiveWeatherState {
+  eventId: string;
+  weatherId: WeatherId;
+  activatedBy: string;
+  activatedAt: number;
+  expiresAt: number;
+  def: WeatherDef;
+}
+
+export type GlobalAnnouncementTheme = 'gold' | 'rose' | 'sky' | 'fuchsia' | 'emerald';
+
+export interface GlobalAnnouncement {
+  id: string;
+  title: string;
+  message: string;
+  senderName: string;
+  theme: GlobalAnnouncementTheme;
+  createdAt: number;
+  expiresAt: number;
+}

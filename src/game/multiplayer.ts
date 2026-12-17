@@ -1,4 +1,5 @@
 import {
+  ActiveWeatherState,
   AdminPlayerOverview,
   AdminSessionInfo,
   AuditLogCategory,
@@ -14,6 +15,8 @@ import {
   ChristmasRollResponse,
   CoinRandomResponse,
   GemRandomResponse,
+  GlobalAnnouncement,
+  GlobalAnnouncementTheme,
   InventoryItemRecord,
   LeaderboardEntry,
   LeaderboardResponse,
@@ -39,6 +42,7 @@ import {
   WalletSnapshot,
   WealthLeaderboardCategory,
   WealthLeaderboardResponse,
+  WeatherId,
 } from './types';
 
 export type ServerEvent =
@@ -51,6 +55,8 @@ export type ServerEvent =
       inventory: InventoryItemRecord[];
       unreadMailCount?: number;
       adminSession?: AdminSessionInfo | null;
+      activeWeather?: ActiveWeatherState | null;
+      activeAnnouncement?: GlobalAnnouncement | null;
       players: OnlinePlayerSummary[];
       rooms: OnlineRoomSummary[];
       chatHistory: ChatMessage[];
@@ -92,6 +98,8 @@ export type ServerEvent =
   | { type: 'leaderboard:updated'; seasonId: string; entries: LeaderboardEntry[] }
   | { type: 'player:moderated'; playerId: string; action: 'kick' | 'ban' | 'unban'; reason: string }
   | { type: 'admin:add_money'; playerId: string; amount: number; reason: string }
+  | { type: 'weather:updated'; weather: ActiveWeatherState | null }
+  | { type: 'announcement:global'; announcement: GlobalAnnouncement | null }
   | { type: 'auth:error'; error: string };
 
 export class MultiplayerClient {
@@ -766,6 +774,57 @@ export class MultiplayerClient {
     }>('/api/admin/leaderboard/reset-season', {
       method: 'POST',
       body: JSON.stringify({ seasonName }),
+    });
+  }
+
+  public adminSetWeather(weatherId: WeatherId, durationMinutes = 15, durationSeconds?: number) {
+    return this.adminApiRequest<{ weather: ActiveWeatherState }>('/api/admin/weather', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'set',
+        weatherId,
+        durationMinutes,
+        ...(durationSeconds !== undefined ? { durationSeconds } : {}),
+      }),
+    });
+  }
+
+  public adminClearWeather() {
+    return this.adminApiRequest<{ weather: null }>('/api/admin/weather', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'clear' }),
+    });
+  }
+
+  public adminSendAnnouncement(payload: {
+    title: string;
+    message: string;
+    theme: GlobalAnnouncementTheme;
+    durationSeconds: number;
+  }) {
+    return this.adminApiRequest<{ announcement: GlobalAnnouncement }>('/api/admin/announcement', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'send', ...payload }),
+    });
+  }
+
+  public adminClearAnnouncement() {
+    return this.adminApiRequest<{ announcement: null }>('/api/admin/announcement', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'clear' }),
+    });
+  }
+
+  public claimWeatherBossReward(weatherEventId: string) {
+    return this.apiRequest<{
+      coinsAwarded: number;
+      gemsAwarded: number;
+      bossName: string;
+      weatherName: string;
+      wallet: WalletSnapshot;
+    }>('/api/gameplay/weather-boss-kill', {
+      method: 'POST',
+      body: JSON.stringify({ weatherEventId }),
     });
   }
 

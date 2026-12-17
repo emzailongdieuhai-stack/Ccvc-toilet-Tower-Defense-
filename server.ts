@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocket, WebSocketServer } from 'ws';
 import { getUnitMaxLevel } from './src/game/catalog';
-import { MailUnitAttachment, MapConfig, SpeedMultiplier, SpellId, UnitId } from './src/game/types';
+import { GlobalAnnouncementTheme, MailUnitAttachment, MapConfig, SpeedMultiplier, SpellId, UnitId } from './src/game/types';
 import { verifyFirebaseIdToken } from './server/firebaseAuth';
 import { TradeError, TradeStore, TradeStoreEvent } from './server/tradeStore';
 
@@ -390,6 +390,25 @@ async function startServer() {
         won,
         waveReached,
         unbankedCoins,
+      );
+      res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.get('/api/world/status', requireAuth, (_req: AuthedRequest, res: Response) => {
+    res.json({
+      weather: tradeStore.getActiveWeather(),
+      announcement: tradeStore.getActiveAnnouncement(),
+    });
+  });
+
+  app.post('/api/gameplay/weather-boss-kill', requireAuth, async (req: AuthedRequest, res: Response) => {
+    try {
+      const result = await tradeStore.claimWeatherBossReward(
+        req.playerId!,
+        String(req.body?.weatherEventId || ''),
       );
       res.json(result);
     } catch (err) {
@@ -795,6 +814,45 @@ async function startServer() {
       const newSeasonName = typeof req.body?.seasonName === 'string' ? req.body.seasonName : undefined;
       const result = tradeStore.adminResetLeaderboardSeason(req.playerId!, newSeasonName);
       res.json(result);
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/api/admin/weather', requireAuth, requireAdminSession, (req: AuthedRequest, res: Response) => {
+    try {
+      const action = String(req.body?.action || 'set');
+      if (action === 'clear' || !req.body?.weatherId) {
+        tradeStore.adminClearWeather(req.playerId!);
+        res.json({ weather: null });
+        return;
+      }
+      const weather = tradeStore.adminSetWeather(req.playerId!, {
+        weatherId: String(req.body.weatherId),
+        durationMinutes: req.body?.durationMinutes !== undefined ? Number(req.body.durationMinutes) : 15,
+        durationSeconds: req.body?.durationSeconds !== undefined ? Number(req.body.durationSeconds) : undefined,
+      });
+      res.json({ weather });
+    } catch (err) {
+      handleApiError(res, err);
+    }
+  });
+
+  app.post('/api/admin/announcement', requireAuth, requireAdminSession, (req: AuthedRequest, res: Response) => {
+    try {
+      const action = String(req.body?.action || 'send');
+      if (action === 'clear') {
+        tradeStore.adminClearAnnouncement(req.playerId!);
+        res.json({ announcement: null });
+        return;
+      }
+      const announcement = tradeStore.adminSendAnnouncement(req.playerId!, {
+        title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+        message: String(req.body?.message || ''),
+        theme: (typeof req.body?.theme === 'string' ? req.body.theme : 'gold') as GlobalAnnouncementTheme,
+        durationSeconds: req.body?.durationSeconds !== undefined ? Number(req.body.durationSeconds) : 30,
+      });
+      res.json({ announcement });
     } catch (err) {
       handleApiError(res, err);
     }
@@ -1218,6 +1276,8 @@ async function startServer() {
             inventory,
             unreadMailCount: mailbox.unreadCount,
             adminSession,
+            activeWeather: tradeStore.getActiveWeather(),
+            activeAnnouncement: tradeStore.getActiveAnnouncement(),
             players: serializeAllPlayers(),
             rooms: serializeAllRooms(),
             chatHistory: chatHistory.slice(-20),

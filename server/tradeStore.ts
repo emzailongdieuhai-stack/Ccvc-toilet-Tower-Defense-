@@ -16,6 +16,7 @@ import {
   getUnitMaxLevel,
   getUnitStatsAtLevel,
   getUnitUpgradeGemCost,
+  getWeatherDef,
   HELL_MAP_WIN_GEMS,
   MAX_UNIT_LEVEL,
   RARITY_META,
@@ -27,6 +28,7 @@ import {
   UNITS,
 } from '../src/game/catalog';
 import {
+  ActiveWeatherState,
   AdminPlayerOverview,
   AdminSessionInfo,
   AuditLogCategory,
@@ -42,6 +44,8 @@ import {
   CoinRandomResponse,
   GachaResultItem,
   GemRandomResponse,
+  GlobalAnnouncement,
+  GlobalAnnouncementTheme,
   InventoryItemRecord,
   LeaderboardEntry,
   LeaderboardResponse,
@@ -67,6 +71,8 @@ import {
   WealthLeaderboardCategory,
   WealthLeaderboardEntry,
   WealthLeaderboardResponse,
+  WeatherDef,
+  WeatherId,
 } from '../src/game/types';
 
 export const TRADE_CONFIG = {
@@ -94,7 +100,9 @@ export type TradeStoreEvent = {
     | { type: 'mail:received'; mail: MailRecord }
     | { type: 'leaderboard:updated'; seasonId: string; entries: LeaderboardEntry[] }
     | { type: 'player:moderated'; playerId: string; action: 'kick' | 'ban' | 'unban'; reason: string }
-    | { type: 'admin:add_money'; playerId: string; amount: number; reason: string };
+    | { type: 'admin:add_money'; playerId: string; amount: number; reason: string }
+    | { type: 'weather:updated'; weather: ActiveWeatherState | null }
+    | { type: 'announcement:global'; announcement: GlobalAnnouncement | null };
 };
 
 interface InternalWallet {
@@ -276,6 +284,12 @@ export class TradeStore {
   private currentSeasonName = 'Mùa 1 — Khởi Nguyên Endless';
   private currentLeaderboard = new Map<string, InternalLeaderboardRecord>();
   private archivedSeasons: ArchivedSeason[] = [];
+
+  // Server-wide Weather & Global Announcement state
+  private activeWeather: ActiveWeatherState | null = null;
+  private recentBossWeathers = new Map<string, WeatherDef>();
+  private weatherBossClaims = new Map<string, Set<string>>();
+  private activeAnnouncement: GlobalAnnouncement | null = null;
 
   // Secondary Anti-Dupe Invariant Caches (cross-checked against primary inventory Map)
   private ownerIndexCache = new Map<string, Set<number>>();
@@ -901,10 +915,11 @@ export class TradeStore {
         }
         wallet.version += 1;
 
+        const luckMultiplier = this.getActiveWeatherLuckMultiplier();
         const results: GachaResultItem[] = [];
         const createdItems: InventoryItemRecord[] = [];
         for (let i = 0; i < count; i++) {
-          const rolledId = rollGachaUnit();
+          const rolledId = rollGachaUnit(Math.random, luckMultiplier);
           const wasOwned = ownedBefore.has(rolledId);
           ownedBefore.add(rolledId);
           const item = this.mintUnitForPlayer(
@@ -939,8 +954,8 @@ export class TradeStore {
           coinsDelta: coinDelta,
           balanceBefore,
           balanceAfter: wallet.coins,
-          reason: `Quay Random x${count} (-${cost} Xu, khóa ${cleanKey.slice(0, 12)})`,
-          metadata: { count, cost, idempotencyKey: cleanKey },
+          reason: `Quay Random x${count} (-${cost} Xu, luck x${luckMultiplier}, khóa ${cleanKey.slice(0, 12)})`,
+          metadata: { count, cost, luckMultiplier, idempotencyKey: cleanKey },
         });
 
         const wSnap = this.toWalletSnapshot(wallet);
@@ -953,6 +968,7 @@ export class TradeStore {
           cost,
           balanceBefore,
           balanceAfter: wallet.coins,
+          luckMultiplier,
           deduplicated: false,
         };
 
@@ -1056,10 +1072,11 @@ export class TradeStore {
         }
         wallet.version += 1;
 
+        const luckMultiplier = this.getActiveWeatherLuckMultiplier();
         const results: GachaResultItem[] = [];
         const createdItems: InventoryItemRecord[] = [];
         for (let i = 0; i < count; i++) {
-          const rolledId = rollGemRandomUnit();
+          const rolledId = rollGemRandomUnit(Math.random, luckMultiplier);
           const wasOwned = ownedBefore.has(rolledId);
           ownedBefore.add(rolledId);
           const item = this.mintUnitForPlayer(
@@ -1094,8 +1111,8 @@ export class TradeStore {
           coinsDelta: 0,
           balanceBefore,
           balanceAfter: wallet.gemsAvailable,
-          reason: `Quay Random Gems x${count} (-${cost} Gems, khóa ${cleanKey.slice(0, 12)})`,
-          metadata: { count, cost, idempotencyKey: cleanKey },
+          reason: `Quay Random Gems x${count} (-${cost} Gems, luck x${luckMultiplier}, khóa ${cleanKey.slice(0, 12)})`,
+          metadata: { count, cost, luckMultiplier, idempotencyKey: cleanKey },
         });
 
         const wSnap = this.toWalletSnapshot(wallet);
@@ -1108,6 +1125,7 @@ export class TradeStore {
           cost,
           balanceBefore,
           balanceAfter: wallet.gemsAvailable,
+          luckMultiplier,
           deduplicated: false,
         };
 
@@ -1674,7 +1692,9 @@ export class TradeStore {
         }
       }
 
-      const totalCoins = safeWaveCoins + milestoneCoins;
+      const coinMult = this.getActiveWeatherCoinMultiplier();
+      const boostedSafeWaveCoins = Math.round(safeWaveCoins * coinMult);
+      const totalCoins = boostedSafeWaveCoins + milestoneCoins;
       if (totalCoins > 0) {
         const coinBefore = wallet.coins;
         wallet.coins += totalCoins;
@@ -1810,7 +1830,8 @@ export class TradeStore {
       let coinsAwarded = 0;
       let candyAwarded = 0;
 
-      const cleanCoins = Math.min(2500, Math.max(0, Math.floor(Number(unbankedCoins) || 0)));
+      const coinMult = this.getActiveWeatherCoinMultiplier();
+      const cleanCoins = Math.round(Math.min(2500, Math.max(0, Math.floor(Number(unbankedCoins) || 0))) * coinMult);
       if (cleanCoins > 0) {
         const cBefore = wallet.coins;
         wallet.coins += cleanCoins;
@@ -1864,9 +1885,10 @@ export class TradeStore {
       if (ticket.mapId === 'christmas_wonderland') {
         const clampedWave = Math.max(0, Math.min(CHRISTMAS_TOTAL_WAVES, cleanWave));
         const isVictory = won && clampedWave >= CHRISTMAS_TOTAL_WAVES;
-        candyAwarded = isVictory
+        const baseCandyAwarded = isVictory
           ? CHRISTMAS_WIN_CANDY
           : Math.min(490, clampedWave * CHRISTMAS_PARTIAL_CANDY_PER_WAVE);
+        candyAwarded = Math.round(baseCandyAwarded * this.getActiveWeatherCandyMultiplier());
 
         if (isVictory) {
           wallet.christmasWins += 1;
@@ -2265,12 +2287,13 @@ export class TradeStore {
         wallet.christmasUpdatedAt = Date.now();
         wallet.version += 1;
 
+        const luckMultiplier = this.getActiveWeatherLuckMultiplier();
         const results: GachaResultItem[] = [];
         const createdItems: InventoryItemRecord[] = [];
         const now = Date.now();
 
         for (let i = 0; i < count; i++) {
-          const rolledId = rollChristmasCrateUnit(crateType);
+          const rolledId = rollChristmasCrateUnit(crateType, Math.random, luckMultiplier);
           const wasOwned = ownedBefore.has(rolledId);
           ownedBefore.add(rolledId);
           const item = this.mintUnitForPlayer(
@@ -2330,8 +2353,8 @@ export class TradeStore {
           gemsDelta: 0,
           balanceBefore,
           balanceAfter: wallet.candy,
-          reason: `Quay ${crate.name} x${count} (-${costCandy} Candy)`,
-          metadata: { crateType, count, costCandy, requestId: cleanReqId },
+          reason: `Quay ${crate.name} x${count} (-${costCandy} Candy, luck x${luckMultiplier})`,
+          metadata: { crateType, count, costCandy, luckMultiplier, requestId: cleanReqId },
         });
 
         const wSnap = this.toWalletSnapshot(wallet);
@@ -2350,6 +2373,7 @@ export class TradeStore {
           costCandy,
           balanceBefore,
           balanceAfter: wallet.candy,
+          luckMultiplier,
           deduplicated: false,
         };
 
@@ -4891,5 +4915,296 @@ export class TradeStore {
     return (
       this.history.find((rec) => rec.playerId === playerId && rec.tradeId === tradeId) || null
     );
+  }
+
+  // --- World Weather & Global Announcement System ---
+
+  public getActiveWeather(): ActiveWeatherState | null {
+    if (!this.activeWeather) return null;
+    if (this.activeWeather.expiresAt && Date.now() > this.activeWeather.expiresAt) {
+      this.activeWeather = null;
+      return null;
+    }
+    return this.activeWeather;
+  }
+
+  public getActiveWeatherLuckMultiplier(): number {
+    return this.getActiveWeather()?.def.gachaLuckMultiplier ?? 1;
+  }
+
+  public getActiveWeatherCoinMultiplier(): number {
+    return this.getActiveWeather()?.def.coinRewardMultiplier ?? 1;
+  }
+
+  public getActiveWeatherCandyMultiplier(): number {
+    return this.getActiveWeather()?.def.candyRewardMultiplier ?? 1;
+  }
+
+  public adminSetWeather(
+    adminId: string,
+    opts: { weatherId: string; durationMinutes?: number; durationSeconds?: number },
+  ): ActiveWeatherState {
+    const def = getWeatherDef(opts.weatherId as WeatherId);
+    if (!def) {
+      throw new TradeError('Loại thời tiết không hợp lệ.', 400, 'INVALID_WEATHER');
+    }
+    const rawSecs =
+      opts.durationSeconds !== undefined && Number.isFinite(Number(opts.durationSeconds))
+        ? Number(opts.durationSeconds)
+        : Number(opts.durationMinutes ?? 15) * 60;
+    const safeSecs = Number.isFinite(rawSecs) ? Math.max(10, Math.min(14_400, Math.round(rawSecs))) : 900;
+    const durationLabel =
+      safeSecs < 60
+        ? `${safeSecs} giây`
+        : safeSecs % 60 === 0
+          ? `${safeSecs / 60} phút`
+          : `${Math.floor(safeSecs / 60)}p ${safeSecs % 60}s`;
+    const now = Date.now();
+    const state: ActiveWeatherState = {
+      eventId: `wthr_${crypto.randomBytes(6).toString('hex')}`,
+      weatherId: def.id,
+      def,
+      activatedBy: this.playerNames.get(adminId) || adminId,
+      activatedAt: now,
+      expiresAt: now + safeSecs * 1000,
+    };
+    this.activeWeather = state;
+    if (def.spawnsBossHp) {
+      this.recentBossWeathers.set(state.eventId, def);
+      if (this.recentBossWeathers.size > 50) {
+        const firstKey = this.recentBossWeathers.keys().next().value;
+        if (firstKey) this.recentBossWeathers.delete(firstKey);
+      }
+    }
+
+    this.pushAuditLog({
+      category: 'ADMIN',
+      playerId: adminId,
+      action: 'ADMIN_WEATHER_SET',
+      unitInstanceId: null,
+      unitIndex: null,
+      unitId: null,
+      unitName: def.name,
+      eventTag: 'Weather',
+      gemsDelta: 0,
+      balanceBefore: null,
+      balanceAfter: null,
+      reason: `[Admin ${adminId}] Kích hoạt thời tiết "${def.name}" (${durationLabel}${def.spawnsBossHp ? ' · Boss 50M HP' : ''})`,
+      metadata: {
+        weatherId: def.id,
+        durationSeconds: safeSecs,
+        durationMinutes: Number((safeSecs / 60).toFixed(2)),
+        eventId: state.eventId,
+      },
+    });
+
+    this.emitEvents([{ targetPlayerIds: 'ALL', event: { type: 'weather:updated', weather: state } }]);
+    return state;
+  }
+
+  public adminClearWeather(adminId: string): void {
+    const prevName = this.activeWeather?.def.name || 'Không có';
+    this.activeWeather = null;
+
+    this.pushAuditLog({
+      category: 'ADMIN',
+      playerId: adminId,
+      action: 'ADMIN_WEATHER_CLEAR',
+      unitInstanceId: null,
+      unitIndex: null,
+      unitId: null,
+      unitName: prevName,
+      eventTag: 'Weather',
+      gemsDelta: 0,
+      balanceBefore: null,
+      balanceAfter: null,
+      reason: `[Admin ${adminId}] Tắt thời tiết hiện tại (${prevName})`,
+    });
+
+    this.emitEvents([{ targetPlayerIds: 'ALL', event: { type: 'weather:updated', weather: null } }]);
+  }
+
+  public getActiveAnnouncement(): GlobalAnnouncement | null {
+    if (!this.activeAnnouncement) return null;
+    if (this.activeAnnouncement.expiresAt && Date.now() > this.activeAnnouncement.expiresAt) {
+      this.activeAnnouncement = null;
+      return null;
+    }
+    return this.activeAnnouncement;
+  }
+
+  public adminSendAnnouncement(
+    adminId: string,
+    opts: {
+      title?: string;
+      message: string;
+      theme?: GlobalAnnouncementTheme;
+      durationSeconds?: number;
+    },
+  ): GlobalAnnouncement {
+    const cleanMessage = String(opts.message || '').trim().slice(0, 320);
+    if (!cleanMessage) {
+      throw new TradeError('Nội dung Global Announcement không được để trống.', 400, 'INVALID_ANNOUNCEMENT');
+    }
+    const cleanTitle = String(opts.title || 'THÔNG BÁO TOÀN SERVER').trim().slice(0, 80) || 'THÔNG BÁO TOÀN SERVER';
+    const rawTheme = String(opts.theme || 'gold');
+    const theme: GlobalAnnouncementTheme =
+      rawTheme === 'rose' || rawTheme === 'sky' || rawTheme === 'fuchsia' || rawTheme === 'emerald'
+        ? rawTheme
+        : 'gold';
+    const rawSecs = Number(opts.durationSeconds ?? 30);
+    const safeSecs = Number.isFinite(rawSecs) ? Math.max(5, Math.min(600, Math.round(rawSecs))) : 30;
+    const now = Date.now();
+
+    const announcement: GlobalAnnouncement = {
+      id: `ann_${crypto.randomBytes(6).toString('hex')}`,
+      title: cleanTitle,
+      message: cleanMessage,
+      theme,
+      senderName: this.playerNames.get(adminId) || 'Admin',
+      createdAt: now,
+      expiresAt: now + safeSecs * 1000,
+    };
+    this.activeAnnouncement = announcement;
+
+    this.pushAuditLog({
+      category: 'ADMIN',
+      playerId: adminId,
+      action: 'ADMIN_GLOBAL_ANNOUNCEMENT',
+      unitInstanceId: null,
+      unitIndex: null,
+      unitId: null,
+      unitName: cleanTitle,
+      eventTag: 'Announcement',
+      gemsDelta: 0,
+      balanceBefore: null,
+      balanceAfter: null,
+      reason: `[Admin ${adminId}] Global Message "${cleanTitle}": ${cleanMessage}`,
+      metadata: { theme, durationSeconds: safeSecs, id: announcement.id },
+    });
+
+    this.emitEvents([{ targetPlayerIds: 'ALL', event: { type: 'announcement:global', announcement } }]);
+    return announcement;
+  }
+
+  public adminClearAnnouncement(adminId: string): void {
+    this.activeAnnouncement = null;
+
+    this.pushAuditLog({
+      category: 'ADMIN',
+      playerId: adminId,
+      action: 'ADMIN_GLOBAL_ANNOUNCEMENT_CLEAR',
+      unitInstanceId: null,
+      unitIndex: null,
+      unitId: null,
+      unitName: null,
+      eventTag: 'Announcement',
+      gemsDelta: 0,
+      balanceBefore: null,
+      balanceAfter: null,
+      reason: `[Admin ${adminId}] Gỡ Global Announcement`,
+    });
+
+    this.emitEvents([{ targetPlayerIds: 'ALL', event: { type: 'announcement:global', announcement: null } }]);
+  }
+
+  public async claimWeatherBossReward(
+    playerId: string,
+    weatherEventId: string,
+  ): Promise<{
+    coinsAwarded: number;
+    gemsAwarded: number;
+    bossName: string;
+    weatherName: string;
+    wallet: WalletSnapshot;
+  }> {
+    const cleanEventId = String(weatherEventId || '').trim();
+    if (!cleanEventId || cleanEventId.length < 4 || cleanEventId.length > 64) {
+      throw new TradeError('Mã sự kiện Boss Thời Tiết không hợp lệ.', 400, 'INVALID_WEATHER_EVENT');
+    }
+
+    const active = this.getActiveWeather();
+    const def =
+      (active?.eventId === cleanEventId ? active.def : null) ??
+      this.recentBossWeathers.get(cleanEventId) ??
+      null;
+
+    if (!def || !def.spawnsBossHp) {
+      throw new TradeError('Sự kiện Boss Thời Tiết không tồn tại hoặc không có Boss.', 404, 'WEATHER_BOSS_NOT_FOUND');
+    }
+
+    return this.withPlayerLock(playerId, () => {
+      let claimed = this.weatherBossClaims.get(playerId);
+      if (claimed?.has(cleanEventId)) {
+        throw new TradeError(
+          'Bạn đã nhận thưởng tiêu diệt Boss 50M HP cho sự kiện thời tiết này rồi.',
+          409,
+          'WEATHER_BOSS_ALREADY_CLAIMED',
+        );
+      }
+
+      const wallet = this.ensureWallet(playerId);
+      const coinsAwarded = Math.max(0, def.bossRewardCoins);
+      const gemsAwarded = Math.max(0, def.bossRewardGems);
+
+      const coinsBefore = wallet.coins;
+      const gemsBefore = wallet.gemsAvailable;
+      wallet.coins += coinsAwarded;
+      wallet.gemsAvailable += gemsAwarded;
+      wallet.version += 1;
+
+      if (!claimed) {
+        claimed = new Set<string>();
+        this.weatherBossClaims.set(playerId, claimed);
+      }
+      claimed.add(cleanEventId);
+
+      const bossName = def.bossName || 'Boss Thời Tiết 50M HP';
+      this.pushAuditLog({
+        category: 'COINS',
+        playerId,
+        action: 'WEATHER_BOSS_COINS',
+        unitInstanceId: null,
+        unitIndex: null,
+        unitId: null,
+        unitName: bossName,
+        eventTag: 'WeatherBoss',
+        gemsDelta: 0,
+        coinsDelta: coinsAwarded,
+        balanceBefore: coinsBefore,
+        balanceAfter: wallet.coins,
+        reason: `Hạ gục ${bossName} (${def.name}) (+${coinsAwarded.toLocaleString()} Xu)`,
+        metadata: { weatherEventId: cleanEventId, weatherId: def.id },
+      });
+
+      this.pushAuditLog({
+        category: 'GEMS',
+        playerId,
+        action: 'WEATHER_BOSS_GEMS',
+        unitInstanceId: null,
+        unitIndex: null,
+        unitId: null,
+        unitName: bossName,
+        eventTag: 'WeatherBoss',
+        gemsDelta: gemsAwarded,
+        balanceBefore: gemsBefore,
+        balanceAfter: wallet.gemsAvailable,
+        reason: `Hạ gục ${bossName} (${def.name}) (+${gemsAwarded.toLocaleString()} Gems)`,
+        metadata: { weatherEventId: cleanEventId, weatherId: def.id },
+      });
+
+      const wSnap = this.toWalletSnapshot(wallet);
+      this.emitEvents([
+        { targetPlayerIds: [playerId], event: { type: 'wallet:updated', playerId, wallet: wSnap } },
+      ]);
+
+      return {
+        coinsAwarded,
+        gemsAwarded,
+        bossName,
+        weatherName: def.name,
+        wallet: wSnap,
+      };
+    });
   }
 }

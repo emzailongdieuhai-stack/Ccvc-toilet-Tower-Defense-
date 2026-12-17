@@ -40,6 +40,7 @@ import {
 } from './models';
 import { createProceduralTextures, ProceduralTextures } from './textures';
 import {
+  ActiveWeatherState,
   BattleSnapshot,
   EnemyType,
   GameScreen,
@@ -120,6 +121,8 @@ interface EnemyEntity {
   bossSkillToggle: boolean;
   hitFlashTimer: number;
   bobPhase: number;
+  customName?: string;
+  weatherEventId?: string;
   rig: AnimatedEnemyRig;
 }
 
@@ -322,6 +325,7 @@ export interface EngineCallbacks {
   onBattleSnapshot: (snap: BattleSnapshot) => void;
   onWaveCleared?: (waveReached: number, waveCoins: number, endlessMode: boolean) => void;
   onBattleEndReward: (coins: number, waveReached: number, won: boolean, gemsEarned: number) => void;
+  onWeatherBossDefeated?: (weatherEventId: string) => void;
   onLobbyZoneChange: (zone: LobbyZoneId) => void;
   onLocalMove: (x: number, z: number, yaw: number) => void;
   onOnlineAction?: {
@@ -420,6 +424,9 @@ export class ThreeEngine {
   private lobbyPedestalUnits: THREE.Group[] = [];
   private lobbyPedestalRigs: AnimatedUnitRig[] = [];
   private battleSnowPoints: THREE.Points | null = null;
+  private weatherPoints: THREE.Points | null = null;
+  private activeWeather: ActiveWeatherState | null = null;
+  private spawnedWeatherBossEvents = new Set<string>();
   private battlePortalRings: THREE.Mesh[] = [];
   private battleCoreCrystal: THREE.Mesh | null = null;
 
@@ -1777,8 +1784,7 @@ export class ThreeEngine {
       this.battleGroup.visible = false;
       this.setPlacingUnit(null);
       this.selectPlacedUnit(null);
-      this.scene.background = new THREE.Color(0x0f172a);
-      this.scene.fog = new THREE.FogExp2(0x0f172a, 0.0082);
+      this.applySceneAtmosphere();
       this.updateLobbyLoadout(equippedUnits);
 
       this.commanderPos.set(0, 0, 5.5);
@@ -2012,6 +2018,7 @@ export class ThreeEngine {
     this.spawnTimer = this.spawnQueue.length > 0 ? this.spawnQueue[0].waitTime : 0;
     this.showAnnouncement(`WAVE ${waveCfg.waveNumber}: ${waveCfg.title}`, 2.4);
     soundEngine.playWaveStart();
+    this.maybeSpawnActiveWeatherBoss();
     this.emitBattleSnapshot(true);
   }
 
@@ -2550,6 +2557,203 @@ export class ThreeEngine {
     attr.needsUpdate = true;
   }
 
+  private getWeatherBattleDmgMult(): number {
+    return this.activeWeather?.def.battleDamageMultiplier ?? 1;
+  }
+
+  private getWeatherBattleCdMult(): number {
+    return this.activeWeather?.def.battleCdMultiplier ?? 1;
+  }
+
+  private getWeatherCoinMult(): number {
+    return this.activeWeather?.def.coinRewardMultiplier ?? 1;
+  }
+
+  private getWeatherEnemySlow(): number {
+    return this.activeWeather?.def.enemySlowFactor ?? 0;
+  }
+
+  public setWorldWeather(weather: ActiveWeatherState | null) {
+    this.activeWeather = weather;
+    this.applySceneAtmosphere();
+    this.syncWeatherParticles();
+    if (weather && this.screen === 'playing') {
+      this.showAnnouncement(
+        `THỜI TIẾT: ${weather.def.name} — ${weather.def.badge}`,
+        4.2,
+      );
+      if (this.wave >= 1) {
+        this.maybeSpawnActiveWeatherBoss();
+      }
+    }
+  }
+
+  private applySceneAtmosphere() {
+    if (this.activeWeather) {
+      this.scene.background = new THREE.Color(this.activeWeather.def.skyColor);
+      this.scene.fog = new THREE.FogExp2(
+        this.activeWeather.def.fogColor,
+        0.0115,
+      );
+    } else if (this.screen === 'lobby') {
+      this.scene.background = new THREE.Color(0x0f172a);
+      this.scene.fog = new THREE.FogExp2(0x0f172a, 0.0082);
+    } else {
+      this.scene.background = new THREE.Color(this.mapConfig.skyColor);
+      this.scene.fog = new THREE.FogExp2(this.mapConfig.fogColor, 0.0105);
+    }
+  }
+
+  private syncWeatherParticles() {
+    if (!this.activeWeather) {
+      if (this.weatherPoints) {
+        this.scene.remove(this.weatherPoints);
+        this.weatherPoints.geometry.dispose();
+        (this.weatherPoints.material as THREE.Material).dispose();
+        this.weatherPoints = null;
+      }
+      return;
+    }
+
+    const def = this.activeWeather.def;
+    const size =
+      def.particleStyle === 'rain' ? 0.24 : def.particleStyle === 'snow' ? 0.34 : 0.32;
+
+    if (!this.weatherPoints) {
+      const count = 220;
+      const span = 62;
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * span;
+        positions[i * 3 + 1] = 0.5 + Math.random() * 20;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * span;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: def.particleColor,
+        size,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      });
+      this.weatherPoints = new THREE.Points(geo, mat);
+      this.scene.add(this.weatherPoints);
+    } else {
+      const mat = this.weatherPoints.material as THREE.PointsMaterial;
+      mat.color.setHex(def.particleColor);
+      mat.size = size;
+    }
+  }
+
+  private updateWeatherPoints(dt: number, elapsed: number) {
+    if (!this.weatherPoints || !this.activeWeather) return;
+    const style = this.activeWeather.def.particleStyle;
+    const attr = this.weatherPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    const span = 62;
+
+    for (let i = 0; i < attr.count; i++) {
+      const idx = i * 3;
+      if (style === 'rain') {
+        arr[idx + 1] -= (13.5 + (i % 5) * 1.4) * dt;
+        arr[idx] -= 1.2 * dt;
+        if (arr[idx + 1] < 0.2) {
+          arr[idx + 1] = 20.5;
+          arr[idx] = (Math.random() - 0.5) * span;
+          arr[idx + 2] = (Math.random() - 0.5) * span;
+        }
+      } else if (style === 'embers' || style === 'void') {
+        arr[idx + 1] += (2.2 + (i % 4) * 0.55) * dt;
+        arr[idx] += Math.sin(elapsed * 2.1 + i) * 0.75 * dt;
+        arr[idx + 2] += Math.cos(elapsed * 1.8 + i) * 0.75 * dt;
+        if (arr[idx + 1] > 20.5) {
+          arr[idx + 1] = 0.4;
+          arr[idx] = (Math.random() - 0.5) * span;
+          arr[idx + 2] = (Math.random() - 0.5) * span;
+        }
+      } else if (style === 'stardust') {
+        arr[idx + 1] -= (4.4 + (i % 5) * 0.65) * dt;
+        arr[idx] += Math.cos(elapsed * 1.9 + i) * 0.85 * dt;
+        if (arr[idx + 1] < 0.2) {
+          arr[idx + 1] = 20.5;
+          arr[idx] = (Math.random() - 0.5) * span;
+          arr[idx + 2] = (Math.random() - 0.5) * span;
+        }
+      } else {
+        arr[idx + 1] -= (2.5 + (i % 5) * 0.45) * dt;
+        arr[idx] += Math.sin(arr[idx + 1] * 0.6 + i) * 0.55 * dt;
+        if (arr[idx + 1] < 0.2) {
+          arr[idx + 1] = 20.5;
+          arr[idx] = (Math.random() - 0.5) * span;
+          arr[idx + 2] = (Math.random() - 0.5) * span;
+        }
+      }
+    }
+    attr.needsUpdate = true;
+  }
+
+  private maybeSpawnActiveWeatherBoss() {
+    if (this.screen !== 'playing') return;
+    if (this.status === 'victory' || this.status === 'gameover') return;
+    if (this.wave < 1) return;
+    const w = this.activeWeather;
+    if (!w || !w.def.spawnsBossHp) return;
+    if (this.spawnedWeatherBossEvents.has(w.eventId)) return;
+    this.spawnWeatherBoss(w);
+  }
+
+  private spawnWeatherBoss(weather: ActiveWeatherState) {
+    this.spawnedWeatherBossEvents.add(weather.eventId);
+    const rig = buildEnemyModel('weather_boss_50m', this.textures);
+    const [sx, sz] = this.mapConfig.waypoints[0];
+    rig.group.position.set(sx, 0, sz);
+    this.battleGroup.add(rig.group);
+
+    const def = ENEMIES.weather_boss_50m;
+    const maxHp = weather.def.spawnsBossHp ?? def.maxHp;
+    const bossName = weather.def.bossName || def.name;
+
+    this.enemies.push({
+      id: this.nextEnemyId++,
+      type: 'weather_boss_50m',
+      hp: maxHp,
+      maxHp,
+      baseSpeed: def.speed * this.mapConfig.speedMultiplier,
+      waypointIndex: 1,
+      distanceTraveled: 0,
+      slowTimer: 0,
+      slowAmount: 0,
+      freezeTimer: 0,
+      postFreezeSlowTimer: 0,
+      postFreezeSlowAmount: 0,
+      distortionSlowTimer: 0,
+      distortionSlowAmount: 0,
+      vulnerabilityTimer: 0,
+      vulnerabilityMultiplier: 1.0,
+      bossSkillTimer: 0,
+      bossAbilityBanner: `Hạ gục nhận +${weather.def.bossRewardCoins.toLocaleString()} Xu & +${weather.def.bossRewardGems.toLocaleString()} Gems!`,
+      bossAbilityBannerTimer: 7.0,
+      bossSkillToggle: false,
+      hitFlashTimer: 0,
+      bobPhase: 0,
+      customName: bossName,
+      weatherEventId: weather.eventId,
+      rig,
+    });
+
+    this.spawnShockRing(sx, sz, 9.5, 0xf43f5e);
+    this.spawnBeam(sx, sz, 2.2, 0xf43f5e, 0xfacc15, 1.1, 0);
+    this.cameraShakeTimer = 0.55;
+    this.cameraShakeStrength = 0.45;
+    soundEngine.playBossSkill();
+    this.showAnnouncement(
+      `${bossName} (50M HP) ĐÃ XUẤT HIỆN! Hạ gục để nhận +50,000 Coin & +1,000 Gems!`,
+      5.0,
+    );
+    this.emitBattleSnapshot(true);
+  }
+
   // --- Battle Map Builder ---
 
   private buildBattleMap(mapCfg: MapConfig) {
@@ -2557,8 +2761,7 @@ export class ThreeEngine {
     this.battlePortalRings = [];
     this.battleCoreCrystal = null;
 
-    this.scene.background = new THREE.Color(mapCfg.skyColor);
-    this.scene.fog = new THREE.FogExp2(mapCfg.fogColor, 0.0105);
+    this.applySceneAtmosphere();
 
     const groundMat = new THREE.MeshStandardMaterial({
       color: mapCfg.groundColor,
@@ -3075,7 +3278,8 @@ export class ThreeEngine {
     const def = UNITS[unit.unitId];
     const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
     const allyDmgMult = 1 + ((unit.djDmgBoostPct || 0) + (unit.glitchDmgBoostPct || 0)) / 100;
-    const hitDamage = stats.damage * form2Mult * allyDmgMult * Math.max(1, ticks);
+    const hitDamage =
+      stats.damage * form2Mult * allyDmgMult * this.getWeatherBattleDmgMult() * Math.max(1, ticks);
 
     const tx = target.rig.group.position.x;
     const tz = target.rig.group.position.z;
@@ -3141,7 +3345,7 @@ export class ThreeEngine {
     slot.lastTargetPos.y += 0.7;
     slot.pos.set(unit.x, 1.25, unit.z);
     slot.speed = 26;
-    slot.damage = stats.damage * form2Mult * djDmgMult;
+    slot.damage = stats.damage * form2Mult * djDmgMult * this.getWeatherBattleDmgMult();
     slot.aoeRadius = stats.aoeRadius;
     slot.slowFactor = stats.slowFactor;
     slot.slowDuration = def.slowDuration ?? 0;
@@ -3287,7 +3491,7 @@ export class ThreeEngine {
       }
       const def = ENEMIES[enemy.type];
       this.cash += def.rewardCash;
-      this.earnedCoins += def.rewardCoins;
+      this.earnedCoins += Math.round(def.rewardCoins * this.getWeatherCoinMult());
       this.kills += 1;
       const ex = enemy.rig.group.position.x;
       const ez = enemy.rig.group.position.z;
@@ -3304,6 +3508,23 @@ export class ThreeEngine {
         this.cameraShakeTimer = 0.75;
         this.cameraShakeStrength = 0.6;
         soundEngine.playBossSkill();
+      } else if (enemy.type === 'weather_boss_50m') {
+        this.spawnNova(ex, 1.9, ez, 9.5, 0xf43f5e, 0xfacc15, 1.25, 0);
+        this.spawnBeam(ex, ez, 2.6, 0xf43f5e, 0xfde047, 1.2, 0);
+        this.spawnShockRing(ex, ez, 13.0, 0xfacc15);
+        this.spawnShockRing(ex, ez, 9.5, 0xf43f5e);
+        this.spawnBurst(ex, 1.8, ez, 0xfacc15, 22);
+        this.spawnBurst(ex, 1.8, ez, 0xf43f5e, 18);
+        this.cameraShakeTimer = 0.8;
+        this.cameraShakeStrength = 0.62;
+        soundEngine.playBossSkill();
+        this.showAnnouncement(
+          `ĐÃ TIÊU DIỆT ${enemy.customName || def.name}! +50,000 Coin & +1,000 Gems!`,
+          5.0,
+        );
+        if (enemy.weatherEventId) {
+          this.callbacks.onWeatherBossDefeated?.(enemy.weatherEventId);
+        }
       } else {
         this.spawnBurst(
           ex,
@@ -4243,18 +4464,18 @@ export class ThreeEngine {
               getUnitSkillDamageAtLevel(unit.unitId, unit.level, unitMax) * variant.damageScale;
             return Math.abs(scaled) < 1e15 ? Math.round(scaled) : scaled;
           })();
-    const buffedDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * djDmgMult * form2Mult;
+    const buffedDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * djDmgMult * form2Mult * this.getWeatherBattleDmgMult();
     const rawCap =
       variant.fixedDamage !== undefined
         ? variant.fixedDamage
         : Math.max(50_000_000, baseSkill.maxLevelDamage) * variant.damageScale;
     const roundedCap = Math.abs(rawCap) < 1e15 ? Math.round(rawCap) : rawCap;
-    const damageCap = roundedCap * djDmgMult * form2Mult;
+    const damageCap = roundedCap * djDmgMult * form2Mult * this.getWeatherBattleDmgMult();
     const damage = unit.level <= unitMax ? Math.min(damageCap, buffedDmg) : buffedDmg;
 
     const totalCdRed = Math.min(70, (unit.djCdReductionPct || 0) + (unit.glitchCdReductionPct || 0));
     const djCdScale = Math.max(0.4, 1 - totalCdRed / 100);
-    const effectiveSkillCd = Number((variant.cooldownSec * djCdScale).toFixed(2));
+    const effectiveSkillCd = Number(((variant.cooldownSec * djCdScale) / this.getWeatherBattleCdMult()).toFixed(2));
     unit.skillCooldowns[safeIdx] = effectiveSkillCd;
     if (safeIdx === 0) {
       unit.skillCooldown = effectiveSkillCd;
@@ -5219,7 +5440,12 @@ export class ThreeEngine {
         }
       }
 
-      const effSpeed = enemy.freezeTimer > 0 ? 0 : enemy.baseSpeed * (1 - enemy.slowAmount);
+      const weatherSlow = this.getWeatherEnemySlow();
+      const combinedSlow =
+        weatherSlow > 0
+          ? Math.min(0.85, Math.max(enemy.slowAmount, weatherSlow) + (enemy.slowAmount > 0 ? weatherSlow * 0.35 : 0))
+          : enemy.slowAmount;
+      const effSpeed = enemy.freezeTimer > 0 ? 0 : enemy.baseSpeed * (1 - combinedSlow);
 
       const targetWp = wps[enemy.waypointIndex];
       if (targetWp) {
@@ -5296,7 +5522,8 @@ export class ThreeEngine {
         ? generateChristmasWaveConfig(this.wave)
         : generateEndlessWaveConfig(this.wave);
       this.cash += waveCfg.clearCashBonus;
-      this.earnedCoins += waveCfg.clearCoinBonus;
+      const boostedWaveCoins = Math.round(waveCfg.clearCoinBonus * this.getWeatherCoinMult());
+      this.earnedCoins += boostedWaveCoins;
       const incrementalCoins = Math.max(0, this.earnedCoins - this.bankedCoins);
       this.bankedCoins = this.earnedCoins;
       soundEngine.playUpgrade();
@@ -5528,13 +5755,15 @@ export class ThreeEngine {
         totalCdRedPct > 0 ? 1 / Math.max(0.1, 1 - totalCdRedPct / 100) : 1.0;
       const djDmgMult = 1 + ((unit.djDmgBoostPct || 0) + (unit.glitchDmgBoostPct || 0)) / 100;
       const hasCustomCd = unit.customCooldownSec !== null && unit.customCooldownSec > 0;
+      const weatherCdMult = this.getWeatherBattleCdMult();
+      const weatherDmgMult = this.getWeatherBattleDmgMult();
       const effectiveRate = hasCustomCd
-        ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult * djCdMult
-        : stats.fireRate * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult * djCdMult;
+        ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult * djCdMult * weatherCdMult
+        : stats.fireRate * (unit.buffed ? 1.15 : 1.0) * chillMult * hasteMult * djCdMult * weatherCdMult;
 
       // Farm unit passive cash generation during active wave
       if (uDef.isFarm && this.waveActive && unit.stunTimer <= 0) {
-        unit.farmTimer -= simDt * hasteMult;
+        unit.farmTimer -= simDt * hasteMult * weatherCdMult;
         if (unit.farmTimer <= 0) {
           unit.farmTimer = 6.5;
           const farmCash = 40 + (unit.level - 1) * 30;
@@ -5545,7 +5774,7 @@ export class ThreeEngine {
 
       // Spawner unit allied clockwork lane strike
       if (uDef.isSpawner && this.waveActive && unit.stunTimer <= 0) {
-        unit.spawnerTimer -= simDt * hasteMult * djCdMult;
+        unit.spawnerTimer -= simDt * hasteMult * djCdMult * weatherCdMult;
         if (unit.spawnerTimer <= 0 && this.enemies.length > 0) {
           unit.spawnerTimer = 7.5;
           const lead = this.enemies[0];
@@ -5555,7 +5784,7 @@ export class ThreeEngine {
           this.spawnBurst(lx, 1.0, lz, 0x38bdf8, 10);
           for (const e of this.enemies) {
             if (Math.hypot(e.rig.group.position.x - lx, e.rig.group.position.z - lz) <= 4.4) {
-              this.damageEnemy(e, stats.damage * 1.35 * djDmgMult, unit.uid);
+              this.damageEnemy(e, stats.damage * 1.35 * djDmgMult * weatherDmgMult, unit.uid);
               e.slowAmount = Math.max(e.slowAmount, 0.35);
               e.slowTimer = Math.max(e.slowTimer, 2.5);
             }
@@ -5728,20 +5957,22 @@ export class ThreeEngine {
       totalCdRedPct > 0 ? 1 / Math.max(0.1, 1 - totalCdRedPct / 100) : 1.0;
     const djCdScale = Math.max(0.4, 1 - totalCdRedPct / 100);
     const djDmgMult = 1 + ((unit.djDmgBoostPct || 0) + (unit.glitchDmgBoostPct || 0)) / 100;
+    const weatherCdMult = this.getWeatherBattleCdMult();
+    const weatherDmgMult = this.getWeatherBattleDmgMult();
     const effRate = isCustom
-      ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1) * djCdMult
-      : stats.fireRate * (unit.buffed ? 1.15 : 1) * djCdMult;
+      ? (1 / unit.customCooldownSec!) * (unit.buffed ? 1.15 : 1) * djCdMult * weatherCdMult
+      : stats.fireRate * (unit.buffed ? 1.15 : 1) * djCdMult * weatherCdMult;
     const effCooldown = Number((1 / Math.max(0.001, effRate)).toFixed(2));
 
     const skill = UNIT_SKILLS[unit.unitId];
     const form2Mult = unit.form2Active ? SO_TAN_FORM2_MULTIPLIER : 1;
     const rawSkillDmg = getUnitSkillDamageAtLevel(unit.unitId, unit.level, maxLv);
-    const buffedSkillDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * djDmgMult * form2Mult;
-    const skillCap = Math.max(50_000_000, skill.maxLevelDamage) * djDmgMult * form2Mult;
+    const buffedSkillDmg = (unit.buffed ? rawSkillDmg * 1.15 : rawSkillDmg) * djDmgMult * form2Mult * weatherDmgMult;
+    const skillCap = Math.max(50_000_000, skill.maxLevelDamage) * djDmgMult * form2Mult * weatherDmgMult;
     const skillDamage = unit.level <= maxLv ? Math.min(skillCap, buffedSkillDmg) : buffedSkillDmg;
     const nextSkillDamage =
       unit.level < maxLv
-        ? getUnitSkillDamageAtLevel(unit.unitId, unit.level + 1, maxLv) * djDmgMult * form2Mult
+        ? getUnitSkillDamageAtLevel(unit.unitId, unit.level + 1, maxLv) * djDmgMult * form2Mult * weatherDmgMult
         : null;
     const skillBonusCash = skill.bonusCash
       ? Math.round(skill.bonusCash * (1 + (unit.level - 1) * 0.25))
@@ -5759,14 +5990,14 @@ export class ThreeEngine {
                       getUnitSkillDamageAtLevel(unit.unitId, unit.level, maxLv) * v.damageScale;
                     return Math.abs(scaledSlot) < 1e15 ? Math.round(scaledSlot) : scaledSlot;
                   })();
-            const buffedSlot = (unit.buffed ? rawSlot * 1.15 : rawSlot) * djDmgMult * form2Mult;
+            const buffedSlot = (unit.buffed ? rawSlot * 1.15 : rawSlot) * djDmgMult * form2Mult * weatherDmgMult;
             const rawCapSlot =
               v.fixedDamage !== undefined
                 ? v.fixedDamage
                 : Math.max(50_000_000, skill.maxLevelDamage) * v.damageScale;
             const roundedCapSlot =
               Math.abs(rawCapSlot) < 1e15 ? Math.round(rawCapSlot) : rawCapSlot;
-            const capSlot = roundedCapSlot * djDmgMult * form2Mult;
+            const capSlot = roundedCapSlot * djDmgMult * form2Mult * weatherDmgMult;
             const slotDmg = unit.level <= maxLv ? Math.min(capSlot, buffedSlot) : buffedSlot;
             return {
               index: idx,
@@ -5775,7 +6006,7 @@ export class ThreeEngine {
               description: v.description,
               damage: slotDmg,
               cooldown: Number((unit.skillCooldowns[idx] ?? 0).toFixed(1)),
-              maxCooldown: Number((v.cooldownSec * djCdScale).toFixed(1)),
+              maxCooldown: Number(((v.cooldownSec * djCdScale) / weatherCdMult).toFixed(1)),
               aoeRadius: v.aoeRadius,
               requiresForm2: Boolean(v.requiresForm2),
               unlocked: !v.requiresForm2 || unit.form2Active,
@@ -5793,16 +6024,16 @@ export class ThreeEngine {
       ownerName: unit.ownerName,
       level: unit.level,
       maxLevel: maxLv,
-      damage: stats.damage * form2Mult * djDmgMult,
+      damage: stats.damage * form2Mult * djDmgMult * weatherDmgMult,
       range: stats.range,
       fireRate: Number(effRate.toFixed(2)),
       attackCooldownSec: effCooldown,
       isCustomAttackSpeed: isCustom,
       aoeRadius: stats.aoeRadius,
       slowFactor: stats.slowFactor,
-      nextDamage: nextStats ? nextStats.damage * form2Mult * djDmgMult : null,
+      nextDamage: nextStats ? nextStats.damage * form2Mult * djDmgMult * weatherDmgMult : null,
       nextRange: nextStats ? nextStats.range : null,
-      nextFireRate: nextStats ? Number((nextStats.fireRate * djCdMult).toFixed(2)) : null,
+      nextFireRate: nextStats ? Number((nextStats.fireRate * djCdMult * weatherCdMult).toFixed(2)) : null,
       upgradeCost: stats.upgradeCost,
       sellValue: this.getUnitSellValue(unit),
       totalDamageDealt: Math.round(unit.totalDamageDealt),
@@ -5846,7 +6077,7 @@ export class ThreeEngine {
       this.enemies.find((e) => e.hp > 0 && ENEMIES[e.type].isBoss) || null;
     const activeBoss = bossEnemy
       ? {
-          name: ENEMIES[bossEnemy.type].name,
+          name: bossEnemy.customName || ENEMIES[bossEnemy.type].name,
           hp: Math.max(0, Math.round(bossEnemy.hp)),
           maxHp: bossEnemy.maxHp,
           abilityBanner: bossEnemy.bossAbilityBanner,
@@ -5930,6 +6161,7 @@ export class ThreeEngine {
 
       this.controls.update();
       this.updateCommander(dt, elapsed);
+      this.updateWeatherPoints(dt, elapsed);
 
       if (this.screen === 'lobby') {
         const lh = this.lobbyHandles;

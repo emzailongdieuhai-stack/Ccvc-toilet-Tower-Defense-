@@ -18,6 +18,8 @@ import {
   UnitSkillVariant,
   WaveConfig,
   WaveSpawnGroup,
+  WeatherDef,
+  WeatherId,
 } from './types';
 
 export const MAX_UNIT_LEVEL = 5;
@@ -2946,13 +2948,26 @@ export function getDjTvManBuffAtLevel(level: number): {
   };
 }
 
-export function rollGachaUnit(rng: () => number = Math.random): UnitId {
+function getCoinGachaLuckWeight(rarity: Rarity, luckMultiplier: number): number {
+  const base = RARITY_META[rarity].weight;
+  const luck = Math.max(1, Number(luckMultiplier) || 1);
+  if (luck <= 1) return base;
+  if (rarity === 'common') return base;
+  if (rarity === 'rare') return base * (1 + (luck - 1) * 0.25);
+  if (rarity === 'epic') return base * (1 + (luck - 1) * 0.55);
+  return base * luck;
+}
+
+export function rollGachaUnit(rng: () => number = Math.random, luckMultiplier = 1): UnitId {
   // Only roll non-event ('available') & non-Gem-exclusive units in Coin Random
   const pool = UNIT_LIST.filter((u) => u.status === 'available' && !u.isGemRandomOnly);
-  const totalWeight = pool.reduce((acc, u) => acc + RARITY_META[u.rarity].weight, 0);
+  const totalWeight = pool.reduce(
+    (acc, u) => acc + getCoinGachaLuckWeight(u.rarity, luckMultiplier),
+    0,
+  );
   let r = rng() * totalWeight;
   for (const unit of pool) {
-    r -= RARITY_META[unit.rarity].weight;
+    r -= getCoinGachaLuckWeight(unit.rarity, luckMultiplier);
     if (r <= 0) return unit.id;
   }
   return 'cameraman_basic';
@@ -2974,11 +2989,18 @@ export const GEM_GACHA_POOL: GemRandomPoolEntry[] = [
   { unitId: 'large_scientist_cameraman', probabilityPct: 29.8, weight: 298 },
 ];
 
-export function rollGemRandomUnit(rng: () => number = Math.random): UnitId {
-  const totalWeight = GEM_GACHA_POOL.reduce((acc, entry) => acc + entry.weight, 0);
+export function rollGemRandomUnit(rng: () => number = Math.random, luckMultiplier = 1): UnitId {
+  const luck = Math.max(1, Number(luckMultiplier) || 1);
+  const weightOf = (entry: GemRandomPoolEntry) => {
+    if (luck <= 1) return entry.weight;
+    if (entry.weight <= 5) return entry.weight * luck * 1.25;
+    if (entry.weight <= 60) return entry.weight * (1 + (luck - 1) * 0.7);
+    return entry.weight;
+  };
+  const totalWeight = GEM_GACHA_POOL.reduce((acc, entry) => acc + weightOf(entry), 0);
   let r = rng() * totalWeight;
   for (const entry of GEM_GACHA_POOL) {
-    r -= entry.weight;
+    r -= weightOf(entry);
     if (r <= 0) return entry.unitId;
   }
   return 'large_scientist_cameraman';
@@ -3019,12 +3041,19 @@ export const CHRISTMAS_CRATES: Record<ChristmasCrateType, ChristmasCrateDef> = {
   },
 };
 
-export function rollChristmasCrateUnit(crateType: ChristmasCrateType, rng: () => number = Math.random): UnitId {
+export function rollChristmasCrateUnit(
+  crateType: ChristmasCrateType,
+  rng: () => number = Math.random,
+  luckMultiplier = 1,
+): UnitId {
   const crate = CHRISTMAS_CRATES[crateType] || CHRISTMAS_CRATES.snow;
-  const totalWeight = crate.pool.reduce((acc, entry) => acc + entry.weight, 0);
+  const luck = Math.max(1, Number(luckMultiplier) || 1);
+  const weightOf = (entry: { weight: number }) =>
+    luck <= 1 || entry.weight > 150 ? entry.weight : entry.weight * luck;
+  const totalWeight = crate.pool.reduce((acc, entry) => acc + weightOf(entry), 0);
   let r = rng() * totalWeight;
   for (const entry of crate.pool) {
-    r -= entry.weight;
+    r -= weightOf(entry);
     if (r <= 0) return entry.unitId;
   }
   return crate.pool[0].unitId;
@@ -3203,6 +3232,17 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     rewardCoins: 350,
     damageToBase: 100,
     scale: 2.6,
+    isBoss: true,
+  },
+  weather_boss_50m: {
+    type: 'weather_boss_50m',
+    name: 'Quái Vật Thời Tiết 50M HP',
+    maxHp: 50_000_000,
+    speed: 0.92,
+    rewardCash: 10_000,
+    rewardCoins: 2_500,
+    damageToBase: 65,
+    scale: 2.35,
     isBoss: true,
   },
 };
@@ -3555,5 +3595,330 @@ export function generateChristmasWaveConfig(waveNumber: number): WaveConfig {
     clearCashBonus: Math.min(2400, 120 + w * 42),
     clearCoinBonus: Math.min(250, 20 + w * 4),
   };
+}
+
+// =========================================================================
+// === WEATHER EVENTS CATALOG (14 DISTINCT WEATHERS) =======================
+// =========================================================================
+
+export const WEATHER_BOSS_REWARD_COINS = 50_000;
+export const WEATHER_BOSS_REWARD_GEMS = 1_000;
+
+export const WEATHERS: Record<WeatherId, WeatherDef> = {
+  sunny_clover: {
+    id: 'sunny_clover',
+    name: 'Nắng Cỏ 4 Lá',
+    badge: 'x2 Luck Gacha',
+    description: 'Ánh nắng may mắn giúp x2 tỷ lệ ra Unit hiếm/Divine khi Random & +15% Xu.',
+    accentColor: '#4ade80',
+    skyColor: 0x16382b,
+    fogColor: 0x122b22,
+    particleColor: 0x86efac,
+    particleStyle: 'stardust',
+    gachaLuckMultiplier: 2,
+    battleDamageMultiplier: 1.1,
+    battleCdMultiplier: 1.0,
+    coinRewardMultiplier: 1.15,
+    candyRewardMultiplier: 1.0,
+    enemySlowFactor: 0,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  aurora_luck: {
+    id: 'aurora_luck',
+    name: 'Cực Quang May Mắn',
+    badge: 'x3 Luck Gacha',
+    description: 'Cực quang rực rỡ trên bầu trời: x3 tỷ lệ ra Unit xịn & +15% Sát Thương Unit.',
+    accentColor: '#22d3ee',
+    skyColor: 0x0d2842,
+    fogColor: 0x0b1f36,
+    particleColor: 0x67e8f9,
+    particleStyle: 'stardust',
+    gachaLuckMultiplier: 3,
+    battleDamageMultiplier: 1.15,
+    battleCdMultiplier: 1.05,
+    coinRewardMultiplier: 1.1,
+    candyRewardMultiplier: 1.15,
+    enemySlowFactor: 0,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  starfall_meteor: {
+    id: 'starfall_meteor',
+    name: 'Mưa Sao Băng Vàng',
+    badge: 'x3.5 Luck · +25% ST',
+    description: 'Sao băng rơi rực sáng: x3.5 tỷ lệ Secret/Divine, +25% Sát Thương & +25% Xu.',
+    accentColor: '#facc15',
+    skyColor: 0x261d0e,
+    fogColor: 0x1f170b,
+    particleColor: 0xfde047,
+    particleStyle: 'embers',
+    gachaLuckMultiplier: 3.5,
+    battleDamageMultiplier: 1.25,
+    battleCdMultiplier: 1.1,
+    coinRewardMultiplier: 1.25,
+    candyRewardMultiplier: 1.1,
+    enemySlowFactor: 0,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  crimson_moon: {
+    id: 'crimson_moon',
+    name: 'Huyết Nguyệt Chiến Thần',
+    badge: '+50% Sát Thương · x2 Xu',
+    description: 'Ánh trăng đỏ rực tăng +50% Sát Thương toàn đội hình, x2 Xu & x1.5 Luck Gacha.',
+    accentColor: '#f43f5e',
+    skyColor: 0x330d18,
+    fogColor: 0x240911,
+    particleColor: 0xfb7185,
+    particleStyle: 'embers',
+    gachaLuckMultiplier: 1.5,
+    battleDamageMultiplier: 1.5,
+    battleCdMultiplier: 1.15,
+    coinRewardMultiplier: 2.0,
+    candyRewardMultiplier: 1.0,
+    enemySlowFactor: 0,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  chronos_wind: {
+    id: 'chronos_wind',
+    name: 'Gió Thời Gian',
+    badge: '+35% Tốc Đánh · x2 Luck',
+    description: 'Luồng gió thời không giúp Unit bắn nhanh hơn 35%, +20% Candy & x2 Luck Gacha.',
+    accentColor: '#a78bfa',
+    skyColor: 0x1e1638,
+    fogColor: 0x17102c,
+    particleColor: 0xc4b5fd,
+    particleStyle: 'stardust',
+    gachaLuckMultiplier: 2,
+    battleDamageMultiplier: 1.1,
+    battleCdMultiplier: 1.35,
+    coinRewardMultiplier: 1.1,
+    candyRewardMultiplier: 1.2,
+    enemySlowFactor: 0.1,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  crystal_rain: {
+    id: 'crystal_rain',
+    name: 'Mưa Pha Lê Gems',
+    badge: 'x4 Luck Gems/Coin',
+    description: 'Mưa pha lê tím xanh tăng x4 tỷ lệ trúng DJ/Titan/Divine ở Random Gems & Coin!',
+    accentColor: '#38bdf8',
+    skyColor: 0x0f2544,
+    fogColor: 0x0b1c36,
+    particleColor: 0x7dd3fc,
+    particleStyle: 'rain',
+    gachaLuckMultiplier: 4,
+    battleDamageMultiplier: 1.2,
+    battleCdMultiplier: 1.1,
+    coinRewardMultiplier: 1.2,
+    candyRewardMultiplier: 1.25,
+    enemySlowFactor: 0,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  arctic_blizzard: {
+    id: 'arctic_blizzard',
+    name: 'Bão Tuyết Bắc Cực',
+    badge: 'Chậm Quái 25% · x2 Candy',
+    description: 'Tuyết rơi dày đặc làm chậm toàn bộ Skibidi 25%, x2 Candy Noel & x2 Luck Gacha.',
+    accentColor: '#bae6fd',
+    skyColor: 0x142b47,
+    fogColor: 0x10223a,
+    particleColor: 0xe0f2fe,
+    particleStyle: 'snow',
+    gachaLuckMultiplier: 2,
+    battleDamageMultiplier: 1.15,
+    battleCdMultiplier: 1.0,
+    coinRewardMultiplier: 1.15,
+    candyRewardMultiplier: 2.0,
+    enemySlowFactor: 0.25,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  void_rift: {
+    id: 'void_rift',
+    name: 'Khe Nứt Hư Không',
+    badge: 'x5 Luck Siêu Hiếm',
+    description: 'Biến dị không gian: x5 tỷ lệ trúng Unit Secret, Divine, Super Divine & +25% ST.',
+    accentColor: '#e879f9',
+    skyColor: 0x240b36,
+    fogColor: 0x190726,
+    particleColor: 0xf0abfc,
+    particleStyle: 'void',
+    gachaLuckMultiplier: 5,
+    battleDamageMultiplier: 1.25,
+    battleCdMultiplier: 1.15,
+    coinRewardMultiplier: 1.2,
+    candyRewardMultiplier: 1.2,
+    enemySlowFactor: 0.1,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  golden_monsoon: {
+    id: 'golden_monsoon',
+    name: 'Cơn Mưa Vàng',
+    badge: 'x3 Xu · +30% Tiền Trận',
+    description: 'Mưa tiền vàng phủ kín chiến trường: x3 Xu thưởng tiêu diệt/wave & x2 Luck Gacha.',
+    accentColor: '#fbbf24',
+    skyColor: 0x2e2109,
+    fogColor: 0x241906,
+    particleColor: 0xfcd34d,
+    particleStyle: 'rain',
+    gachaLuckMultiplier: 2,
+    battleDamageMultiplier: 1.15,
+    battleCdMultiplier: 1.1,
+    coinRewardMultiplier: 3.0,
+    candyRewardMultiplier: 1.25,
+    enemySlowFactor: 0,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  thunder_overdrive: {
+    id: 'thunder_overdrive',
+    name: 'Bão Sấm Sét Quá Tải',
+    badge: '+40% Tốc Đánh · +35% ST',
+    description: 'Sấm sét kích hoạt Overdrive cho mọi Unit: +40% Tốc Đánh, +35% Sát Thương.',
+    accentColor: '#60a5fa',
+    skyColor: 0x13203d,
+    fogColor: 0x0d162b,
+    particleColor: 0x93c5fd,
+    particleStyle: 'rain',
+    gachaLuckMultiplier: 2.5,
+    battleDamageMultiplier: 1.35,
+    battleCdMultiplier: 1.4,
+    coinRewardMultiplier: 1.3,
+    candyRewardMultiplier: 1.2,
+    enemySlowFactor: 0.12,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  cyber_glitch_storm: {
+    id: 'cyber_glitch_storm',
+    name: 'Bão Glitch Số Hóa',
+    badge: 'x4 Luck · +40% ST · +25% CD',
+    description: 'Nhiễu loạn ma trận Glitch Converter: x4 tỷ lệ Gacha, +40% ST & +25% Tốc Đánh.',
+    accentColor: '#2dd4bf',
+    skyColor: 0x0c292b,
+    fogColor: 0x081e21,
+    particleColor: 0x5eead4,
+    particleStyle: 'void',
+    gachaLuckMultiplier: 4,
+    battleDamageMultiplier: 1.4,
+    battleCdMultiplier: 1.25,
+    coinRewardMultiplier: 1.4,
+    candyRewardMultiplier: 1.4,
+    enemySlowFactor: 0.15,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  emerald_blessing: {
+    id: 'emerald_blessing',
+    name: 'Mưa Ngọc Lục Bảo',
+    badge: '+50% Candy · +30% ST · x2.5 Luck',
+    description: 'Phước lành ngọc lục bảo tăng +50% Candy, +30% ST, làm chậm quái 15% & x2.5 Luck.',
+    accentColor: '#34d399',
+    skyColor: 0x0b2e23,
+    fogColor: 0x072119,
+    particleColor: 0x6ee7b7,
+    particleStyle: 'rain',
+    gachaLuckMultiplier: 2.5,
+    battleDamageMultiplier: 1.3,
+    battleCdMultiplier: 1.15,
+    coinRewardMultiplier: 1.5,
+    candyRewardMultiplier: 1.5,
+    enemySlowFactor: 0.15,
+    spawnsBossHp: null,
+    bossName: null,
+    bossRewardCoins: 0,
+    bossRewardGems: 0,
+  },
+  cosmic_eclipse_boss: {
+    id: 'cosmic_eclipse_boss',
+    name: 'Nhật Thực Quái Thú (Boss 50M HP)',
+    badge: 'BOSS 50M HP · +50k Xu +1k Gems',
+    description:
+      'Triệu hồi Quái Vật Eclipse Leviathan 50,000,000 HP trong trận! Tiêu diệt để nhận +50,000 Xu & +1,000 Gems + x4 Luck Gacha.',
+    accentColor: '#fb7185',
+    skyColor: 0x2b0b1a,
+    fogColor: 0x1c0711,
+    particleColor: 0xf43f5e,
+    particleStyle: 'embers',
+    gachaLuckMultiplier: 4,
+    battleDamageMultiplier: 1.25,
+    battleCdMultiplier: 1.2,
+    coinRewardMultiplier: 2.0,
+    candyRewardMultiplier: 1.5,
+    enemySlowFactor: 0.1,
+    spawnsBossHp: 50_000_000,
+    bossName: 'Eclipse Leviathan (50M HP)',
+    bossRewardCoins: WEATHER_BOSS_REWARD_COINS,
+    bossRewardGems: WEATHER_BOSS_REWARD_GEMS,
+  },
+  doomsday_storm_boss: {
+    id: 'doomsday_storm_boss',
+    name: 'Siêu Bão Tận Thế (Boss 50M HP)',
+    badge: 'BOSS 50M HP · +50k Xu +1k Gems',
+    description:
+      'Triệu hồi Omega Storm Toilet 50,000,000 HP trong trận! Hạ gục nhận ngay +50,000 Xu & +1,000 Gems + x5 Luck & +40% ST.',
+    accentColor: '#f97316',
+    skyColor: 0x2e1109,
+    fogColor: 0x1f0b05,
+    particleColor: 0xfb923c,
+    particleStyle: 'void',
+    gachaLuckMultiplier: 5,
+    battleDamageMultiplier: 1.4,
+    battleCdMultiplier: 1.25,
+    coinRewardMultiplier: 2.5,
+    candyRewardMultiplier: 2.0,
+    enemySlowFactor: 0.15,
+    spawnsBossHp: 50_000_000,
+    bossName: 'Omega Storm Toilet (50M HP)',
+    bossRewardCoins: WEATHER_BOSS_REWARD_COINS,
+    bossRewardGems: WEATHER_BOSS_REWARD_GEMS,
+  },
+};
+
+export const WEATHER_LIST: WeatherDef[] = Object.values(WEATHERS);
+
+export function getWeatherDef(weatherId?: WeatherId | null): WeatherDef | null {
+  if (!weatherId) return null;
+  return WEATHERS[weatherId] || null;
+}
+
+export function formatRemainingDuration(expiresAt: number, now = Date.now()): string {
+  const totalSec = Math.max(0, Math.ceil((expiresAt - now) / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  if (hrs > 0) {
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }
+  return `${pad(mins)}:${pad(secs)}`;
 }
 

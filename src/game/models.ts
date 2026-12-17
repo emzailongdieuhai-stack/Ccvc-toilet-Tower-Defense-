@@ -3350,7 +3350,8 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
   group.add(modelRoot);
 
   const isXmasBoss = enemyType === 'frost_skull_boss';
-  const isBossEnemy = enemyType === 'boss' || isXmasBoss;
+  const isWeatherBoss = enemyType === 'weather_boss_50m';
+  const isBossEnemy = enemyType === 'boss' || isXmasBoss || isWeatherBoss;
 
   const bowlKey = `enemy_bowl_${enemyType}`;
   const bowlColor =
@@ -3372,15 +3373,17 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
                     ? 0xbae6fd
                     : isXmasBoss
                       ? 0x0c4a6e
-                      : 0xf8fafc;
+                      : isWeatherBoss
+                        ? 0x1e0924
+                        : 0xf8fafc;
 
   const bowlMat = getMat(bowlKey, () =>
     new THREE.MeshStandardMaterial({
       color: bowlColor,
-      roughness: enemyType === 'armor' || enemyType === 'frost_toilet' || isXmasBoss ? 0.26 : 0.18,
+      roughness: enemyType === 'armor' || enemyType === 'frost_toilet' || isXmasBoss || isWeatherBoss ? 0.24 : 0.18,
       metalness:
-        enemyType === 'armor' || enemyType === 'speed' || enemyType === 'astro' || isXmasBoss
-          ? 0.72
+        enemyType === 'armor' || enemyType === 'speed' || enemyType === 'astro' || isXmasBoss || isWeatherBoss
+          ? 0.78
           : 0.1,
     }),
   );
@@ -3399,13 +3402,15 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
               ? 0xfacc15
               : enemyType === 'frost_toilet' || isXmasBoss
                 ? 0x38bdf8
-                : 0xcbd5e1;
+                : isWeatherBoss
+                  ? 0xf43f5e
+                  : 0xcbd5e1;
 
   const trimMat = getMat(trimKey, () =>
     new THREE.MeshStandardMaterial({
       color: trimColor,
-      emissive: isXmasBoss ? 0x0284c7 : 0x000000,
-      emissiveIntensity: isXmasBoss ? 0.5 : 0,
+      emissive: isXmasBoss ? 0x0284c7 : isWeatherBoss ? 0xe11d48 : 0x000000,
+      emissiveIntensity: isXmasBoss ? 0.5 : isWeatherBoss ? 0.72 : 0,
       roughness: 0.24,
       metalness: isBossEnemy || enemyType === 'astro' ? 0.85 : 0.35,
     }),
@@ -3439,18 +3444,30 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
   modelRoot.add(headGroup);
 
   const skinMat = getMat(
-    isXmasBoss ? 'skin_frost_skull' : enemyType === 'boss' ? 'skin_boss' : enemyType === 'frost_toilet' ? 'skin_frost' : 'skin_std',
+    isWeatherBoss
+      ? 'skin_weather_boss'
+      : isXmasBoss
+        ? 'skin_frost_skull'
+        : enemyType === 'boss'
+          ? 'skin_boss'
+          : enemyType === 'frost_toilet'
+            ? 'skin_frost'
+            : 'skin_std',
     () =>
       new THREE.MeshStandardMaterial({
-        color: isXmasBoss
-          ? 0xe0f2fe
-          : enemyType === 'boss'
-            ? 0xfca5a5
-            : enemyType === 'frost_toilet'
-              ? 0xbae6fd
-              : 0xfdba74,
-        roughness: isXmasBoss ? 0.35 : 0.62,
-        metalness: isXmasBoss ? 0.2 : 0.05,
+        color: isWeatherBoss
+          ? 0x4c1d95
+          : isXmasBoss
+            ? 0xe0f2fe
+            : enemyType === 'boss'
+              ? 0xfca5a5
+              : enemyType === 'frost_toilet'
+                ? 0xbae6fd
+                : 0xfdba74,
+        emissive: isWeatherBoss ? 0x581c87 : 0x000000,
+        emissiveIntensity: isWeatherBoss ? 0.35 : 0,
+        roughness: isXmasBoss || isWeatherBoss ? 0.32 : 0.62,
+        metalness: isXmasBoss || isWeatherBoss ? 0.25 : 0.05,
       }),
   );
 
@@ -3560,19 +3577,43 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
     const spikeTop = new THREE.Mesh(GEO.xmasHorn, iceSpikeMat);
     spikeTop.position.set(0, 0.78, 0);
     headGroup.add(spikeTop);
-  } else if (enemyType === 'rocket' || enemyType === 'boss' || enemyType === 'xmas_jetpack_trio' || isXmasBoss) {
-    const podMat = getMat(isXmasBoss ? 'frost_pod' : 'pod_metal', () =>
+  } else if (
+    enemyType === 'rocket' ||
+    enemyType === 'boss' ||
+    enemyType === 'xmas_jetpack_trio' ||
+    isXmasBoss ||
+    isWeatherBoss
+  ) {
+    const podMat = getMat(isWeatherBoss ? 'weather_boss_pod' : isXmasBoss ? 'frost_pod' : 'pod_metal', () =>
       new THREE.MeshStandardMaterial({
-        color: isXmasBoss ? 0x0284c7 : enemyType === 'xmas_jetpack_trio' ? 0xdc2626 : 0x334155,
-        roughness: 0.3,
-        metalness: 0.8,
+        color: isWeatherBoss
+          ? 0x3b0764
+          : isXmasBoss
+            ? 0x0284c7
+            : enemyType === 'xmas_jetpack_trio'
+              ? 0xdc2626
+              : 0x334155,
+        roughness: 0.28,
+        metalness: 0.85,
       }),
     );
     const flameMat = getMat(
-      isXmasBoss ? 'flame_frost' : enemyType === 'boss' ? 'flame_gold' : 'flame_orange',
+      isWeatherBoss
+        ? 'flame_weather_boss'
+        : isXmasBoss
+          ? 'flame_frost'
+          : enemyType === 'boss'
+            ? 'flame_gold'
+            : 'flame_orange',
       () =>
         new THREE.MeshBasicMaterial({
-          color: isXmasBoss ? 0x38bdf8 : enemyType === 'boss' ? 0xfacc15 : 0xf97316,
+          color: isWeatherBoss
+            ? 0xf43f5e
+            : isXmasBoss
+              ? 0x38bdf8
+              : enemyType === 'boss'
+                ? 0xfacc15
+                : 0xf97316,
         }),
     );
     for (const side of [-1, 1]) {
@@ -3640,6 +3681,40 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
       hammerHead.position.set(0.86, 1.48, 0.18);
       hammerHead.rotation.z = -0.3;
       modelRoot.add(hammerShaft, hammerHead);
+    }
+
+    if (isWeatherBoss) {
+      const omegaCrownMat = getMat('weather_boss_crown', () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xfacc15,
+          emissive: 0xe11d48,
+          emissiveIntensity: 1.0,
+          roughness: 0.15,
+          metalness: 0.88,
+        }),
+      );
+      for (const side of [-1, 0, 1]) {
+        const crownSpike = new THREE.Mesh(GEO.xmasHorn, omegaCrownMat);
+        crownSpike.position.set(side * 0.2, 0.78 - Math.abs(side) * 0.05, 0.02);
+        crownSpike.rotation.z = -side * 0.34;
+        headGroup.add(crownSpike);
+      }
+      const bossHalo = new THREE.Mesh(
+        GEO.astroHalo,
+        getMat('weather_boss_halo', () => new THREE.MeshBasicMaterial({ color: 0xf43f5e })),
+      );
+      bossHalo.rotation.x = Math.PI / 2;
+      bossHalo.position.y = 0.58;
+      modelRoot.add(bossHalo);
+
+      const outerHalo = new THREE.Mesh(
+        GEO.astroHalo,
+        getMat('weather_boss_outer_halo', () => new THREE.MeshBasicMaterial({ color: 0xfacc15 })),
+      );
+      outerHalo.rotation.x = Math.PI / 2;
+      outerHalo.scale.setScalar(1.38);
+      outerHalo.position.y = 0.92;
+      modelRoot.add(outerHalo);
     }
   }
 
