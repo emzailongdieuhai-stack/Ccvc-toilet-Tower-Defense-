@@ -22,12 +22,23 @@ import {
   buildProfileSignature,
   buildUnitSignature,
   CloudPlayerSave,
+  exportCloudSaveBackupJson,
   loadPlayerSaveFromFirestore,
+  parseCloudSaveBackupJson,
+  sanitizeCloudSavePayload,
   savePlayerProfileToFirestore,
   syncPlayerUnitsDiffToFirestore,
   syncPrivateAccountDoc,
 } from './game/playerFirestore';
-import { getDefaultProgress, hasMeaningfulProgress, loadProgress, saveProgress } from './game/storage';
+import {
+  getDefaultProgress,
+  hasMeaningfulProgress,
+  hasMeaningfulSaveData,
+  loadFullCloudSnapshotLocal,
+  loadProgress,
+  saveFullCloudSnapshotLocal,
+  saveProgress,
+} from './game/storage';
 import { ThreeEngine } from './game/ThreeEngine';
 import {
   ActiveWeatherState,
@@ -208,6 +219,9 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [cloudReady, setCloudReady] = useState(false);
   const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [cloudLastSyncedAt, setCloudLastSyncedAt] = useState<number | null>(null);
+  const [cloudRetryTick, setCloudRetryTick] = useState(0);
 
   const rewardBankedRef = useRef(false);
   const matchTokenRef = useRef<string | null>(null);
@@ -235,10 +249,14 @@ export default function App() {
   cloudReadyRef.current = cloudReady;
 
   const cloudSaveRef = useRef<CloudPlayerSave | null>(null);
+  const cloudLoadStatusRef = useRef<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   const profileExistsRef = useRef(false);
+  const allowMassUnitDeleteRef = useRef(false);
   const lastProfileSigRef = useRef('');
   const lastUnitsSigRef = useRef<Map<string, string>>(new Map());
   const saveTimerRef = useRef<number | null>(null);
+  const retrySaveTimerRef = useRef<number | null>(null);
+  const retrySaveAttemptRef = useRef(0);
   const savingInFlightRef = useRef(false);
 
   const pushNotification = useCallback(
@@ -319,10 +337,16 @@ export default function App() {
     };
   }, []);
 
-  const flushCloudSave = useCallback(async () => {
+  const flushCloudSave = useCallback(async (forceNow = false): Promise<boolean> => {
     const user = firebaseUserRef.current;
-    if (!user || !cookieAcceptedRef.current || !cloudReadyRef.current || savingInFlightRef.current) {
-      return;
+    if (!user || !cookieAcceptedRef.current || !cloudReadyRef.current) {
+      return false;
+    }
+    if (cloudLoadStatusRef.current !== 'loaded') {
+      return false;
+    }
+    if (savingInFlightRef.current) {
+      return false;
     }
     const uid = user.uid;
     const p = progressRef.current;
@@ -330,6 +354,9 @@ export default function App() {
     const cw = candyWalletRef.current;
     const cp = christmasPassRef.current;
     const inv = inventoryRef.current;
+
+    const livePayload = buildLiveCloudSavePayload(uid);
+    saveFullCloudSnapshotLocal(uid, user.email, livePayload as unknown as Record<string, unknown>);
 
     const nextSig = buildProfileSignature({
       uid,
@@ -343,14 +370,19 @@ export default function App() {
       inv.length !== lastUnitsSigRef.current.size ||
       inv.some((it) => lastUnitsSigRef.current.get(it.instanceId) !== buildUnitSignature(it));
 
-    if (profileExistsRef.current && nextSig === lastProfileSigRef.current && !unitsNeedSync) {
-      return;
+    if (!forceNow && profileExistsRef.current && nextSig === lastProfileSigRef.current && !unitsNeedSync) {
+      return true;
+    }
+
+    if (retrySaveTimerRef.current !== null) {
+      window.clearTimeout(retrySaveTimerRef.current);
+      retrySaveTimerRef.current = null;
     }
 
     savingInFlightRef.current = true;
     setCloudSyncing(true);
     try {
-      if (!profileExistsRef.current || nextSig !== lastProfileSigRef.current) {
+      if (forceNow || !profileExistsRef.current || nextSig !== lastProfileSigRef.current) {
         await savePlayerProfileToFirestore({
           user,
           progress: p,
@@ -364,15 +396,39 @@ export default function App() {
         lastProfileSigRef.current = nextSig;
       }
       if (unitsNeedSync) {
+        const allowMass = allowMassUnitDeleteRef.current;
+        allowMassUnitDeleteRef.current = false;
         lastUnitsSigRef.current = await syncPlayerUnitsDiffToFirestore(
           uid,
           inv,
           lastUnitsSigRef.current,
+          {
+            allowMassDelete: allowMass,
+            onChunkCommitted: (committed) => {
+              lastUnitsSigRef.current = committed;
+            },
+          },
         );
       }
       cloudSaveRef.current = buildLiveCloudSavePayload(uid);
+      retrySaveAttemptRef.current = 0;
+      setCloudSyncError(null);
+      setCloudLastSyncedAt(Date.now());
+      return true;
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Lỗi đồng bộ dữ liệu Cloud.';
       console.error('Failed to sync player save to Firestore:', err);
+      setCloudSyncError(msg);
+      const attempt = retrySaveAttemptRef.current;
+      if (attempt < 4) {
+        retrySaveAttemptRef.current = attempt + 1;
+        const backoffMs = Math.min(12000, 1500 * Math.pow(2, attempt));
+        retrySaveTimerRef.current = window.setTimeout(() => {
+          retrySaveTimerRef.current = null;
+          void flushCloudSave(true);
+        }, backoffMs);
+      }
+      return false;
     } finally {
       savingInFlightRef.current = false;
       setCloudSyncing(false);
@@ -524,12 +580,27 @@ export default function App() {
         engine.setWorldWeather(ev.activeWeather ?? null);
         engine.syncRemotePlayers(ev.players, ev.playerId);
 
+        if (cloudLoadStatusRef.current !== 'loaded') {
+          setAuthError('Dữ liệu Cloud chưa sẵn sàng. Hãy thử kết nối lại.');
+          return;
+        }
+
         const hydrateSource: CloudPlayerSave | null = cloudReadyRef.current
           ? buildLiveCloudSavePayload(ev.playerId)
           : cloudSaveRef.current;
 
+        const hydrateWithRetry = async (payload: CloudPlayerSave, attemptsLeft = 3) => {
+          try {
+            return await mp.hydratePlayerState(payload);
+          } catch (err) {
+            if (attemptsLeft <= 1) throw err;
+            await new Promise((r) => window.setTimeout(r, (4 - attemptsLeft) * 900));
+            return hydrateWithRetry(payload, attemptsLeft - 1);
+          }
+        };
+
         if (hydrateSource) {
-          mp.hydratePlayerState(hydrateSource)
+          hydrateWithRetry(hydrateSource)
             .then((res) => {
               syncWalletToProgress(res.wallet);
               syncInventoryOwned(res.inventory);
@@ -547,12 +618,16 @@ export default function App() {
                 candyWallet: res.candyWallet,
                 christmasPass: res.passState,
               });
+              setAuthError(null);
               setCloudReady(true);
             })
-            .catch(() => {
-              syncWalletToProgress(ev.wallet);
-              syncInventoryOwned(ev.inventory);
-              setCloudReady(true);
+            .catch((err) => {
+              setCloudReady(false);
+              setAuthError(
+                err instanceof Error
+                  ? `Không thể nạp dữ liệu cũ lên máy chủ (${err.message}). Dữ liệu Cloud được giữ nguyên — hãy bấm Thử Tải Lại.`
+                  : 'Không thể nạp dữ liệu cũ lên máy chủ. Dữ liệu Cloud vẫn được bảo vệ.',
+              );
             });
         } else if (hasMeaningfulProgress(progressRef.current)) {
           const localP = progressRef.current;
@@ -580,7 +655,7 @@ export default function App() {
             muted: localP.muted,
             units: [],
           };
-          mp.hydratePlayerState(seedSave)
+          hydrateWithRetry(seedSave)
             .then(async (res) => {
               try {
                 const synced = await mp.syncInitialUnits(localP.ownedUnits);
@@ -592,12 +667,16 @@ export default function App() {
               }
               setCandyWallet(res.candyWallet);
               setChristmasPass(res.passState);
+              setAuthError(null);
               setCloudReady(true);
             })
-            .catch(() => {
-              syncWalletToProgress(ev.wallet);
-              syncInventoryOwned(ev.inventory);
-              setCloudReady(true);
+            .catch((err) => {
+              setCloudReady(false);
+              setAuthError(
+                err instanceof Error
+                  ? `Không thể đồng bộ dữ liệu khởi tạo (${err.message}). Hãy bấm Thử Tải Lại.`
+                  : 'Không thể đồng bộ dữ liệu khởi tạo lên máy chủ.',
+              );
             });
         } else {
           syncWalletToProgress(ev.wallet);
@@ -606,9 +685,11 @@ export default function App() {
             .then((res) => {
               setCandyWallet(res.candyWallet);
               setChristmasPass(res.passState);
+              setAuthError(null);
               setCloudReady(true);
             })
             .catch(() => {
+              // Fresh brand-new account: safe to finish initialization even if optional candy balance call retried
               setCloudReady(true);
             });
         }
@@ -861,7 +942,10 @@ export default function App() {
     if (!mp) return;
 
     setCloudReady(false);
+    setCloudSyncError(null);
+    cloudLoadStatusRef.current = 'idle';
     profileExistsRef.current = false;
+    allowMassUnitDeleteRef.current = false;
     lastProfileSigRef.current = '';
     lastUnitsSigRef.current = new Map();
     cloudSaveRef.current = null;
@@ -873,41 +957,60 @@ export default function App() {
     }
 
     let cancelled = false;
+    cloudLoadStatusRef.current = 'loading';
     const cached = loadProgress(firebaseUser.uid, firebaseUser.displayName, firebaseUser.email);
     soundEngine.setMuted(cached.muted);
     setProgress(cached);
 
     (async () => {
       try {
-        const cloudSave = await loadPlayerSaveFromFirestore(firebaseUser.uid);
+        const remoteSave = await loadPlayerSaveFromFirestore(firebaseUser.uid);
         if (cancelled) return;
-        cloudSaveRef.current = cloudSave;
 
-        if (cloudSave) {
-          profileExistsRef.current = true;
+        let effectiveSave = remoteSave;
+        profileExistsRef.current = Boolean(remoteSave);
+
+        if (!remoteSave || !hasMeaningfulSaveData(remoteSave as unknown as Record<string, unknown>)) {
+          const localSnapshot = loadFullCloudSnapshotLocal(firebaseUser.uid, firebaseUser.email);
+          if (localSnapshot && hasMeaningfulSaveData(localSnapshot.save)) {
+            effectiveSave = sanitizeCloudSavePayload(
+              firebaseUser.uid,
+              localSnapshot.save,
+              firebaseUser.displayName,
+            );
+          }
+        }
+
+        cloudSaveRef.current = effectiveSave;
+        cloudLoadStatusRef.current = 'loaded';
+        setAuthError(null);
+
+        if (effectiveSave) {
           const nextOwned = createDefaultOwnedUnitsRecord();
-          for (const item of cloudSave.units) {
+          for (const item of effectiveSave.units) {
             nextOwned[item.unitId] = (nextOwned[item.unitId] || 0) + 1;
           }
           const restoredProgress: PlayerProgress = {
-            playerName: cloudSave.playerName,
-            coins: cloudSave.coins,
-            gems: cloudSave.gemsAvailable,
+            playerName: effectiveSave.playerName,
+            coins: effectiveSave.coins,
+            gems: effectiveSave.gemsAvailable,
             ownedUnits: nextOwned,
-            ownedSpells: { ...cloudSave.spells },
-            equippedUnits: cloudSave.equippedUnits,
-            selectedMapId: cloudSave.selectedMapId,
-            bestWave: cloudSave.bestWave,
-            totalWins: cloudSave.totalWins,
-            muted: cloudSave.muted,
+            ownedSpells: { ...effectiveSave.spells },
+            equippedUnits: effectiveSave.equippedUnits,
+            selectedMapId: effectiveSave.selectedMapId,
+            bestWave: effectiveSave.bestWave,
+            totalWins: effectiveSave.totalWins,
+            muted: effectiveSave.muted,
           };
           soundEngine.setMuted(restoredProgress.muted);
           setProgress(restoredProgress);
           saveProgress(restoredProgress, firebaseUser.uid, firebaseUser.email);
 
           const unitSigs = new Map<string, string>();
-          for (const item of cloudSave.units) {
-            unitSigs.set(item.instanceId, buildUnitSignature(item));
+          if (remoteSave) {
+            for (const item of remoteSave.units) {
+              unitSigs.set(item.instanceId, buildUnitSignature(item));
+            }
           }
           lastUnitsSigRef.current = unitSigs;
 
@@ -919,7 +1022,13 @@ export default function App() {
         }
       } catch (err) {
         if (!cancelled) {
-          setAuthError(err instanceof Error ? err.message : 'Không thể tải dữ liệu người chơi.');
+          cloudLoadStatusRef.current = 'error';
+          setCloudReady(false);
+          setAuthError(
+            err instanceof Error
+              ? `Không thể đọc dữ liệu Cloud (${err.message}). Dữ liệu cũ vẫn an toàn — bấm Thử Tải Lại.`
+              : 'Không thể tải dữ liệu người chơi từ Cloud.',
+          );
         }
       }
     })();
@@ -927,7 +1036,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, firebaseUser, cookieAccepted]);
+  }, [authReady, firebaseUser, cookieAccepted, cloudRetryTick]);
 
   // Debounced auto-save to Firestore whenever player state changes
   useEffect(() => {
@@ -935,7 +1044,7 @@ export default function App() {
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
     }
-    const delayMs = profileExistsRef.current ? 350 : 100;
+    const delayMs = profileExistsRef.current ? 150 : 80;
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
       void flushCloudSave();
@@ -961,9 +1070,15 @@ export default function App() {
     };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pagehide', onBeforeUnload);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pagehide', onBeforeUnload);
+      if (retrySaveTimerRef.current !== null) {
+        window.clearTimeout(retrySaveTimerRef.current);
+        retrySaveTimerRef.current = null;
+      }
     };
   }, [flushCloudSave]);
 
@@ -1567,7 +1682,7 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
-      await flushCloudSave();
+      await flushCloudSave(true);
     } catch {
       // ignore flush error on logout
     }
@@ -1580,6 +1695,83 @@ export default function App() {
     setScreen('lobby');
     await signOutGoogle();
   };
+
+  const handleExportBackup = useCallback(() => {
+    const user = firebaseUserRef.current;
+    if (!user) return;
+    const payload = buildLiveCloudSavePayload(user.uid);
+    const json = exportCloudSaveBackupJson(payload, user.email);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeName = (payload.playerName || 'commander').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    a.href = url;
+    a.download = `toilet-defense-backup-${safeName}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    pushNotification('info', 'Đã xuất file sao lưu', 'Giữ file .json này để khôi phục sang bất kỳ tài khoản AI Studio nào.');
+  }, [buildLiveCloudSavePayload, pushNotification]);
+
+  const handleImportBackup = useCallback(
+    async (rawJson: string) => {
+      const user = firebaseUserRef.current;
+      const mp = mpRef.current;
+      if (!user || !mp) {
+        throw new Error('Cần đăng nhập Google trước khi khôi phục dữ liệu.');
+      }
+      const parsedSave = parseCloudSaveBackupJson(rawJson, user.uid, user.displayName);
+      const res = await mp.hydratePlayerState({
+        ...parsedSave,
+        forceRestore: true,
+      });
+
+      const nextOwned = createDefaultOwnedUnitsRecord();
+      for (const item of res.inventory) {
+        nextOwned[item.unitId] = (nextOwned[item.unitId] || 0) + 1;
+      }
+      const restoredProgress: PlayerProgress = {
+        playerName: parsedSave.playerName,
+        coins: res.wallet.coins,
+        gems: res.wallet.gemsAvailable,
+        ownedUnits: nextOwned,
+        ownedSpells: { ...res.wallet.spells },
+        equippedUnits: parsedSave.equippedUnits,
+        selectedMapId: parsedSave.selectedMapId,
+        bestWave: parsedSave.bestWave,
+        totalWins: parsedSave.totalWins,
+        muted: parsedSave.muted,
+      };
+      soundEngine.setMuted(restoredProgress.muted);
+      setProgress(restoredProgress);
+      progressRef.current = restoredProgress;
+      setWallet(res.wallet);
+      walletRef.current = res.wallet;
+      setInventory(res.inventory);
+      inventoryRef.current = res.inventory;
+      setCandyWallet(res.candyWallet);
+      candyWalletRef.current = res.candyWallet;
+      setChristmasPass(res.passState);
+      christmasPassRef.current = res.passState;
+
+      saveProgress(restoredProgress, user.uid, user.email);
+      saveFullCloudSnapshotLocal(user.uid, user.email, parsedSave as unknown as Record<string, unknown>);
+      cloudSaveRef.current = parsedSave;
+      cloudLoadStatusRef.current = 'loaded';
+      allowMassUnitDeleteRef.current = true;
+      setCloudReady(true);
+      cloudReadyRef.current = true;
+
+      await flushCloudSave(true);
+      pushNotification(
+        'unit',
+        'Khôi phục thành công!',
+        `${res.wallet.coins.toLocaleString('vi-VN')} Xu · ${res.wallet.gemsAvailable.toLocaleString('vi-VN')} Gems · ${res.inventory.length} Unit đã lưu lên Cloud.`,
+      );
+    },
+    [flushCloudSave, pushNotification],
+  );
 
   return (
     <div className="relative h-dvh w-screen overflow-hidden bg-slate-950">
@@ -1595,6 +1787,10 @@ export default function App() {
         onAcceptCookiesOnly={handleAcceptCookiesOnly}
         onSwitchAccount={() => {
           void handleSignOut();
+        }}
+        onRetryCloudSync={() => {
+          setAuthError(null);
+          setCloudRetryTick((t) => t + 1);
         }}
       />
 
@@ -1669,9 +1865,14 @@ export default function App() {
                   email: firebaseUser.email,
                   displayName: firebaseUser.displayName,
                   syncing: cloudSyncing,
+                  syncError: cloudSyncError,
+                  lastSyncedAt: cloudLastSyncedAt,
                 }
               : null
           }
+          onForceCloudSync={() => flushCloudSave(true)}
+          onExportBackup={handleExportBackup}
+          onImportBackup={handleImportBackup}
           onSignOut={() => {
             void handleSignOut();
           }}

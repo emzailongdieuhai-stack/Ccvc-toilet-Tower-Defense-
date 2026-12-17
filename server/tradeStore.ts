@@ -493,12 +493,14 @@ export class TradeStore {
       dailyCheckinClaimed?: boolean;
       nextUnitIndex?: number;
       bestWave?: number;
+      selectedMapId?: MapConfig['id'];
       christmasBestWave?: number;
       christmasWins?: number;
       christmasPassPoints?: number;
       christmasClaimedTiers?: number[];
       christmasPurchasedShop?: UnitId[];
       spells?: Partial<Record<SpellId, number>>;
+      forceRestore?: boolean;
       units?: Array<{
         instanceId: string;
         unitId: UnitId;
@@ -522,10 +524,10 @@ export class TradeStore {
     return this.withPlayerLock(playerId, () => {
       const wallet = this.ensureWallet(playerId);
       const alreadyActive = this.hydratedFromCloud.has(playerId) || wallet.version > 1;
-      if (alreadyActive) {
+      if (alreadyActive && !save.forceRestore) {
         return {
           wallet: this.toWalletSnapshot(wallet),
-          inventory: this.getPlayerInventory(playerId, 200),
+          inventory: this.getPlayerInventory(playerId),
           candyWallet: this.toCandyWalletSnapshot(wallet),
           passState: this.toChristmasPassState(wallet),
           hydrated: false,
@@ -569,8 +571,23 @@ export class TradeStore {
       };
 
       const meta = this.playerMeta.get(playerId);
-      if (meta && typeof save.bestWave === 'number') {
-        meta.bestWave = Math.max(meta.bestWave, toInt(save.bestWave, 0));
+      const restoredBestWave = typeof save.bestWave === 'number' ? toInt(save.bestWave, 0) : 0;
+      if (meta && restoredBestWave > 0) {
+        meta.bestWave = Math.max(meta.bestWave, restoredBestWave);
+        if (!meta.bestWaveAt) meta.bestWaveAt = Date.now();
+      }
+      if (restoredBestWave > 0) {
+        const existingLb = this.currentLeaderboard.get(playerId);
+        if (!existingLb || restoredBestWave > existingLb.bestWave) {
+          this.currentLeaderboard.set(playerId, {
+            playerId,
+            playerName: cleanName || this.playerNames.get(playerId) || playerId,
+            bestWave: restoredBestWave,
+            achievedAt: existingLb?.achievedAt || Date.now(),
+            mapId: save.selectedMapId || existingLb?.mapId || 'city_avenue',
+            seasonId: this.currentSeasonId,
+          });
+        }
       }
 
       // Replace freshly-seeded starter items with persisted cloud unit instances
@@ -584,7 +601,7 @@ export class TradeStore {
       indexSet.clear();
 
       let maxIndexNum = 0;
-      const savedUnits = Array.isArray(save.units) ? save.units.slice(0, 200) : [];
+      const savedUnits = Array.isArray(save.units) ? save.units.slice(0, 20000) : [];
       for (const raw of savedUnits) {
         if (!raw || !(raw.unitId in UNITS)) continue;
         const unitId = raw.unitId;
@@ -652,7 +669,7 @@ export class TradeStore {
 
       return {
         wallet: this.toWalletSnapshot(wallet),
-        inventory: this.getPlayerInventory(playerId, 200),
+        inventory: this.getPlayerInventory(playerId),
         candyWallet: this.toCandyWalletSnapshot(wallet),
         passState: this.toChristmasPassState(wallet),
         hydrated: true,
@@ -865,7 +882,7 @@ export class TradeStore {
       return {
         ...cached,
         wallet: this.getWallet(playerId),
-        inventory: this.getPlayerInventory(playerId, 120),
+        inventory: this.getPlayerInventory(playerId),
         deduplicated: true,
       };
     }
@@ -878,7 +895,7 @@ export class TradeStore {
         return {
           ...cachedInLock,
           wallet: this.getWallet(playerId),
-          inventory: this.getPlayerInventory(playerId, 120),
+          inventory: this.getPlayerInventory(playerId),
           deduplicated: true,
         };
       }
@@ -959,7 +976,7 @@ export class TradeStore {
         });
 
         const wSnap = this.toWalletSnapshot(wallet);
-        const invSnap = this.getPlayerInventory(playerId, 120);
+        const invSnap = this.getPlayerInventory(playerId);
         const response: CoinRandomResponse = {
           wallet: wSnap,
           results,
@@ -1024,7 +1041,7 @@ export class TradeStore {
       return {
         ...cached,
         wallet: this.getWallet(playerId),
-        inventory: this.getPlayerInventory(playerId, 120),
+        inventory: this.getPlayerInventory(playerId),
         deduplicated: true,
       };
     }
@@ -1037,7 +1054,7 @@ export class TradeStore {
         return {
           ...cachedInLock,
           wallet: this.getWallet(playerId),
-          inventory: this.getPlayerInventory(playerId, 120),
+          inventory: this.getPlayerInventory(playerId),
           deduplicated: true,
         };
       }
@@ -1116,7 +1133,7 @@ export class TradeStore {
         });
 
         const wSnap = this.toWalletSnapshot(wallet);
-        const invSnap = this.getPlayerInventory(playerId, 120);
+        const invSnap = this.getPlayerInventory(playerId);
         const response: GemRandomResponse = {
           wallet: wSnap,
           results,
@@ -2233,7 +2250,7 @@ export class TradeStore {
         ...cached,
         wallet: this.getWallet(playerId),
         candyWallet: this.toCandyWalletSnapshot(this.ensureWallet(playerId)),
-        inventory: this.getPlayerInventory(playerId, 120),
+        inventory: this.getPlayerInventory(playerId),
         history: this.getChristmasRollHistory(playerId, 30),
         deduplicated: true,
       };
@@ -2248,7 +2265,7 @@ export class TradeStore {
           ...cachedInLock,
           wallet: this.getWallet(playerId),
           candyWallet: this.toCandyWalletSnapshot(this.ensureWallet(playerId)),
-          inventory: this.getPlayerInventory(playerId, 120),
+          inventory: this.getPlayerInventory(playerId),
           history: this.getChristmasRollHistory(playerId, 30),
           deduplicated: true,
         };
@@ -2359,7 +2376,7 @@ export class TradeStore {
 
         const wSnap = this.toWalletSnapshot(wallet);
         const cSnap = this.toCandyWalletSnapshot(wallet);
-        const invSnap = this.getPlayerInventory(playerId, 120);
+        const invSnap = this.getPlayerInventory(playerId);
         const historySnap = this.getChristmasRollHistory(playerId, 30);
 
         const response: ChristmasRollResponse = {

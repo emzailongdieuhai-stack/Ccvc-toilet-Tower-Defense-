@@ -79,6 +79,42 @@ async function runTests() {
   assert.strictEqual(second.hydrated, false);
   assert.strictEqual(second.wallet.coins, 12345);
 
+  // Best wave & wealth leaderboard must reflect hydrated cloud save immediately
+  const lb = store.getLeaderboard(uid);
+  assert.strictEqual(lb.myEntry?.bestWave, 42, 'Hydrated bestWave must appear on leaderboard');
+  const wealthCoins = store.getWealthLeaderboard(uid, 'coins');
+  assert.strictEqual(wealthCoins.myEntry?.coins, 12345, 'Hydrated coins must appear on wealth leaderboard');
+
+  // forceRestore=true must allow restoring >250 units (e.g. 260 units) without 120/200 truncation
+  const bulkUnits = Array.from({ length: 260 }, (_, idx) => ({
+    instanceId: `itm_bulk_${idx + 1}`,
+    unitId: (idx % 2 === 0 ? 'dj_tv_man' : 'glitch_converter') as 'dj_tv_man' | 'glitch_converter',
+    unitIndex: `#${String(idx + 1).padStart(3, '0')}`,
+    unitIndexNum: idx + 1,
+    originOwnerId: uid,
+    originIndex: `#${String(idx + 1).padStart(3, '0')}`,
+    level: (idx % 5) + 1,
+    attackCooldownSec: null,
+    bound: false,
+    acquiredAt: 1700000000000 + idx,
+  }));
+  const forced = await store.hydratePlayerFromCloudSave(uid, {
+    playerName: 'GoogleCommanderRestored',
+    coins: 99999,
+    gemsAvailable: 4321,
+    candyBalance: 888,
+    bestWave: 67,
+    selectedMapId: 'city_avenue',
+    nextUnitIndex: 261,
+    forceRestore: true,
+    units: bulkUnits,
+  });
+  assert.strictEqual(forced.hydrated, true, 'forceRestore=true must re-hydrate an active session');
+  assert.strictEqual(forced.wallet.coins, 99999);
+  assert.strictEqual(forced.wallet.gemsAvailable, 4321);
+  assert.strictEqual(forced.inventory.length, 260, 'All 260 units must hydrate without 120/200 truncation');
+  assert.strictEqual(store.getLeaderboard(uid).myEntry?.bestWave, 67);
+
   // Malformed Firebase token must reject cleanly
   let rejected = false;
   try {
@@ -104,7 +140,7 @@ async function runTests() {
   }
   assert.strictEqual(revokedDenied, true, 'Revoked admin session must be rejected');
 
-  console.log('[PASS] Per-player cloud hydration, anti-overwrite guard, Firebase token, and Admin email session tests passed!');
+  console.log('[PASS] Per-player cloud hydration, unlimited unit sync, anti-overwrite guard, forceRestore, Firebase token, and Admin email session tests passed!');
 }
 
 runTests().catch((err) => {

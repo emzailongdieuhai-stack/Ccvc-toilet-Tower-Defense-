@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   BookOpen,
@@ -9,6 +9,7 @@ import {
   CloudLightning,
   Coins,
   Compass,
+  Download,
   Filter,
   Focus,
   Gem,
@@ -24,6 +25,7 @@ import {
   Package,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Send,
   Settings,
@@ -34,6 +36,7 @@ import {
   Star,
   Swords,
   Trophy,
+  Upload,
   Volume2,
   VolumeX,
   Wand2,
@@ -124,7 +127,16 @@ interface LobbyOverlayProps {
   onOpenAdminPanel: () => void;
   onOpenChristmasModal: () => void;
   onTeleportZone: (target: LobbyTeleportTarget) => void;
-  authAccount?: { email: string | null; displayName: string | null; syncing: boolean } | null;
+  authAccount?: {
+    email: string | null;
+    displayName: string | null;
+    syncing: boolean;
+    syncError?: string | null;
+    lastSyncedAt?: number | null;
+  } | null;
+  onForceCloudSync?: () => Promise<boolean>;
+  onExportBackup?: () => void;
+  onImportBackup?: (rawJson: string) => Promise<void>;
   onSignOut?: () => void;
 }
 
@@ -345,6 +357,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onOpenChristmasModal,
   onTeleportZone,
   authAccount,
+  onForceCloudSync,
+  onExportBackup,
+  onImportBackup,
   onSignOut,
 }) => {
   const [activePanel, setActivePanel] = useState<LobbyPanel>('none');
@@ -1666,28 +1681,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             </div>
 
             {authAccount && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-2.5">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-extrabold text-emerald-300">
-                    {authAccount.syncing ? 'Đang đồng bộ dữ liệu...' : 'Đã lưu tự động qua Google & Cookie'}
-                  </div>
-                  <div className="truncate text-xs font-bold text-white">
-                    {authAccount.email || authAccount.displayName || 'Tài khoản Google'}
-                  </div>
-                </div>
-                {onSignOut && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowSettings(false);
-                      onSignOut();
-                    }}
-                    className="flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black text-rose-200 hover:bg-rose-500/25"
-                  >
-                    <LogOut className="h-3.5 w-3.5" /> Đăng xuất
-                  </button>
-                )}
-              </div>
+              <AccountSyncBackupCard
+                authAccount={authAccount}
+                onForceCloudSync={onForceCloudSync}
+                onExportBackup={onExportBackup}
+                onImportBackup={onImportBackup}
+                onSignOut={() => {
+                  setShowSettings(false);
+                  onSignOut?.();
+                }}
+              />
             )}
 
             <div className="gui-halftone rounded-xl border border-slate-700 p-2.5">
@@ -1778,3 +1781,174 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
     </div>
   );
 };
+
+interface AccountSyncBackupCardProps {
+  authAccount: {
+    email: string | null;
+    displayName: string | null;
+    syncing: boolean;
+    syncError?: string | null;
+    lastSyncedAt?: number | null;
+  };
+  onForceCloudSync?: () => Promise<boolean>;
+  onExportBackup?: () => void;
+  onImportBackup?: (rawJson: string) => Promise<void>;
+  onSignOut?: () => void;
+}
+
+const AccountSyncBackupCard: React.FC<AccountSyncBackupCardProps> = ({
+  authAccount,
+  onForceCloudSync,
+  onExportBackup,
+  onImportBackup,
+  onSignOut,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  const handleSyncClick = async () => {
+    if (!onForceCloudSync || backupBusy) return;
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const ok = await onForceCloudSync();
+      setBackupMsg(
+        ok
+          ? { kind: 'ok', text: 'Đã đồng bộ dữ liệu lên Cloud an toàn!' }
+          : { kind: 'err', text: 'Đồng bộ chưa thành công, hệ thống sẽ tự thử lại.' },
+      );
+    } catch (err) {
+      setBackupMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Lỗi đồng bộ dữ liệu Cloud.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !onImportBackup) return;
+    setBackupBusy(true);
+    setBackupMsg(null);
+    try {
+      const rawText = await file.text();
+      await onImportBackup(rawText);
+      setBackupMsg({
+        kind: 'ok',
+        text: 'Đã khôi phục & đồng bộ toàn bộ dữ liệu cũ lên tài khoản Google!',
+      });
+    } catch (err) {
+      setBackupMsg({
+        kind: 'err',
+        text: err instanceof Error ? err.message : 'Không thể đọc file sao lưu.',
+      });
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className={`space-y-2 rounded-xl border p-2.5 ${
+        authAccount.syncError
+          ? 'border-rose-500/50 bg-rose-950/30'
+          : 'border-emerald-500/40 bg-emerald-950/30'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div
+            className={`text-[11px] font-extrabold ${
+              authAccount.syncError ? 'text-rose-300' : 'text-emerald-300'
+            }`}
+          >
+            {authAccount.syncing
+              ? 'Đang đồng bộ dữ liệu lên Cloud...'
+              : authAccount.syncError
+                ? 'Lỗi đồng bộ Cloud — bấm Lưu Cloud ngay'
+                : 'Đã lưu tự động qua Google & Cloud'}
+          </div>
+          <div className="truncate text-xs font-bold text-white">
+            {authAccount.email || authAccount.displayName || 'Tài khoản Google'}
+          </div>
+          {authAccount.lastSyncedAt && !authAccount.syncError && (
+            <div className="text-[10px] text-slate-300">
+              Lưu gần nhất: {new Date(authAccount.lastSyncedAt).toLocaleTimeString('vi-VN')}
+            </div>
+          )}
+        </div>
+        {onSignOut && (
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-500/15 px-2.5 py-1.5 text-[11px] font-black text-rose-200 hover:bg-rose-500/25"
+          >
+            <LogOut className="h-3.5 w-3.5" /> Đăng xuất
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
+        {onForceCloudSync && (
+          <button
+            type="button"
+            disabled={backupBusy || authAccount.syncing}
+            onClick={() => void handleSyncClick()}
+            className="flex items-center gap-1 rounded-lg border border-sky-400/50 bg-sky-500/20 px-2.5 py-1 text-[10px] font-black text-sky-200 hover:bg-sky-500/30 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3 w-3 ${authAccount.syncing ? 'animate-spin' : ''}`} />
+            Lưu Cloud Ngay
+          </button>
+        )}
+        {onExportBackup && (
+          <button
+            type="button"
+            disabled={backupBusy}
+            onClick={onExportBackup}
+            className="flex items-center gap-1 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[10px] font-black text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+          >
+            <Download className="h-3 w-3" />
+            Tải Sao Lưu (.json)
+          </button>
+        )}
+        {onImportBackup && (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => void handleFileChange(e)}
+            />
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 text-[10px] font-black text-emerald-200 hover:bg-emerald-500/30 disabled:opacity-50"
+            >
+              <Upload className="h-3 w-3" />
+              Khôi Phục (.json)
+            </button>
+          </>
+        )}
+      </div>
+
+      {(backupMsg || authAccount.syncError) && (
+        <div
+          className={`rounded-lg px-2 py-1 text-[10px] font-bold ${
+            backupMsg?.kind === 'ok'
+              ? 'bg-emerald-500/20 text-emerald-200'
+              : 'bg-rose-500/20 text-rose-200'
+          }`}
+        >
+          {backupMsg?.text || authAccount.syncError}
+        </div>
+      )}
+    </div>
+  );
+};
+

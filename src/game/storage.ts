@@ -140,3 +140,94 @@ export function saveProgress(progress: PlayerProgress, uid?: string | null, emai
     // Ignore storage quota errors
   }
 }
+
+const FULL_CLOUD_UID_PREFIX = 'toilet_defense_cloud_full_uid_v1_';
+const FULL_CLOUD_EMAIL_PREFIX = 'toilet_defense_cloud_full_email_v1_';
+
+export interface StoredFullCloudSnapshot {
+  ownerUid: string;
+  email?: string | null;
+  savedAt: number;
+  save: Record<string, unknown>;
+}
+
+export function hasMeaningfulSaveData(raw: Record<string, unknown> | null | undefined): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const coins = Number(raw.coins ?? 500);
+  const gems = Number(raw.gemsAvailable ?? 0);
+  const candy = Number(raw.candyBalance ?? 0);
+  const totalCandyEarned = Number(raw.totalCandyEarned ?? 0);
+  const bestWave = Number(raw.bestWave ?? 0);
+  const christmasBestWave = Number(raw.christmasBestWave ?? 0);
+  const totalWins = Number(raw.totalWins ?? 0);
+  const units = Array.isArray(raw.units) ? raw.units : [];
+  if (
+    coins !== 500 ||
+    gems > 0 ||
+    candy > 0 ||
+    totalCandyEarned > 0 ||
+    bestWave > 0 ||
+    christmasBestWave > 0 ||
+    totalWins > 0 ||
+    units.length > 4
+  ) {
+    return true;
+  }
+  const hasHighLevelOrRare = units.some((u) => {
+    if (!u || typeof u !== 'object') return false;
+    const rec = u as Record<string, unknown>;
+    return Number(rec.level ?? 1) > 1;
+  });
+  return hasHighLevelOrRare;
+}
+
+export function saveFullCloudSnapshotLocal(
+  uid: string,
+  email: string | null | undefined,
+  save: Record<string, unknown>,
+): void {
+  if (!uid) return;
+  try {
+    const payload: StoredFullCloudSnapshot = {
+      ownerUid: uid,
+      email: email ? email.trim().toLowerCase() : null,
+      savedAt: Date.now(),
+      save,
+    };
+    const serialized = JSON.stringify(payload);
+    localStorage.setItem(`${FULL_CLOUD_UID_PREFIX}${uid}`, serialized);
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    if (cleanEmail) {
+      localStorage.setItem(`${FULL_CLOUD_EMAIL_PREFIX}${cleanEmail}`, serialized);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadFullCloudSnapshotLocal(
+  uid: string,
+  email?: string | null,
+): StoredFullCloudSnapshot | null {
+  try {
+    const rawByUid = uid ? localStorage.getItem(`${FULL_CLOUD_UID_PREFIX}${uid}`) : null;
+    if (rawByUid) {
+      const parsed = JSON.parse(rawByUid) as StoredFullCloudSnapshot;
+      if (parsed && parsed.save && typeof parsed.save === 'object') {
+        return parsed;
+      }
+    }
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    const rawByEmail = cleanEmail ? localStorage.getItem(`${FULL_CLOUD_EMAIL_PREFIX}${cleanEmail}`) : null;
+    if (rawByEmail) {
+      const parsed = JSON.parse(rawByEmail) as StoredFullCloudSnapshot;
+      if (parsed && parsed.save && typeof parsed.save === 'object') {
+        return parsed;
+      }
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return null;
+}
+

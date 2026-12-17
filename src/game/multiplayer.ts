@@ -248,6 +248,7 @@ export class MultiplayerClient {
     dailyCheckinClaimed: boolean;
     nextUnitIndex: number;
     bestWave: number;
+    selectedMapId?: MapConfig['id'];
     christmasBestWave: number;
     christmasWins: number;
     christmasPassPoints: number;
@@ -255,6 +256,7 @@ export class MultiplayerClient {
     christmasPurchasedShop: UnitId[];
     spells: Record<SpellId, number>;
     units: InventoryItemRecord[];
+    forceRestore?: boolean;
   }) {
     return this.apiRequest<{
       wallet: WalletSnapshot;

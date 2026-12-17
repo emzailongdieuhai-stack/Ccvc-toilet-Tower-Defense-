@@ -265,7 +265,7 @@ function parseMapId(raw: unknown): MapConfig['id'] {
 
 async function startServer() {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '15mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, players: clients.size, rooms: rooms.size });
@@ -277,7 +277,7 @@ async function startServer() {
     const pid = req.playerId!;
     res.json({
       wallet: tradeStore.getWallet(pid),
-      inventory: tradeStore.getPlayerInventory(pid, 120),
+      inventory: tradeStore.getPlayerInventory(pid),
       totalUnits: tradeStore.getPlayerUnitCount(pid),
     });
   });
@@ -306,7 +306,7 @@ async function startServer() {
       const pid = req.playerId!;
       const ownedUnits = (req.body?.ownedUnits || {}) as Record<string, number>;
       const inventory = await tradeStore.syncInitialUnitsFromClient(pid, ownedUnits);
-      res.json({ inventory: inventory.slice(0, 120), wallet: tradeStore.getWallet(pid) });
+      res.json({ inventory, wallet: tradeStore.getWallet(pid) });
     } catch (err) {
       handleApiError(res, err);
     }
@@ -343,7 +343,7 @@ async function startServer() {
       const pid = req.playerId!;
       const unitIds = Array.isArray(req.body?.unitIds) ? (req.body.unitIds as UnitId[]).slice(0, 5) : [];
       const created = await tradeStore.grantGachaUnits(pid, unitIds);
-      res.json({ created, inventory: tradeStore.getPlayerInventory(pid, 120) });
+      res.json({ created, inventory: tradeStore.getPlayerInventory(pid) });
     } catch (err) {
       handleApiError(res, err);
     }
@@ -484,7 +484,7 @@ async function startServer() {
       const result = await tradeStore.recruitCatalogUnit(pid, unitId);
       res.status(201).json({
         ...result,
-        inventory: tradeStore.getPlayerInventory(pid, 120),
+        inventory: tradeStore.getPlayerInventory(pid),
       });
     } catch (err) {
       handleApiError(res, err);
@@ -497,7 +497,7 @@ async function startServer() {
       const result = await tradeStore.upgradePlayerUnit(pid, req.params.instanceId);
       res.json({
         ...result,
-        inventory: tradeStore.getPlayerInventory(pid, 120),
+        inventory: tradeStore.getPlayerInventory(pid),
       });
     } catch (err) {
       handleApiError(res, err);
@@ -588,7 +588,7 @@ async function startServer() {
       const result = await tradeStore.claimAllMails(pid);
       res.json({
         ...result,
-        inventory: tradeStore.getPlayerInventory(pid, 120),
+        inventory: tradeStore.getPlayerInventory(pid),
       });
     } catch (err) {
       handleApiError(res, err);
@@ -610,7 +610,7 @@ async function startServer() {
       const result = await tradeStore.claimMail(pid, req.params.mailId);
       res.json({
         ...result,
-        inventory: tradeStore.getPlayerInventory(pid, 120),
+        inventory: tradeStore.getPlayerInventory(pid),
       });
     } catch (err) {
       handleApiError(res, err);
@@ -1110,7 +1110,7 @@ async function startServer() {
       const result = await tradeStore.claimChristmasPassTier(pid, tier);
       res.json({
         ...result,
-        inventory: tradeStore.getPlayerInventory(pid, 120),
+        inventory: tradeStore.getPlayerInventory(pid),
       });
     } catch (err) {
       handleApiError(res, err);
@@ -1125,7 +1125,7 @@ async function startServer() {
       const result = await tradeStore.purchaseChristmasShopUnit(pid, unitId, currency);
       res.json({
         ...result,
-        inventory: tradeStore.getPlayerInventory(pid, 120),
+        inventory: tradeStore.getPlayerInventory(pid),
       });
     } catch (err) {
       handleApiError(res, err);
@@ -1258,7 +1258,7 @@ async function startServer() {
           tokenToPlayerId.set(sessionToken, uid);
 
           const wallet = tradeStore.registerPlayer(uid, displayName, clientIp, clientDevice);
-          const inventory = tradeStore.getPlayerInventory(uid, 200);
+          const inventory = tradeStore.getPlayerInventory(uid);
           const mailbox = tradeStore.getMailbox(uid, 1, 1);
           const adminSession = isVerifiedAdminEmail(normalizedEmail, verified.emailVerified)
             ? tradeStore.grantEmailAdminSession(uid, normalizedEmail, clientIp, clientDevice)

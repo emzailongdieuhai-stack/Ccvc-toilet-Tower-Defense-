@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { User } from 'firebase/auth';
-import { Check, Cookie, Loader2, ShieldCheck } from 'lucide-react';
+import { Check, Cookie, Copy, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
 
 interface AuthGateOverlayProps {
   authReady: boolean;
@@ -11,6 +11,7 @@ interface AuthGateOverlayProps {
   onGoogleLoginAndAcceptCookies: () => void;
   onAcceptCookiesOnly: () => void;
   onSwitchAccount: () => void;
+  onRetryCloudSync?: () => void;
 }
 
 export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
@@ -22,9 +23,11 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
   onGoogleLoginAndAcceptCookies,
   onAcceptCookiesOnly,
   onSwitchAccount,
+  onRetryCloudSync,
 }) => {
   const [cookieChecked, setCookieChecked] = useState(true);
   const [consentWarning, setConsentWarning] = useState<string | null>(null);
+  const [copiedHost, setCopiedHost] = useState(false);
 
   if (!authReady) {
     return (
@@ -39,9 +42,20 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
     );
   }
 
-  if (user && cookieAccepted) {
+  if (user && cookieAccepted && !error) {
     return null;
   }
+
+  const isUnauthorizedDomain = Boolean(error && error.includes('unauthorized-domain'));
+  const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  const handleCopyHost = () => {
+    if (!currentHost || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(currentHost).then(() => {
+      setCopiedHost(true);
+      window.setTimeout(() => setCopiedHost(false), 2000);
+    });
+  };
 
   const handlePrimaryClick = () => {
     if (!cookieChecked) {
@@ -50,7 +64,11 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
     }
     setConsentWarning(null);
     if (user) {
-      onAcceptCookiesOnly();
+      if (cookieAccepted && onRetryCloudSync) {
+        onRetryCloudSync();
+      } else {
+        onAcceptCookiesOnly();
+      }
     } else {
       onGoogleLoginAndAcceptCookies();
     }
@@ -122,8 +140,28 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
           </label>
 
           {(consentWarning || error) && (
-            <div className="rounded-xl border border-rose-500/60 bg-rose-500/15 px-3 py-2 text-[11px] font-bold text-rose-200">
-              {consentWarning || error}
+            <div className="space-y-1.5 rounded-xl border border-rose-500/60 bg-rose-500/15 px-3 py-2 text-[11px] font-bold text-rose-200">
+              <div>{consentWarning || error}</div>
+              {isUnauthorizedDomain && currentHost && (
+                <div className="rounded-lg border border-amber-400/40 bg-slate-950/80 p-2 text-[10px] font-normal text-amber-200">
+                  <div>
+                    Khi import sang tài khoản AI Studio mới, hãy thêm domain này vào Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized domains:
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-2">
+                    <code className="truncate font-mono text-[10px] font-bold text-white">
+                      {currentHost}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyHost}
+                      className="flex shrink-0 items-center gap-1 rounded bg-amber-400 px-2 py-0.5 text-[10px] font-black text-slate-950 hover:bg-amber-300"
+                    >
+                      <Copy className="h-3 w-3" />
+                      {copiedHost ? 'Đã chép' : 'Chép'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -139,10 +177,17 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
                 <span>Đang kết nối Google...</span>
               </>
             ) : user ? (
-              <>
-                <Check className="h-4 w-4 text-emerald-600" />
-                <span>Chấp nhận Cookie &amp; Vào Game</span>
-              </>
+              cookieAccepted ? (
+                <>
+                  <RefreshCw className="h-4 w-4 text-sky-600" />
+                  <span>Thử Tải Lại Dữ Liệu Cloud</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4 text-emerald-600" />
+                  <span>Chấp nhận Cookie &amp; Vào Game</span>
+                </>
+              )
             ) : (
               <>
                 <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0">
@@ -172,3 +217,4 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
     </div>
   );
 };
+
