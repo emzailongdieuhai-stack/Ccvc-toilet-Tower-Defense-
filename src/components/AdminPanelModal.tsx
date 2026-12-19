@@ -1162,7 +1162,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   )}
                                   {w.candyRewardMultiplier > 1 && (
                                     <span className="rounded bg-pink-500/20 px-1.5 py-0.5 text-pink-300">
-                                      Candy x{w.candyRewardMultiplier}
+                                      Shards x{w.candyRewardMultiplier}
                                     </span>
                                   )}
                                   {w.enemySlowFactor > 0 && (

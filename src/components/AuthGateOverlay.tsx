@@ -113,7 +113,7 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
             </div>
           ) : (
             <p className="leading-relaxed text-slate-300">
-              Mỗi người chơi cần đăng nhập bằng <strong className="text-white">Google</strong> để đồng bộ Xu, Gems, Candy, Kho Unit và Kỷ lục Wave theo tài khoản riêng.
+              Mỗi người chơi cần đăng nhập bằng <strong className="text-white">Google</strong> để đồng bộ Xu, Gems, Mảnh Ác Mộng, Kho Unit và Kỷ lục Wave theo tài khoản riêng.
             </p>
           )}
 

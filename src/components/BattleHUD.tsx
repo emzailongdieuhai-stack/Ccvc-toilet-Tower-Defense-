@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowUpCircle,
-  Candy,
   Clock,
   CloudLightning,
   Coins,
@@ -176,8 +175,8 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
               W{snapshot.wave}/{snapshot.endlessMode ? '∞' : snapshot.totalWaves}
             </span>
             {snapshot.christmasMode && (
-              <span className="rounded bg-cyan-500/20 px-1 py-0.5 text-[9px] font-black text-cyan-200">
-                Noel
+              <span className="rounded bg-rose-500/25 px-1 py-0.5 text-[9px] font-black text-rose-200">
+                Nightmare
               </span>
             )}
             {snapshot.endlessMode && (
@@ -201,7 +200,7 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
 
           {(snapshot.christmasMode || snapshot.earnedCandy > 0) && (
             <div className="flex items-center gap-1 border-l border-slate-800 pl-2">
-              <Candy className="h-3.5 w-3.5 text-rose-400" />
+              <Flame className="h-3.5 w-3.5 text-rose-400" />
               <span className="font-mono-num text-[11px] font-extrabold text-rose-300 sm:text-xs">
                 +{snapshot.earnedCandy}
               </span>
@@ -1053,7 +1052,7 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
                 )}
                 {snapshot.earnedCandy > 0 && (
                   <div className="mt-0.5 flex items-center justify-center gap-1 font-mono-num text-xs font-black text-rose-300">
-                    <Candy className="h-3 w-3" /> +{snapshot.earnedCandy} Candy
+                    <Flame className="h-3 w-3" /> +{snapshot.earnedCandy} Mảnh Ác Mộng
                   </div>
                 )}
               </div>

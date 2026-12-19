@@ -426,6 +426,7 @@ export const UnitGemsManagerModal: React.FC<UnitGemsManagerModalProps> = ({
                 <option value="secret">Secret</option>
                 <option value="divine">Divine</option>
                 <option value="super_divine">Super Divine</option>
+                <option value="error">Error???!!</option>
               </select>
 
               <select
@@ -461,7 +462,8 @@ export const UnitGemsManagerModal: React.FC<UnitGemsManagerModalProps> = ({
               >
                 <option value="ALL">Mọi Event Tag</option>
                 <option value="ANY_EVENT">Tất cả Unit Event</option>
-                <option value="Christmas">Christmas (Giáng Sinh)</option>
+                <option value="Nightmare">Nightmare (Ác Mộng)</option>
+                <option value="Christmas">Christmas (Lưu trữ)</option>
                 <option value="StPatrick2024">StPatrick2024</option>
                 <option value="Event">Event</option>
               </select>
@@ -825,6 +827,7 @@ export const UnitGemsManagerModal: React.FC<UnitGemsManagerModalProps> = ({
                 <option value="secret">Secret</option>
                 <option value="divine">Divine</option>
                 <option value="super_divine">Super Divine</option>
+                <option value="error">Error???!!</option>
               </select>
 
               <select
@@ -844,7 +847,8 @@ export const UnitGemsManagerModal: React.FC<UnitGemsManagerModalProps> = ({
               >
                 <option value="ALL">Mọi sự kiện</option>
                 <option value="ANY_EVENT">Tất cả Event</option>
-                <option value="Christmas">Christmas (Giáng Sinh)</option>
+                <option value="Nightmare">Nightmare (Ác Mộng)</option>
+                <option value="Christmas">Christmas (Lưu trữ)</option>
                 <option value="StPatrick2024">StPatrick2024 (Clover)</option>
                 <option value="Event">Event</option>
               </select>

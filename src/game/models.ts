@@ -26,6 +26,11 @@ export interface AnimatedUnitRig {
   glitchOrbitShards?: THREE.Object3D[];
   glitchCore?: THREE.Mesh;
   glitchWings?: THREE.Object3D[];
+  santaErrorRings?: THREE.Object3D[];
+  santaErrorShards?: THREE.Object3D[];
+  santaErrorCore?: THREE.Mesh;
+  santaErrorBell?: THREE.Group;
+  santaErrorHead?: THREE.Group;
 }
 
 export interface AnimatedEnemyRig {
@@ -256,6 +261,51 @@ const GEO = {
   gcEmitterBell: new THREE.CylinderGeometry(0.34, 0.14, 0.48, 12, 1, true),
   gcEmitterRing: new THREE.TorusGeometry(0.32, 0.035, 8, 18),
   gcEmitterLens: new THREE.OctahedronGeometry(0.13, 0),
+
+  // Santa Tv Man (Error???!!) ultra-detailed shared geometries
+  seBootFoot: new THREE.BoxGeometry(0.34, 0.15, 0.44),
+  seBootShaft: new THREE.BoxGeometry(0.32, 0.34, 0.34),
+  seBootCuff: new THREE.BoxGeometry(0.35, 0.11, 0.37),
+  seBuckleFrame: new THREE.BoxGeometry(0.15, 0.11, 0.055),
+  seBucklePin: new THREE.BoxGeometry(0.08, 0.04, 0.065),
+  seBeltStrap: new THREE.BoxGeometry(0.78, 0.11, 0.47),
+  seSashStrap: new THREE.BoxGeometry(0.16, 0.94, 0.46),
+  seCoatCore: new THREE.BoxGeometry(0.72, 0.78, 0.44),
+  seCoatTailBack: new THREE.BoxGeometry(0.74, 0.56, 0.1),
+  seCoatTailSide: new THREE.BoxGeometry(0.14, 0.56, 0.4),
+  seCoatLapel: new THREE.BoxGeometry(0.24, 0.68, 0.1),
+  seFurRuff: new THREE.SphereGeometry(0.15, 10, 8),
+  seFurSpike: new THREE.ConeGeometry(0.08, 0.24, 6),
+  seSleeve: new THREE.BoxGeometry(0.3, 0.44, 0.32),
+  seGauntlet: new THREE.BoxGeometry(0.33, 0.28, 0.35),
+  seBellBody: new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, 0.34),
+      new THREE.Vector2(0.09, 0.32),
+      new THREE.Vector2(0.12, 0.22),
+      new THREE.Vector2(0.16, 0.11),
+      new THREE.Vector2(0.24, 0.01),
+      new THREE.Vector2(0.21, -0.02),
+      new THREE.Vector2(0.14, 0.09),
+      new THREE.Vector2(0.01, 0.26),
+    ],
+    18,
+  ),
+  seBellHandle: new THREE.BoxGeometry(0.06, 0.28, 0.06),
+  seBellClapper: new THREE.SphereGeometry(0.065, 10, 8),
+  seTvChassis: new THREE.BoxGeometry(0.86, 0.6, 0.48),
+  seTvBezel: new THREE.BoxGeometry(0.78, 0.52, 0.06),
+  seTvScreen: new THREE.PlaneGeometry(0.7, 0.44),
+  seTvSideMonitor: new THREE.BoxGeometry(0.38, 0.34, 0.22),
+  seTvSideScreen: new THREE.PlaneGeometry(0.28, 0.24),
+  seHornSeg: new THREE.CylinderGeometry(0.065, 0.085, 0.2, 8),
+  seHornTip: new THREE.ConeGeometry(0.055, 0.24, 8),
+  seBackHaloOuter: new THREE.TorusGeometry(0.95, 0.045, 8, 28),
+  seBackHaloInner: new THREE.TorusGeometry(0.68, 0.032, 8, 24),
+  seScythePole: new THREE.CylinderGeometry(0.042, 0.052, 2.05, 10),
+  seScytheBlade: new THREE.BoxGeometry(0.16, 0.78, 0.05),
+  seScytheEdge: new THREE.ConeGeometry(0.12, 0.62, 5),
+  seErrorCube: new THREE.BoxGeometry(0.14, 0.14, 0.14),
 
   // Enemy shared geometries
   bowl: new THREE.LatheGeometry(
@@ -498,6 +548,7 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
     unitId === 'so_tan' ||
     unitId === 'titan_fanman' ||
     unitId === 'glitch_converter' ||
+    unitId === 'santa_tv_man_error' ||
     unitId.includes('titan') ||
     unitId.includes('overlord') ||
     unitId.includes('watchman') ||
@@ -505,19 +556,21 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
     unitId.includes('crocodilo');
   const isLarge = unitId.includes('large') || unitId.includes('cinemaman');
   const scaleFactor =
-    unitId === 'so_tan'
-      ? 1.52
-      : unitId === 'long_dieu_thien' || unitId === 'titan_fanman' || unitId === 'glitch_converter'
-        ? 1.48
-        : unitId === 'truong_sinh_dieu_de'
-          ? 1.45
-          : unitId === 'dj_tv_man'
-            ? 1.18
-            : isTitan
-              ? 1.4
-              : isLarge
-                ? 1.18
-                : 0.96;
+    unitId === 'santa_tv_man_error'
+      ? 1.56
+      : unitId === 'so_tan'
+        ? 1.52
+        : unitId === 'long_dieu_thien' || unitId === 'titan_fanman' || unitId === 'glitch_converter'
+          ? 1.48
+          : unitId === 'truong_sinh_dieu_de'
+            ? 1.45
+            : unitId === 'dj_tv_man'
+              ? 1.18
+              : isTitan
+                ? 1.4
+                : isLarge
+                  ? 1.18
+                  : 0.96;
 
   addContactShadow(group, 1.3 * scaleFactor, textures.contactShadow, 0.022);
 
@@ -561,24 +614,25 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
       unitId === 'long_dieu_thien' ||
       unitId === 'so_tan' ||
       unitId === 'titan_fanman' ||
-      unitId === 'glitch_converter'
+      unitId === 'glitch_converter' ||
+      unitId === 'santa_tv_man_error'
       ? GEO.taiChiDisc
       : GEO.auraBase,
-    unitId === 'so_tan'
-      ? getMat('unit_aura_super_divine', () =>
+    unitId === 'santa_tv_man_error'
+      ? getMat('unit_aura_santa_error', () =>
           new THREE.MeshBasicMaterial({
-            map: textures.cosmicHalo,
+            map: textures.santaErrorSeal,
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.94,
+            opacity: 0.96,
             blending: THREE.AdditiveBlending,
             depthWrite: false,
           }),
         )
-      : unitId === 'glitch_converter'
-        ? getMat('unit_aura_glitch_converter', () =>
+      : unitId === 'so_tan'
+        ? getMat('unit_aura_super_divine', () =>
             new THREE.MeshBasicMaterial({
-              map: textures.glitchConverterSeal,
+              map: textures.cosmicHalo,
               side: THREE.DoubleSide,
               transparent: true,
               opacity: 0.94,
@@ -586,17 +640,28 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
               depthWrite: false,
             }),
           )
-        : unitId === 'titan_fanman'
-          ? getMat('unit_aura_titan_fanman', () =>
+        : unitId === 'glitch_converter'
+          ? getMat('unit_aura_glitch_converter', () =>
               new THREE.MeshBasicMaterial({
-                map: textures.titanFanSeal,
+                map: textures.glitchConverterSeal,
                 side: THREE.DoubleSide,
                 transparent: true,
-                opacity: 0.92,
+                opacity: 0.94,
                 blending: THREE.AdditiveBlending,
                 depthWrite: false,
               }),
             )
+          : unitId === 'titan_fanman'
+            ? getMat('unit_aura_titan_fanman', () =>
+                new THREE.MeshBasicMaterial({
+                  map: textures.titanFanSeal,
+                  side: THREE.DoubleSide,
+                  transparent: true,
+                  opacity: 0.92,
+                  blending: THREE.AdditiveBlending,
+                  depthWrite: false,
+                }),
+              )
         : unitId === 'long_dieu_thien'
           ? getMat('unit_aura_long_dieu_thien', () =>
               new THREE.MeshBasicMaterial({
@@ -671,63 +736,82 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
     unitId.includes('pot_o_gold') ||
     unitId.includes('crocodilo');
   const isChristmas = def.eventTag === 'Christmas';
+  const isNightmare = def.eventTag === 'Nightmare';
 
   const suitKey =
-    unitId.includes('krampus') || unitId === 'coal_cameraman'
-      ? 'suit_krampus'
-      : unitId === 'titan_yeti_tv_man' || unitId === 'snowglobe_tv_man' || unitId === 'northern_titan_clockman'
-        ? 'suit_frost'
-        : unitId.includes('santa') || unitId === 'nutcracker_cameraman' || unitId === 'jolly_cameraman'
-          ? 'suit_crimson'
-          : unitId.includes('speakerman') || unitId.includes('executioner')
+    isNightmare
+      ? unitId.includes('blood') || unitId.includes('reaper') || unitId.includes('dread')
+        ? 'suit_nm_crimson'
+        : 'suit_nm_void'
+      : unitId.includes('krampus') || unitId === 'coal_cameraman'
+        ? 'suit_krampus'
+        : unitId === 'titan_yeti_tv_man' || unitId === 'snowglobe_tv_man' || unitId === 'northern_titan_clockman'
+          ? 'suit_frost'
+          : unitId.includes('santa') || unitId === 'nutcracker_cameraman' || unitId === 'jolly_cameraman'
             ? 'suit_crimson'
-            : unitId.includes('tv') || unitId.includes('cinemaman') || unitId.includes('corrupted')
-              ? 'suit_violet'
-              : unitId.includes('clock')
-                ? 'suit_gold'
-                : isEmerald
-                  ? 'suit_emerald'
-                  : 'suit_navy';
+            : unitId.includes('speakerman') || unitId.includes('executioner')
+              ? 'suit_crimson'
+              : unitId.includes('tv') || unitId.includes('cinemaman') || unitId.includes('corrupted')
+                ? 'suit_violet'
+                : unitId.includes('clock')
+                  ? 'suit_gold'
+                  : isEmerald
+                    ? 'suit_emerald'
+                    : 'suit_navy';
   const suitHex =
-    suitKey === 'suit_krampus'
-      ? 0x1c070a
-      : suitKey === 'suit_frost'
-        ? 0x0c2d48
-        : suitKey === 'suit_crimson'
-          ? 0x450a0a
-          : suitKey === 'suit_violet'
-            ? 0x1e1b2e
-            : suitKey === 'suit_gold'
-              ? 0x2d2208
-              : suitKey === 'suit_emerald'
-                ? 0x064e3b
-                : 0x172033;
+    suitKey === 'suit_nm_crimson'
+      ? 0x1a0612
+      : suitKey === 'suit_nm_void'
+        ? 0x0c0718
+        : suitKey === 'suit_krampus'
+          ? 0x1c070a
+          : suitKey === 'suit_frost'
+            ? 0x0c2d48
+            : suitKey === 'suit_crimson'
+              ? 0x450a0a
+              : suitKey === 'suit_violet'
+                ? 0x1e1b2e
+                : suitKey === 'suit_gold'
+                  ? 0x2d2208
+                  : suitKey === 'suit_emerald'
+                    ? 0x064e3b
+                    : 0x172033;
 
   const suitMat = getMat(suitKey, () =>
     new THREE.MeshStandardMaterial({
       color: suitHex,
-      roughness: 0.78,
-      metalness: 0.15,
+      roughness: isNightmare ? 0.52 : 0.78,
+      metalness: isNightmare ? 0.42 : 0.15,
     }),
   );
   const metalKey =
-    unitId === 'titan_yeti_tv_man' || unitId === 'snowglobe_tv_man' || unitId === 'northern_titan_clockman'
-      ? 'metal_frost'
-      : unitId.includes('krampus')
-        ? 'metal_krampus'
-        : unitId.includes('speakerman') || unitId.includes('executioner') || unitId.includes('santa')
-          ? 'metal_red'
-          : unitId.includes('clock') || unitId.includes('drill') || unitId.includes('pot_o_gold') || unitId === 'nutcracker_cameraman'
-            ? 'metal_gold'
-            : isEmerald
-              ? 'metal_emerald'
-              : 'shared_metal';
+    isNightmare
+      ? unitId.includes('blood') || unitId.includes('reaper') || unitId.includes('sovereign')
+        ? 'metal_nm_crimson'
+        : unitId.includes('clock')
+          ? 'metal_gold'
+          : 'metal_nm_violet'
+      : unitId === 'titan_yeti_tv_man' || unitId === 'snowglobe_tv_man' || unitId === 'northern_titan_clockman'
+        ? 'metal_frost'
+        : unitId.includes('krampus')
+          ? 'metal_krampus'
+          : unitId.includes('speakerman') || unitId.includes('executioner') || unitId.includes('santa')
+            ? 'metal_red'
+            : unitId.includes('clock') || unitId.includes('drill') || unitId.includes('pot_o_gold') || unitId === 'nutcracker_cameraman'
+              ? 'metal_gold'
+              : isEmerald
+                ? 'metal_emerald'
+                : 'shared_metal';
   const metalHex =
-    metalKey === 'metal_frost'
-      ? 0x7dd3fc
-      : metalKey === 'metal_krampus'
-        ? 0x991b1b
-        : metalKey === 'metal_red'
+    metalKey === 'metal_nm_crimson'
+      ? 0xe11d48
+      : metalKey === 'metal_nm_violet'
+        ? 0x7e22ce
+        : metalKey === 'metal_frost'
+          ? 0x7dd3fc
+          : metalKey === 'metal_krampus'
+            ? 0x991b1b
+            : metalKey === 'metal_red'
           ? 0xdc2626
           : metalKey === 'metal_gold'
             ? 0xeab308
@@ -3029,6 +3113,448 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
     };
   }
 
+  if (unitId === 'santa_tv_man_error') {
+    const coatVelvetMat = getMat('se_coat_velvet', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xbe123c,
+        map: textures.santaErrorCoatTex,
+        roughness: 0.78,
+        metalness: 0.08,
+      }),
+    );
+    const leatherDarkMat = getMat('se_leather_dark', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x1e1326,
+        roughness: 0.56,
+        metalness: 0.18,
+      }),
+    );
+    const leatherStrapMat = getMat('se_leather_strap', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x451a13,
+        roughness: 0.62,
+        metalness: 0.14,
+      }),
+    );
+    const goldBuckleMat = getMat('se_gold_buckle', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0x92400e,
+        emissiveIntensity: 0.28,
+        roughness: 0.16,
+        metalness: 0.92,
+      }),
+    );
+    const furFrostMat = getMat('se_fur_frost', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xf1f5f9,
+        roughness: 0.9,
+        metalness: 0.04,
+      }),
+    );
+    const furCollarSmokeMat = getMat('se_fur_collar', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.88,
+        metalness: 0.08,
+      }),
+    );
+    const hornDarkMat = getMat('se_horn_dark', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x5c3621,
+        roughness: 0.48,
+        metalness: 0.18,
+      }),
+    );
+    const hornTipMat = getMat('se_horn_tip', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xe6b88a,
+        emissive: 0x7c2d12,
+        emissiveIntensity: 0.2,
+        roughness: 0.32,
+        metalness: 0.28,
+      }),
+    );
+    const errorCrimsonGlow = getMat('se_crimson_glow', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xff2a55,
+        emissive: 0xff1e4d,
+        emissiveIntensity: 1.55,
+        roughness: 0.15,
+        metalness: 0.35,
+      }),
+    );
+    const errorCyanGlow = getMat('se_cyan_glow', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x22d3ee,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 1.35,
+        roughness: 0.18,
+        metalness: 0.35,
+      }),
+    );
+    const crtScreenMat = getMat('se_crt_screen', () =>
+      new THREE.MeshStandardMaterial({
+        map: textures.santaErrorScreenTex,
+        emissiveMap: textures.santaErrorScreenTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 1.35,
+        roughness: 0.14,
+        metalness: 0.2,
+      }),
+    );
+
+    const santaErrorRings: THREE.Object3D[] = [];
+    const santaErrorShards: THREE.Object3D[] = [];
+
+    // 1. Heavy Cuffed Boots + Gold Strap Buckles + Armored Trousers (grounded on pedestal y=0.14)
+    [-0.22, 0.22].forEach((lx) => {
+      const bootFoot = new THREE.Mesh(GEO.seBootFoot, leatherDarkMat);
+      bootFoot.position.set(lx, 0.215, 0.05);
+      bootFoot.castShadow = true;
+      headTurret.add(bootFoot);
+
+      const bootShaft = new THREE.Mesh(GEO.seBootShaft, leatherDarkMat);
+      bootShaft.position.set(lx, 0.42, 0);
+      bootShaft.castShadow = true;
+      headTurret.add(bootShaft);
+
+      const bootCrimsonBand = new THREE.Mesh(GEO.seBootCuff, coatVelvetMat);
+      bootCrimsonBand.position.set(lx, 0.54, 0);
+      headTurret.add(bootCrimsonBand);
+
+      const bootFurTop = new THREE.Mesh(GEO.seBootCuff, furFrostMat);
+      bootFurTop.position.set(lx, 0.62, 0);
+      headTurret.add(bootFurTop);
+
+      // Gold ankle buckle on front of boot
+      const bFrame = new THREE.Mesh(GEO.seBuckleFrame, goldBuckleMat);
+      bFrame.position.set(lx, 0.3, 0.21);
+      headTurret.add(bFrame);
+      const bPin = new THREE.Mesh(GEO.seBucklePin, leatherDarkMat);
+      bPin.position.set(lx, 0.3, 0.215);
+      headTurret.add(bPin);
+
+      // Upper trousers leg
+      const upperLeg = new THREE.Mesh(GEO.unitLeg, leatherDarkMat);
+      upperLeg.scale.set(1.22, 1.0, 1.2);
+      upperLeg.position.set(lx, 0.82, 0);
+      headTurret.add(upperLeg);
+    });
+
+    // 2. Crimson-Burgundy Santa Coat Torso, Flared Coat Tails, Inner Tunic & Fur Trim
+    const innerTunic = new THREE.Mesh(GEO.seCoatCore, leatherDarkMat);
+    innerTunic.position.set(0, 1.28, 0);
+    innerTunic.castShadow = true;
+    headTurret.add(innerTunic);
+
+    const coatTailBack = new THREE.Mesh(GEO.seCoatTailBack, coatVelvetMat);
+    coatTailBack.position.set(0, 0.88, -0.2);
+    coatTailBack.rotation.x = 0.08;
+    coatTailBack.castShadow = true;
+    headTurret.add(coatTailBack);
+
+    [-0.32, 0.32].forEach((sx) => {
+      const coatSideTail = new THREE.Mesh(GEO.seCoatTailSide, coatVelvetMat);
+      coatSideTail.position.set(sx, 0.9, -0.02);
+      coatSideTail.rotation.z = sx < 0 ? 0.09 : -0.09;
+      coatSideTail.castShadow = true;
+      headTurret.add(coatSideTail);
+
+      const lapel = new THREE.Mesh(GEO.seCoatLapel, coatVelvetMat);
+      lapel.position.set(sx * 0.82, 1.32, 0.22);
+      lapel.rotation.z = sx < 0 ? -0.1 : 0.1;
+      headTurret.add(lapel);
+    });
+
+    // White Frost Fur Hem along bottom of coat
+    const coatFurBack = new THREE.Mesh(GEO.seCoatTailBack, furFrostMat);
+    coatFurBack.scale.set(1.03, 0.2, 1.18);
+    coatFurBack.position.set(0, 0.62, -0.22);
+    headTurret.add(coatFurBack);
+
+    // 3. Heavy Waist Belt & Diagonal Chest Bandolier with Gold Buckles
+    const waistBelt = new THREE.Mesh(GEO.seBeltStrap, leatherStrapMat);
+    waistBelt.position.set(0, 1.0, 0);
+    headTurret.add(waistBelt);
+
+    const waistBuckle = new THREE.Mesh(GEO.seBuckleFrame, goldBuckleMat);
+    waistBuckle.scale.set(1.4, 1.35, 1.15);
+    waistBuckle.position.set(0, 1.0, 0.25);
+    headTurret.add(waistBuckle);
+
+    const waistPin = new THREE.Mesh(GEO.seBucklePin, leatherDarkMat);
+    waistPin.position.set(0, 1.0, 0.265);
+    headTurret.add(waistPin);
+
+    const chestSash = new THREE.Mesh(GEO.seSashStrap, leatherStrapMat);
+    chestSash.position.set(0, 1.32, 0);
+    chestSash.rotation.z = 0.68;
+    headTurret.add(chestSash);
+
+    const sashBuckle = new THREE.Mesh(GEO.seBuckleFrame, goldBuckleMat);
+    sashBuckle.scale.set(1.15, 1.15, 1.1);
+    sashBuckle.position.set(0.06, 1.36, 0.245);
+    sashBuckle.rotation.z = 0.68;
+    headTurret.add(sashBuckle);
+
+    // Pulsing Error???!! Chest Core Reactor
+    const santaErrorCore = new THREE.Mesh(GEO.gcCoreOcta, errorCrimsonGlow);
+    santaErrorCore.scale.setScalar(0.95);
+    santaErrorCore.position.set(0, 1.32, 0.26);
+    headTurret.add(santaErrorCore);
+
+    const coreRing = new THREE.Mesh(GEO.gcGyroInner, goldBuckleMat);
+    coreRing.position.set(0, 1.32, 0.26);
+    headTurret.add(coreRing);
+    santaErrorRings.push(coreRing);
+
+    // 4. Layered Plush Fur Collar Ruff around shoulders (Krampus-Santa neck ruff)
+    for (let i = 0; i < 7; i++) {
+      const ang = ((i - 3) / 3) * 0.95;
+      const puff = new THREE.Mesh(GEO.seFurRuff, i % 2 === 0 ? furCollarSmokeMat : furFrostMat);
+      puff.position.set(Math.sin(ang) * 0.34, 1.69, Math.cos(ang) * 0.24);
+      headTurret.add(puff);
+
+      const spike = new THREE.Mesh(GEO.seFurSpike, furCollarSmokeMat);
+      spike.position.set(Math.sin(ang) * 0.36, 1.54, Math.cos(ang) * 0.27);
+      spike.rotation.x = Math.PI;
+      headTurret.add(spike);
+    }
+
+    // 5. Left Arm: Crimson Velvet Sleeve + Leather Cuff + Gold Buckle + Giant Ornate Golden Bell
+    const armLGroup = new THREE.Group();
+    armLGroup.position.set(-0.52, 1.52, 0.04);
+    armLGroup.rotation.x = -0.35;
+    armLGroup.rotation.z = 0.14;
+    headTurret.add(armLGroup);
+
+    const sleeveL = new THREE.Mesh(GEO.seSleeve, coatVelvetMat);
+    sleeveL.position.set(0, -0.16, 0);
+    sleeveL.castShadow = true;
+    armLGroup.add(sleeveL);
+
+    const cuffFurL = new THREE.Mesh(GEO.seBootCuff, furFrostMat);
+    cuffFurL.scale.set(0.95, 0.8, 0.95);
+    cuffFurL.position.set(0, -0.36, 0);
+    armLGroup.add(cuffFurL);
+
+    const gauntletL = new THREE.Mesh(GEO.seGauntlet, leatherDarkMat);
+    gauntletL.position.set(0, -0.48, 0.05);
+    armLGroup.add(gauntletL);
+
+    const gauntletBuckleL = new THREE.Mesh(GEO.seBuckleFrame, goldBuckleMat);
+    gauntletBuckleL.scale.set(0.9, 0.85, 0.9);
+    gauntletBuckleL.position.set(0, -0.46, 0.22);
+    armLGroup.add(gauntletBuckleL);
+
+    // Ornate Golden Christmas Bell held in Left Hand
+    const santaErrorBell = new THREE.Group();
+    santaErrorBell.position.set(0.04, -0.58, 0.28);
+    santaErrorBell.rotation.x = 0.28;
+    armLGroup.add(santaErrorBell);
+
+    const bellHandle = new THREE.Mesh(GEO.seBellHandle, leatherStrapMat);
+    bellHandle.position.set(0, 0.36, 0);
+    santaErrorBell.add(bellHandle);
+
+    const bellCrossbar = new THREE.Mesh(GEO.seBellHandle, goldBuckleMat);
+    bellCrossbar.rotation.z = Math.PI / 2;
+    bellCrossbar.position.set(0, 0.44, 0);
+    santaErrorBell.add(bellCrossbar);
+
+    const bellBody = new THREE.Mesh(GEO.seBellBody, goldBuckleMat);
+    bellBody.castShadow = true;
+    santaErrorBell.add(bellBody);
+
+    const bellClapper = new THREE.Mesh(GEO.seBellClapper, errorCrimsonGlow);
+    bellClapper.position.set(0, 0.02, 0);
+    santaErrorBell.add(bellClapper);
+
+    // 6. Right Arm (weaponPivot): Crimson Sleeve + Gauntlet + Error???!! Dimensional Rift Scythe-Blade
+    const weaponPivot = new THREE.Group();
+    weaponPivot.position.set(0.52, 1.52, 0.05);
+    headTurret.add(weaponPivot);
+
+    const sleeveR = new THREE.Mesh(GEO.seSleeve, coatVelvetMat);
+    sleeveR.position.set(0, -0.14, 0.04);
+    sleeveR.rotation.x = -0.35;
+    sleeveR.castShadow = true;
+    weaponPivot.add(sleeveR);
+
+    const cuffFurR = new THREE.Mesh(GEO.seBootCuff, furFrostMat);
+    cuffFurR.scale.set(0.95, 0.8, 0.95);
+    cuffFurR.position.set(0, -0.33, 0.14);
+    cuffFurR.rotation.x = -0.35;
+    weaponPivot.add(cuffFurR);
+
+    const gauntletR = new THREE.Mesh(GEO.seGauntlet, leatherDarkMat);
+    gauntletR.position.set(0, -0.44, 0.22);
+    gauntletR.rotation.x = -0.4;
+    weaponPivot.add(gauntletR);
+
+    const gauntletBuckleR = new THREE.Mesh(GEO.seBuckleFrame, goldBuckleMat);
+    gauntletBuckleR.scale.set(0.9, 0.85, 0.9);
+    gauntletBuckleR.position.set(0, -0.42, 0.4);
+    weaponPivot.add(gauntletBuckleR);
+
+    // Dimensional Sky-Cleaving Great Scythe
+    const scytheGroup = new THREE.Group();
+    scytheGroup.position.set(0.06, -0.38, 0.36);
+    scytheGroup.rotation.x = 0.72;
+    scytheGroup.rotation.z = -0.15;
+    weaponPivot.add(scytheGroup);
+
+    const scythePole = new THREE.Mesh(GEO.seScythePole, leatherDarkMat);
+    scythePole.castShadow = true;
+    scytheGroup.add(scythePole);
+
+    const scytheCollar = new THREE.Mesh(GEO.tfStaffGrip, goldBuckleMat);
+    scytheCollar.position.y = 0.85;
+    scytheGroup.add(scytheCollar);
+
+    const scytheBladeSpine = new THREE.Mesh(GEO.seScytheBlade, goldBuckleMat);
+    scytheBladeSpine.position.set(0, 0.94, 0.32);
+    scytheBladeSpine.rotation.x = Math.PI / 2;
+    scytheGroup.add(scytheBladeSpine);
+
+    const scytheBladeEdge = new THREE.Mesh(GEO.seScytheEdge, errorCrimsonGlow);
+    scytheBladeEdge.position.set(0, 0.92, 0.62);
+    scytheBladeEdge.rotation.x = Math.PI / 2;
+    scytheGroup.add(scytheBladeEdge);
+
+    // 7. Ultra-Detailed Error???!! Santa TV Man Head: CRT Monitor + Fiery Eye Screen + Side Monitors + Curved Horns + Santa Hat
+    const santaErrorHead = new THREE.Group();
+    santaErrorHead.position.set(0, 2.02, 0.02);
+    headTurret.add(santaErrorHead);
+
+    const tvChassis = new THREE.Mesh(GEO.seTvChassis, leatherDarkMat);
+    tvChassis.castShadow = true;
+    santaErrorHead.add(tvChassis);
+
+    const tvGoldBezel = new THREE.Mesh(GEO.seTvBezel, goldBuckleMat);
+    tvGoldBezel.position.set(0, 0, 0.235);
+    santaErrorHead.add(tvGoldBezel);
+
+    const tvScreen = new THREE.Mesh(GEO.seTvScreen, crtScreenMat);
+    tvScreen.position.set(0, 0, 0.268);
+    santaErrorHead.add(tvScreen);
+
+    // Twin Angled Side Mini-Monitors (Titan TV silhouette)
+    [-1, 1].forEach((side) => {
+      const sMon = new THREE.Mesh(GEO.seTvSideMonitor, leatherDarkMat);
+      sMon.position.set(side * 0.6, -0.02, 0.06);
+      sMon.rotation.y = -side * 0.42;
+      sMon.castShadow = true;
+      santaErrorHead.add(sMon);
+
+      const sScr = new THREE.Mesh(
+        GEO.seTvSideScreen,
+        side < 0 ? errorCrimsonGlow : errorCyanGlow,
+      );
+      sScr.position.set(0, 0, 0.115);
+      sMon.add(sScr);
+    });
+
+    // Twin Curved Segmented Horns spiraling from the TV top corners (inspired by the reference!)
+    [-1, 1].forEach((side) => {
+      const hornPivot = new THREE.Group();
+      hornPivot.position.set(side * 0.34, 0.32, -0.04);
+      hornPivot.rotation.z = -side * 0.48;
+      santaErrorHead.add(hornPivot);
+
+      const seg1 = new THREE.Mesh(GEO.seHornSeg, hornDarkMat);
+      seg1.position.set(0, 0.1, 0);
+      hornPivot.add(seg1);
+
+      const seg2 = new THREE.Mesh(GEO.seHornSeg, hornDarkMat);
+      seg2.scale.setScalar(0.86);
+      seg2.position.set(side * 0.08, 0.27, -0.02);
+      seg2.rotation.z = -side * 0.42;
+      hornPivot.add(seg2);
+
+      const seg3 = new THREE.Mesh(GEO.seHornSeg, hornTipMat);
+      seg3.scale.setScalar(0.72);
+      seg3.position.set(side * 0.2, 0.38, -0.04);
+      seg3.rotation.z = -side * 0.95;
+      hornPivot.add(seg3);
+
+      const tip = new THREE.Mesh(GEO.seHornTip, hornTipMat);
+      tip.position.set(side * 0.3, 0.26, -0.04);
+      tip.rotation.z = -side * 2.15;
+      hornPivot.add(tip);
+    });
+
+    // Plush Tilted Santa Hat + White Fur Brim + Error Crystal Pom
+    const hatGroup = new THREE.Group();
+    hatGroup.position.set(0, 0.31, 0.02);
+    hatGroup.rotation.z = -0.14;
+    santaErrorHead.add(hatGroup);
+
+    const hatBrim = new THREE.Mesh(GEO.santaHatBrim, furFrostMat);
+    hatBrim.scale.set(1.25, 1.25, 1.15);
+    hatBrim.rotation.x = Math.PI / 2;
+    hatGroup.add(hatBrim);
+
+    const hatCone = new THREE.Mesh(GEO.santaHatCone, coatVelvetMat);
+    hatCone.scale.set(1.18, 1.2, 1.18);
+    hatCone.position.set(0, 0.26, -0.04);
+    hatCone.rotation.x = -0.22;
+    hatGroup.add(hatCone);
+
+    const hatPom = new THREE.Mesh(GEO.santaPom, errorCrimsonGlow);
+    hatPom.scale.setScalar(1.25);
+    hatPom.position.set(0, 0.49, -0.12);
+    hatGroup.add(hatPom);
+
+    // 8. Back Dimensional Error???!! Twin Rotating Halos + 4 Orbiting Glitch Shards
+    const backHaloGroup = new THREE.Group();
+    backHaloGroup.position.set(0, 1.56, -0.34);
+    headTurret.add(backHaloGroup);
+
+    const backRingOuter = new THREE.Mesh(GEO.seBackHaloOuter, errorCrimsonGlow);
+    backHaloGroup.add(backRingOuter);
+    santaErrorRings.push(backRingOuter);
+
+    const backRingInner = new THREE.Mesh(GEO.seBackHaloInner, errorCyanGlow);
+    backHaloGroup.add(backRingInner);
+    santaErrorRings.push(backRingInner);
+
+    for (let i = 0; i < 4; i++) {
+      const shard = new THREE.Mesh(
+        GEO.seErrorCube,
+        i % 3 === 0 ? errorCrimsonGlow : i % 3 === 1 ? goldBuckleMat : errorCyanGlow,
+      );
+      const ang = (i / 4) * Math.PI * 2;
+      shard.position.set(Math.cos(ang) * 0.88, 1.48 + (i % 2) * 0.38, Math.sin(ang) * 0.52);
+      shard.userData = { baseY: shard.position.y, orbitIdx: i };
+      headTurret.add(shard);
+      santaErrorShards.push(shard);
+    }
+
+    const haloRing = new THREE.Mesh(GEO.haloRing, errorCrimsonGlow);
+    haloRing.scale.setScalar(scaleFactor * 1.22);
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = 0.14;
+    haloRing.visible = false;
+    group.add(haloRing);
+    upgradeRings.push(haloRing);
+
+    return {
+      group,
+      headTurret,
+      weaponPivot,
+      upgradeRings,
+      starPips,
+      auraBase,
+      santaErrorRings,
+      santaErrorShards,
+      santaErrorCore,
+      santaErrorBell,
+      santaErrorHead,
+    };
+  }
+
   const legL = new THREE.Mesh(GEO.unitLeg, suitMat);
   legL.position.set(-0.16, 0.27, 0);
   headTurret.add(legL);
@@ -3319,6 +3845,138 @@ export function buildUnitModel(unitId: UnitId, textures: ProceduralTextures): An
     }
   }
 
+  // === Detailed Nightmare Event Unit Attachments (Horns, Eclipse Halos, Scythes, Soul Lantern, Greatsword) ===
+  if (isNightmare) {
+    const nmObsMat = getMat('nm_obsidian', () =>
+      new THREE.MeshStandardMaterial({ color: 0x0b0616, roughness: 0.28, metalness: 0.86 }),
+    );
+    const nmCrimsonMat = getMat('nm_crimson_glow', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xff2a55,
+        emissive: 0xe11d48,
+        emissiveIntensity: 1.35,
+        roughness: 0.18,
+      }),
+    );
+    const nmVioletMat = getMat('nm_violet_glow', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xc084fc,
+        emissive: 0x9333ea,
+        emissiveIntensity: 1.28,
+        roughness: 0.2,
+      }),
+    );
+    const nmGoldMat = getMat('nm_gold_trim', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xb45309,
+        emissiveIntensity: 0.45,
+        roughness: 0.22,
+        metalness: 0.9,
+      }),
+    );
+    const isNmTitan = unitId.includes('titan_') || unitId === 'nightmare_sovereign_titan';
+
+    // Curved Demon/Void Horns for Titans & Elites
+    if (
+      isNmTitan ||
+      unitId === 'dread_tv_man' ||
+      unitId === 'reaper_cameraman' ||
+      unitId === 'blood_moon_speakerwoman' ||
+      unitId === 'hollow_knight_tv_man'
+    ) {
+      const hSize = isNmTitan ? 1.35 : 0.98;
+      for (const side of [-1, 1]) {
+        const horn = new THREE.Mesh(GEO.xmasHorn, nmObsMat);
+        horn.scale.set(hSize, hSize * 1.2, hSize);
+        horn.position.set(side * (isNmTitan ? 0.42 : 0.29), isNmTitan ? 1.96 : 1.78, 0.02);
+        horn.rotation.z = side * -0.52;
+        horn.rotation.x = -0.18;
+        headTurret.add(horn);
+
+        const tipGlow = new THREE.Mesh(GEO.santaPom, nmCrimsonMat);
+        tipGlow.scale.setScalar(isNmTitan ? 0.65 : 0.45);
+        tipGlow.position.set(side * (isNmTitan ? 0.66 : 0.46), isNmTitan ? 2.28 : 2.02, -0.06);
+        headTurret.add(tipGlow);
+      }
+    }
+
+    // Floating Eclipse Halo Behind Titans & Blood Moon Speakerwoman
+    if (isNmTitan || unitId === 'blood_moon_speakerwoman') {
+      const halo = new THREE.Mesh(
+        GEO.astroHalo,
+        unitId === 'titan_shadow_clockman' ? nmGoldMat : unitId.includes('blood') || unitId.includes('sovereign') ? nmCrimsonMat : nmVioletMat,
+      );
+      halo.scale.setScalar(isNmTitan ? 1.65 : 1.22);
+      halo.position.set(0, 1.56, -0.44);
+      headTurret.add(halo);
+
+      // Swept Shadow Wing Pylons for Titans
+      if (isNmTitan) {
+        for (const side of [-1, 1]) {
+          for (let w = 0; w < 3; w++) {
+            const feather = new THREE.Mesh(
+              GEO.cmdPack,
+              w === 0 ? nmObsMat : unitId.includes('blood') || unitId.includes('sovereign') ? nmCrimsonMat : nmVioletMat,
+            );
+            feather.scale.set(0.28, 1.55 - w * 0.28, 0.2);
+            feather.position.set(side * (0.62 + w * 0.26), 1.38 - w * 0.2, -0.46 - w * 0.06);
+            feather.rotation.z = side * (-0.52 - w * 0.16);
+            headTurret.add(feather);
+          }
+        }
+      }
+    }
+
+    // Signature Weapons
+    if (unitId === 'reaper_cameraman' || unitId === 'nightmare_sovereign_titan') {
+      const sides = unitId === 'nightmare_sovereign_titan' ? [-1, 1] : [1];
+      for (const side of sides) {
+        const staff = new THREE.Mesh(GEO.cmdPack, nmObsMat);
+        staff.scale.set(0.14, 2.2, 0.14);
+        staff.position.set(side * 0.62, 1.15, 0.35);
+        staff.rotation.x = 0.25;
+        const blade = new THREE.Mesh(
+          GEO.xmasHorn,
+          side < 0 ? nmVioletMat : nmCrimsonMat,
+        );
+        blade.scale.set(0.85, 2.1, 0.24);
+        blade.position.set(side * 0.42, 2.02, 0.56);
+        blade.rotation.z = side * 1.18;
+        headTurret.add(staff, blade);
+      }
+    } else if (unitId === 'shadow_blade_camerawoman') {
+      for (const side of [-1, 1]) {
+        const blade = new THREE.Mesh(GEO.cmdPack, nmVioletMat);
+        blade.scale.set(0.1, 1.55, 0.26);
+        blade.position.set(side * 0.54, 1.08, 0.45);
+        blade.rotation.x = 0.62;
+        headTurret.add(blade);
+      }
+    } else if (unitId === 'hollow_knight_tv_man') {
+      const gSword = new THREE.Mesh(GEO.cmdPack, nmVioletMat);
+      gSword.scale.set(0.24, 2.45, 0.14);
+      gSword.position.set(0.68, 1.32, 0.42);
+      gSword.rotation.z = -0.18;
+      gSword.rotation.x = 0.28;
+      headTurret.add(gSword);
+    } else if (unitId === 'soul_lantern_cameraman') {
+      const lantern = new THREE.Mesh(GEO.santaPom, nmVioletMat);
+      lantern.scale.setScalar(1.35);
+      lantern.position.set(0.54, 1.02, 0.45);
+      const cage = new THREE.Mesh(GEO.astroHalo, nmGoldMat);
+      cage.scale.setScalar(0.38);
+      cage.position.set(0.54, 1.02, 0.45);
+      headTurret.add(lantern, cage);
+    } else if (unitId === 'curse_bell_speakerman') {
+      const bell = new THREE.Mesh(GEO.santaHatCone, nmGoldMat);
+      bell.scale.set(0.75, 0.72, 0.75);
+      bell.position.set(0.52, 1.04, 0.44);
+      bell.rotation.x = Math.PI;
+      headTurret.add(bell);
+    }
+  }
+
   const haloRing = new THREE.Mesh(GEO.haloRing, starMat);
   haloRing.scale.setScalar(scaleFactor);
   haloRing.rotation.x = Math.PI / 2;
@@ -3350,8 +4008,14 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
   group.add(modelRoot);
 
   const isXmasBoss = enemyType === 'frost_skull_boss';
+  const isNightmareBoss = enemyType === 'nightmare_eclipse_boss';
+  const isNightmareEnemy =
+    enemyType === 'nightmare_wraith' ||
+    enemyType === 'shadow_stalker' ||
+    enemyType === 'dread_juggernaut' ||
+    isNightmareBoss;
   const isWeatherBoss = enemyType === 'weather_boss_50m';
-  const isBossEnemy = enemyType === 'boss' || isXmasBoss || isWeatherBoss;
+  const isBossEnemy = enemyType === 'boss' || isXmasBoss || isNightmareBoss || isWeatherBoss;
 
   const bowlKey = `enemy_bowl_${enemyType}`;
   const bowlColor =
@@ -3373,17 +4037,37 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
                     ? 0xbae6fd
                     : isXmasBoss
                       ? 0x0c4a6e
-                      : isWeatherBoss
-                        ? 0x1e0924
-                        : 0xf8fafc;
+                      : isNightmareBoss
+                        ? 0x090410
+                        : enemyType === 'dread_juggernaut'
+                          ? 0x1a0b24
+                          : enemyType === 'shadow_stalker'
+                            ? 0x170d26
+                            : enemyType === 'nightmare_wraith'
+                              ? 0x231438
+                              : isWeatherBoss
+                                ? 0x1e0924
+                                : 0xf8fafc;
 
   const bowlMat = getMat(bowlKey, () =>
     new THREE.MeshStandardMaterial({
       color: bowlColor,
-      roughness: enemyType === 'armor' || enemyType === 'frost_toilet' || isXmasBoss || isWeatherBoss ? 0.24 : 0.18,
+      roughness:
+        enemyType === 'armor' ||
+        enemyType === 'frost_toilet' ||
+        isXmasBoss ||
+        isNightmareEnemy ||
+        isWeatherBoss
+          ? 0.24
+          : 0.18,
       metalness:
-        enemyType === 'armor' || enemyType === 'speed' || enemyType === 'astro' || isXmasBoss || isWeatherBoss
-          ? 0.78
+        enemyType === 'armor' ||
+        enemyType === 'speed' ||
+        enemyType === 'astro' ||
+        isXmasBoss ||
+        isNightmareEnemy ||
+        isWeatherBoss
+          ? 0.8
           : 0.1,
     }),
   );
@@ -3402,15 +4086,27 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
               ? 0xfacc15
               : enemyType === 'frost_toilet' || isXmasBoss
                 ? 0x38bdf8
-                : isWeatherBoss
-                  ? 0xf43f5e
-                  : 0xcbd5e1;
+                : isNightmareBoss
+                  ? 0xff2a55
+                  : isNightmareEnemy
+                    ? 0xc084fc
+                    : isWeatherBoss
+                      ? 0xf43f5e
+                      : 0xcbd5e1;
 
   const trimMat = getMat(trimKey, () =>
     new THREE.MeshStandardMaterial({
       color: trimColor,
-      emissive: isXmasBoss ? 0x0284c7 : isWeatherBoss ? 0xe11d48 : 0x000000,
-      emissiveIntensity: isXmasBoss ? 0.5 : isWeatherBoss ? 0.72 : 0,
+      emissive: isXmasBoss
+        ? 0x0284c7
+        : isNightmareBoss
+          ? 0xe11d48
+          : isNightmareEnemy
+            ? 0x7e22ce
+            : isWeatherBoss
+              ? 0xe11d48
+              : 0x000000,
+      emissiveIntensity: isXmasBoss ? 0.5 : isNightmareBoss ? 0.95 : isNightmareEnemy ? 0.55 : isWeatherBoss ? 0.72 : 0,
       roughness: 0.24,
       metalness: isBossEnemy || enemyType === 'astro' ? 0.85 : 0.35,
     }),
@@ -3479,18 +4175,45 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
   head.position.y = 0.44;
   headGroup.add(head);
 
-  const hasGlowingEyes = isBossEnemy || enemyType === 'astro' || enemyType === 'skibidi_krampus' || enemyType === 'frost_toilet';
+  const hasGlowingEyes =
+    isBossEnemy ||
+    enemyType === 'astro' ||
+    enemyType === 'skibidi_krampus' ||
+    enemyType === 'frost_toilet' ||
+    isNightmareEnemy;
   const eyeMat = getMat(
     isXmasBoss || enemyType === 'frost_toilet'
       ? 'eye_frost'
-      : hasGlowingEyes
-        ? 'eye_glow'
-        : 'eye_dark',
+      : isNightmareBoss
+        ? 'eye_nm_boss'
+        : isNightmareEnemy
+          ? 'eye_nm'
+          : hasGlowingEyes
+            ? 'eye_glow'
+            : 'eye_dark',
     () =>
       new THREE.MeshStandardMaterial({
-        color: isXmasBoss || enemyType === 'frost_toilet' ? 0x38bdf8 : hasGlowingEyes ? 0xef4444 : 0x0f172a,
-        emissive: isXmasBoss || enemyType === 'frost_toilet' ? 0x0ea5e9 : hasGlowingEyes ? 0xdc2626 : 0x000000,
-        emissiveIntensity: hasGlowingEyes ? 1.2 : 0,
+        color:
+          isXmasBoss || enemyType === 'frost_toilet'
+            ? 0x38bdf8
+            : isNightmareBoss
+              ? 0xff2a55
+              : isNightmareEnemy
+                ? 0xc084fc
+                : hasGlowingEyes
+                  ? 0xef4444
+                  : 0x0f172a,
+        emissive:
+          isXmasBoss || enemyType === 'frost_toilet'
+            ? 0x0ea5e9
+            : isNightmareBoss
+              ? 0xe11d48
+              : isNightmareEnemy
+                ? 0x9333ea
+                : hasGlowingEyes
+                  ? 0xdc2626
+                  : 0x000000,
+        emissiveIntensity: hasGlowingEyes ? 1.3 : 0,
         roughness: 0.2,
       }),
   );
@@ -3577,11 +4300,36 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
     const spikeTop = new THREE.Mesh(GEO.xmasHorn, iceSpikeMat);
     spikeTop.position.set(0, 0.78, 0);
     headGroup.add(spikeTop);
+  } else if (isNightmareEnemy && !isNightmareBoss) {
+    const nmHornMat = getMat('nm_enemy_horn', () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x1a0624,
+        emissive: 0x9333ea,
+        emissiveIntensity: 0.55,
+      }),
+    );
+    const hL = new THREE.Mesh(GEO.xmasHorn, nmHornMat);
+    hL.position.set(-0.22, 0.72, 0);
+    hL.rotation.z = 0.45;
+    const hR = new THREE.Mesh(GEO.xmasHorn, nmHornMat);
+    hR.position.set(0.22, 0.72, 0);
+    hR.rotation.z = -0.45;
+    headGroup.add(hL, hR);
+    if (enemyType === 'dread_juggernaut') {
+      const aura = new THREE.Mesh(
+        GEO.astroHalo,
+        getMat('nm_jug_ring', () => new THREE.MeshBasicMaterial({ color: 0xc084fc })),
+      );
+      aura.rotation.x = Math.PI / 2;
+      aura.position.y = 0.52;
+      modelRoot.add(aura);
+    }
   } else if (
     enemyType === 'rocket' ||
     enemyType === 'boss' ||
     enemyType === 'xmas_jetpack_trio' ||
     isXmasBoss ||
+    isNightmareBoss ||
     isWeatherBoss
   ) {
     const podMat = getMat(isWeatherBoss ? 'weather_boss_pod' : isXmasBoss ? 'frost_pod' : 'pod_metal', () =>
@@ -3647,6 +4395,34 @@ export function buildEnemyModel(enemyType: EnemyType, textures: ProceduralTextur
       );
       shades.position.set(0, 0.49, 0.27);
       headGroup.add(shades);
+    }
+
+    if (isNightmareBoss) {
+      const nmCrownMat = getMat('nm_boss_crown', () =>
+        new THREE.MeshStandardMaterial({
+          color: 0xff2a55,
+          emissive: 0xe11d48,
+          emissiveIntensity: 1.4,
+          roughness: 0.15,
+          metalness: 0.85,
+        }),
+      );
+      const eclipseHalo = new THREE.Mesh(GEO.astroHalo, nmCrownMat);
+      eclipseHalo.scale.setScalar(1.9);
+      eclipseHalo.position.set(0, 0.9, -0.35);
+      modelRoot.add(eclipseHalo);
+      for (const side of [-1, 1]) {
+        const bigHorn = new THREE.Mesh(
+          GEO.xmasHorn,
+          getMat('nm_boss_horn', () =>
+            new THREE.MeshStandardMaterial({ color: 0x090410, emissive: 0x9333ea, emissiveIntensity: 0.6 }),
+          ),
+        );
+        bigHorn.scale.set(1.4, 1.8, 1.4);
+        bigHorn.position.set(side * 0.36, 0.92, 0);
+        bigHorn.rotation.z = side * -0.5;
+        headGroup.add(bigHorn);
+      }
     }
 
     if (isXmasBoss) {

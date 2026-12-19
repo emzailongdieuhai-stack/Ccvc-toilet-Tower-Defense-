@@ -262,6 +262,42 @@ class SoundEngine {
       this.playTone(1440, 140, 0.42, 'sawtooth', 0.15, 0.03);
       this.playTone(580, 1760, 0.3, 'square', 0.11, 0.09);
       this.playTone(1046.5, 2093, 0.44, 'sine', 0.14, 0.16);
+    } else if (effectType === 'santa_summon_inferno') {
+      // Crimson Santa bell chimes + deep celestial summon impact
+      this.playTone(72, 28, 0.95, 'triangle', 0.25);
+      this.playTone(1046.5, 2093, 0.42, 'sine', 0.15, 0.02);
+      this.playTone(1318.5, 2637, 0.45, 'sine', 0.14, 0.1);
+      this.playTone(1567.98, 3135.96, 0.52, 'triangle', 0.13, 0.18);
+      this.playTone(620, 120, 0.55, 'sawtooth', 0.14, 0.22);
+    } else if (effectType === 'santa_dimensional_slash') {
+      // Sharp dimensional sky-tear screech + hellfire wrath slam
+      this.playTone(1960, 140, 0.32, 'sawtooth', 0.16);
+      this.playTone(420, 1680, 0.2, 'square', 0.1, 0.04);
+      this.playTone(84, 30, 0.9, 'triangle', 0.24, 0.12);
+      this.playTone(1240, 260, 0.48, 'sawtooth', 0.13, 0.16);
+    } else if (
+      effectType === 'nightmare_eclipse_nova' ||
+      effectType === 'abyss_black_hole'
+    ) {
+      // Deep void collapse + crimson eclipse roar
+      this.playTone(140, 28, 0.95, 'sawtooth', 0.18);
+      this.playTone(62, 24, 1.1, 'triangle', 0.24, 0.04);
+      this.playTone(880, 160, 0.52, 'sine', 0.14, 0.08);
+      this.playTone(1320, 240, 0.45, 'sawtooth', 0.1, 0.16);
+    } else if (
+      effectType === 'blood_eclipse_beam' ||
+      effectType === 'sovereign_domain_slash'
+    ) {
+      // Sovereign crimson sky-rending slash + sub-bass boom
+      this.playTone(1760, 110, 0.38, 'sawtooth', 0.16);
+      this.playTone(76, 26, 1.0, 'triangle', 0.25, 0.06);
+      this.playTone(523.25, 196, 0.58, 'triangle', 0.15, 0.12);
+      this.playTone(1046.5, 220, 0.44, 'square', 0.09, 0.18);
+    } else if (effectType === 'shadow_chrono_eclipse') {
+      // Haunted ticking resonance + temporal stop chime
+      this.playTone(987.77, 196, 0.55, 'sine', 0.15);
+      this.playTone(740, 370, 0.42, 'triangle', 0.14, 0.06);
+      this.playTone(1480, 740, 0.36, 'triangle', 0.12, 0.14);
     } else {
       this.playTone(460, 130, 0.24, 'triangle', 0.13);
       this.playTone(220, 740, 0.2, 'sine', 0.1, 0.03);

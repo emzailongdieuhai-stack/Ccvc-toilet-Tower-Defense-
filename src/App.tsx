@@ -1164,7 +1164,8 @@ export default function App() {
           u.rarity === 'special' ||
           u.rarity === 'secret' ||
           u.rarity === 'divine' ||
-          u.rarity === 'super_divine',
+          u.rarity === 'super_divine' ||
+          u.rarity === 'error',
       );
       setTimeout(() => {
         soundEngine.playGachaReveal(hasHigh);
@@ -1206,7 +1207,8 @@ export default function App() {
           u.rarity === 'mythic' ||
           u.rarity === 'special' ||
           u.rarity === 'divine' ||
-          u.rarity === 'super_divine',
+          u.rarity === 'super_divine' ||
+          u.rarity === 'error',
       );
       setTimeout(() => {
         soundEngine.playGachaReveal(hasHigh);
@@ -1350,7 +1352,10 @@ export default function App() {
       mpRef.current?.leaveRoom();
       setCurrentRoom(null);
     }
-    const effectiveEndless = progress.selectedMapId === 'christmas_wonderland' ? false : endlessMode;
+    const effectiveEndless =
+      progress.selectedMapId === 'nightmare_realm' || progress.selectedMapId === 'christmas_wonderland'
+        ? false
+        : endlessMode;
     endlessMatchRef.current = effectiveEndless;
     rewardBankedRef.current = false;
     setGachaResults(null);
@@ -1837,7 +1842,7 @@ export default function App() {
             mpRef.current?.createRoom(
               name,
               mapId,
-              mapId === 'christmas_wonderland' ? false : endless,
+              mapId === 'nightmare_realm' || mapId === 'christmas_wonderland' ? false : endless,
             )
           }
           onJoinRoom={(code) => mpRef.current?.joinRoom(code)}
@@ -2031,7 +2036,7 @@ export default function App() {
           onClaimPassTier={handleClaimChristmasPass}
           onPurchaseShopUnit={handlePurchaseChristmasShop}
           onToggleEquip={handleToggleEquip}
-          onSelectChristmasMap={() => handleSelectMap('christmas_wonderland')}
+          onSelectChristmasMap={() => handleSelectMap('nightmare_realm')}
         />
       )}
 

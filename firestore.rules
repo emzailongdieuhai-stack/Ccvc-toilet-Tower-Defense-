@@ -45,7 +45,7 @@ service cloud.firestore {
     }
 
     function isValidMapId(mapId) {
-      return mapId is string && mapId in ['city_avenue', 'reactor_yard', 'hell_abyss', 'christmas_wonderland'];
+      return mapId is string && mapId in ['city_avenue', 'reactor_yard', 'hell_abyss', 'nightmare_realm', 'christmas_wonderland'];
     }
 
     function isValidSpells(spells) {

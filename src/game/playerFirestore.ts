@@ -79,12 +79,11 @@ function clampInt(val: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): number 
 }
 
 function sanitizeMapId(raw: unknown): MapConfig['id'] {
-  if (
-    raw === 'reactor_yard' ||
-    raw === 'hell_abyss' ||
-    raw === 'christmas_wonderland'
-  ) {
+  if (raw === 'reactor_yard' || raw === 'hell_abyss' || raw === 'nightmare_realm') {
     return raw;
+  }
+  if (raw === 'christmas_wonderland') {
+    return 'nightmare_realm';
   }
   return 'city_avenue';
 }

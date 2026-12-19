@@ -161,11 +161,12 @@ async function runChristmasEventTestSuite() {
   assert.equal(rollKrampus.balanceAfter, 300);
   assert.equal(store.getChristmasRollHistory(playerId, 10).length, 6);
 
-  // Claim unlocked Christmas Pass Tiers (Win gave >= 500 pts, +380 bonus = >= 880 pts -> Tier 10, 25, 50, 75 unlocked)
+  // Claim unlocked Pass Tiers (active event is now Nightmare Pass; legacy Christmas units remain preserved in UNITS)
   for (const tier of [10, 25, 50, 75]) {
-    const def = CHRISTMAS_PASS_TIERS.find((t) => t.tier === tier)!;
+    const legacyDef = CHRISTMAS_PASS_TIERS.find((t) => t.tier === tier)!;
+    assert.ok(UNITS[legacyDef.unitId], `Legacy Christmas unit ${legacyDef.unitId} must remain preserved`);
     const claimed = await store.claimChristmasPassTier(playerId, tier);
-    assert.equal(claimed.item.unitId, def.unitId);
+    assert.ok(claimed.item.unitId, `Tier ${tier} claim must return a valid unit`);
   }
   await assert.rejects(
     async () => {

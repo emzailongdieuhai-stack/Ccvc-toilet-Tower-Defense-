@@ -12,10 +12,15 @@ export interface ProceduralTextures {
   whiteDragonSeaSeal: THREE.CanvasTexture;
   titanFanSeal: THREE.CanvasTexture;
   glitchConverterSeal: THREE.CanvasTexture;
+  santaErrorSeal: THREE.CanvasTexture;
+  santaErrorCoatTex: THREE.CanvasTexture;
+  santaErrorScreenTex: THREE.CanvasTexture;
   cityFacade: THREE.CanvasTexture;
   cityFacadeAlt: THREE.CanvasTexture;
   lobbyPlazaTile: THREE.CanvasTexture;
+  lobbyNightmareTile: THREE.CanvasTexture;
   lobbyCompassEmblem: THREE.CanvasTexture;
+  nightmareSeal: THREE.CanvasTexture;
   soTanShirt: THREE.CanvasTexture;
   soHienVienPortrait: THREE.Texture;
   truongSinhPortrait: THREE.Texture;
@@ -467,6 +472,152 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   glitchConverterSeal.colorSpace = THREE.SRGBColorSpace;
   glitchConverterSeal.anisotropy = maxAnisotropy;
 
+  // 7d. Santa Tv Man (Error???!!) Dimensional Seal, Crimson Knit Coat & Glitch CRT Screen
+  const seCanvas = document.createElement('canvas');
+  seCanvas.width = 512;
+  seCanvas.height = 512;
+  const seCtx = seCanvas.getContext('2d')!;
+  seCtx.clearRect(0, 0, 512, 512);
+
+  const seGlow = seCtx.createRadialGradient(256, 256, 20, 256, 256, 252);
+  seGlow.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+  seGlow.addColorStop(0.22, 'rgba(255, 42, 85, 0.8)');
+  seGlow.addColorStop(0.52, 'rgba(250, 204, 21, 0.42)');
+  seGlow.addColorStop(0.8, 'rgba(34, 211, 238, 0.24)');
+  seGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  seCtx.fillStyle = seGlow;
+  seCtx.beginPath();
+  seCtx.arc(256, 256, 252, 0, Math.PI * 2);
+  seCtx.fill();
+
+  seCtx.strokeStyle = '#ff2a55';
+  seCtx.lineWidth = 6;
+  seCtx.beginPath();
+  seCtx.arc(256, 256, 234, 0, Math.PI * 2);
+  seCtx.stroke();
+
+  seCtx.strokeStyle = '#facc15';
+  seCtx.lineWidth = 4;
+  seCtx.setLineDash([24, 10, 8, 8]);
+  seCtx.beginPath();
+  seCtx.arc(256, 256, 204, 0, Math.PI * 2);
+  seCtx.stroke();
+  seCtx.setLineDash([]);
+
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    seCtx.save();
+    seCtx.translate(256, 256);
+    seCtx.rotate(a);
+    seCtx.fillStyle = i % 3 === 0 ? '#facc15' : i % 3 === 1 ? '#ff2a55' : '#22d3ee';
+    seCtx.beginPath();
+    seCtx.moveTo(0, -162);
+    seCtx.lineTo(11, -196);
+    seCtx.lineTo(-11, -196);
+    seCtx.closePath();
+    seCtx.fill();
+    seCtx.restore();
+  }
+
+  for (let i = 0; i < 20; i++) {
+    const hash = ((i * 89 + 31) * 2654435761) >>> 0;
+    const gx = 84 + (hash % 344);
+    const gy = 84 + ((hash >>> 8) % 344);
+    if (Math.hypot(gx - 256, gy - 256) < 192) {
+      seCtx.fillStyle =
+        i % 3 === 0
+          ? 'rgba(255, 42, 85, 0.78)'
+          : i % 3 === 1
+            ? 'rgba(250, 204, 21, 0.78)'
+            : 'rgba(34, 211, 238, 0.65)';
+      seCtx.fillRect(gx - 18, gy - 3, 36, 6);
+    }
+  }
+
+  seCtx.fillStyle = 'rgba(255, 241, 242, 0.95)';
+  seCtx.font = '900 36px monospace';
+  seCtx.textAlign = 'center';
+  seCtx.textBaseline = 'middle';
+  seCtx.fillText('ERR???!!', 256, 256);
+
+  const santaErrorSeal = new THREE.CanvasTexture(seCanvas);
+  santaErrorSeal.colorSpace = THREE.SRGBColorSpace;
+  santaErrorSeal.anisotropy = maxAnisotropy;
+
+  // Crimson-burgundy woven Santa/Krampus coat fabric texture
+  const scCanvas = document.createElement('canvas');
+  scCanvas.width = 256;
+  scCanvas.height = 256;
+  const scCtx = scCanvas.getContext('2d')!;
+  scCtx.fillStyle = '#881337';
+  scCtx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 4) {
+    for (let x = 0; x < 256; x += 8) {
+      const shade = ((x + y) % 16 === 0) ? 'rgba(244, 63, 94, 0.2)' : 'rgba(40, 6, 18, 0.28)';
+      scCtx.fillStyle = shade;
+      scCtx.fillRect(x, y, 6, 2);
+    }
+  }
+  scCtx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+  scCtx.fillRect(0, 242, 256, 6);
+  const santaErrorCoatTex = new THREE.CanvasTexture(scCanvas);
+  santaErrorCoatTex.colorSpace = THREE.SRGBColorSpace;
+  santaErrorCoatTex.wrapS = THREE.RepeatWrapping;
+  santaErrorCoatTex.wrapT = THREE.RepeatWrapping;
+  santaErrorCoatTex.anisotropy = maxAnisotropy;
+
+  // Blazing Error???!! CRT Screen with glowing fiery crimson-gold eye & RGB scan glitches
+  const scrCanvas = document.createElement('canvas');
+  scrCanvas.width = 256;
+  scrCanvas.height = 256;
+  const scrCtx = scrCanvas.getContext('2d')!;
+  scrCtx.fillStyle = '#090208';
+  scrCtx.fillRect(0, 0, 256, 256);
+
+  const eyeHalo = scrCtx.createRadialGradient(128, 128, 10, 128, 128, 118);
+  eyeHalo.addColorStop(0, '#fef08a');
+  eyeHalo.addColorStop(0.28, '#ff2a55');
+  eyeHalo.addColorStop(0.65, '#991b1b');
+  eyeHalo.addColorStop(1, 'rgba(9, 2, 8, 0)');
+  scrCtx.fillStyle = eyeHalo;
+  scrCtx.beginPath();
+  scrCtx.arc(128, 128, 118, 0, Math.PI * 2);
+  scrCtx.fill();
+
+  // Concentric glowing eye rings + vertical slit pupil
+  scrCtx.strokeStyle = '#fde047';
+  scrCtx.lineWidth = 6;
+  scrCtx.beginPath();
+  scrCtx.arc(128, 128, 66, 0, Math.PI * 2);
+  scrCtx.stroke();
+
+  scrCtx.strokeStyle = '#ff2a55';
+  scrCtx.lineWidth = 8;
+  scrCtx.beginPath();
+  scrCtx.arc(128, 128, 92, 0, Math.PI * 2);
+  scrCtx.stroke();
+
+  scrCtx.fillStyle = '#050105';
+  scrCtx.beginPath();
+  scrCtx.ellipse(128, 128, 14, 48, 0, 0, Math.PI * 2);
+  scrCtx.fill();
+
+  // Glitch chromatic bars & CRT scanlines
+  for (let y = 0; y < 256; y += 6) {
+    scrCtx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    scrCtx.fillRect(0, y, 256, 2);
+  }
+  scrCtx.fillStyle = 'rgba(34, 211, 238, 0.72)';
+  scrCtx.fillRect(14, 44, 58, 7);
+  scrCtx.fillRect(174, 198, 66, 6);
+  scrCtx.fillStyle = 'rgba(255, 42, 85, 0.85)';
+  scrCtx.fillRect(168, 36, 68, 8);
+  scrCtx.fillRect(18, 206, 52, 7);
+
+  const santaErrorScreenTex = new THREE.CanvasTexture(scrCanvas);
+  santaErrorScreenTex.colorSpace = THREE.SRGBColorSpace;
+  santaErrorScreenTex.anisotropy = maxAnisotropy;
+
   // 8. Cosmic Halo Mandala for Sở Tân (Super Divine)
   const chCanvas = document.createElement('canvas');
   chCanvas.width = 512;
@@ -836,7 +987,7 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     { angle: 0, color: '#22c55e', len: 162 }, // East Online
     { angle: Math.PI / 2, color: '#f43f5e', len: 162 }, // South Battle
     { angle: Math.PI, color: '#38bdf8', len: 162 }, // West Armory
-    { angle: -Math.PI / 4, color: '#e0f2fe', len: 138 }, // NE Christmas
+    { angle: -Math.PI / 4, color: '#e11d48', len: 148 }, // NE Nightmare Sanctuary
   ];
   for (const ptr of pointers) {
     ceCtx.save();
@@ -856,6 +1007,124 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   lobbyCompassEmblem.colorSpace = THREE.SRGBColorSpace;
   lobbyCompassEmblem.anisotropy = maxAnisotropy;
 
+  // 15. Nightmare Obsidian-Violet Plaza Tile Texture
+  const npCanvas = document.createElement('canvas');
+  npCanvas.width = 512;
+  npCanvas.height = 512;
+  const npCtx = npCanvas.getContext('2d')!;
+  npCtx.fillStyle = '#090714';
+  npCtx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 4200; i++) {
+    const x = (i * 83) % 512;
+    const y = (i * 197) % 512;
+    npCtx.fillStyle = i % 3 === 0 ? 'rgba(139, 92, 246, 0.045)' : 'rgba(244, 63, 94, 0.025)';
+    npCtx.fillRect(x, y, 3, 2);
+  }
+  for (let gx = 0; gx < 4; gx++) {
+    for (let gy = 0; gy < 4; gy++) {
+      const px = gx * 128;
+      const py = gy * 128;
+      const checker = (gx + gy) % 2 === 0;
+      npCtx.fillStyle = checker ? 'rgba(24, 16, 44, 0.85)' : 'rgba(13, 10, 26, 0.85)';
+      npCtx.fillRect(px + 4, py + 4, 120, 120);
+      npCtx.strokeStyle = checker ? 'rgba(168, 85, 247, 0.24)' : 'rgba(225, 29, 72, 0.18)';
+      npCtx.lineWidth = 2;
+      npCtx.strokeRect(px + 8, py + 8, 112, 112);
+      npCtx.fillStyle = checker ? 'rgba(192, 132, 252, 0.45)' : 'rgba(244, 63, 94, 0.42)';
+      npCtx.fillRect(px + 12, py + 12, 5, 5);
+      npCtx.fillRect(px + 111, py + 12, 5, 5);
+      npCtx.fillRect(px + 12, py + 111, 5, 5);
+      npCtx.fillRect(px + 111, py + 111, 5, 5);
+    }
+  }
+  npCtx.strokeStyle = 'rgba(107, 33, 168, 0.35)';
+  npCtx.lineWidth = 3;
+  for (let i = 0; i <= 512; i += 128) {
+    npCtx.beginPath();
+    npCtx.moveTo(i, 0);
+    npCtx.lineTo(i, 512);
+    npCtx.stroke();
+    npCtx.beginPath();
+    npCtx.moveTo(0, i);
+    npCtx.lineTo(512, i);
+    npCtx.stroke();
+  }
+  const lobbyNightmareTile = new THREE.CanvasTexture(npCanvas);
+  lobbyNightmareTile.colorSpace = THREE.SRGBColorSpace;
+  lobbyNightmareTile.wrapS = THREE.RepeatWrapping;
+  lobbyNightmareTile.wrapT = THREE.RepeatWrapping;
+  lobbyNightmareTile.repeat.set(14, 14);
+  lobbyNightmareTile.anisotropy = maxAnisotropy;
+
+  // 16. Nightmare Eclipse Mandala Floor Seal
+  const nmCanvas = document.createElement('canvas');
+  nmCanvas.width = 512;
+  nmCanvas.height = 512;
+  const nmCtx = nmCanvas.getContext('2d')!;
+  nmCtx.clearRect(0, 0, 512, 512);
+
+  const nmGlow = nmCtx.createRadialGradient(256, 256, 18, 256, 256, 252);
+  nmGlow.addColorStop(0, 'rgba(244, 63, 94, 0.92)');
+  nmGlow.addColorStop(0.28, 'rgba(139, 92, 246, 0.65)');
+  nmGlow.addColorStop(0.62, 'rgba(88, 28, 135, 0.42)');
+  nmGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  nmCtx.fillStyle = nmGlow;
+  nmCtx.beginPath();
+  nmCtx.arc(256, 256, 252, 0, Math.PI * 2);
+  nmCtx.fill();
+
+  nmCtx.strokeStyle = '#f43f5e';
+  nmCtx.lineWidth = 6;
+  nmCtx.beginPath();
+  nmCtx.arc(256, 256, 232, 0, Math.PI * 2);
+  nmCtx.stroke();
+
+  nmCtx.strokeStyle = '#c084fc';
+  nmCtx.lineWidth = 4;
+  nmCtx.setLineDash([22, 10]);
+  nmCtx.beginPath();
+  nmCtx.arc(256, 256, 198, 0, Math.PI * 2);
+  nmCtx.stroke();
+  nmCtx.setLineDash([]);
+
+  // 8-point cursed eclipse star
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    nmCtx.save();
+    nmCtx.translate(256, 256);
+    nmCtx.rotate(a);
+    nmCtx.strokeStyle = i % 2 === 0 ? '#fb7185' : '#a855f7';
+    nmCtx.lineWidth = 4;
+    nmCtx.beginPath();
+    nmCtx.moveTo(0, -196);
+    nmCtx.lineTo(36, -92);
+    nmCtx.lineTo(-36, -92);
+    nmCtx.closePath();
+    nmCtx.fillStyle = i % 2 === 0 ? 'rgba(225, 29, 72, 0.34)' : 'rgba(126, 34, 206, 0.36)';
+    nmCtx.fill();
+    nmCtx.stroke();
+    nmCtx.restore();
+  }
+
+  // Dark eclipse core with crimson corona
+  nmCtx.fillStyle = '#090410';
+  nmCtx.beginPath();
+  nmCtx.arc(256, 256, 66, 0, Math.PI * 2);
+  nmCtx.fill();
+  nmCtx.strokeStyle = '#ff2a55';
+  nmCtx.lineWidth = 6;
+  nmCtx.stroke();
+
+  nmCtx.strokeStyle = '#e879f9';
+  nmCtx.lineWidth = 3;
+  nmCtx.beginPath();
+  nmCtx.arc(256, 256, 128, 0, Math.PI * 2);
+  nmCtx.stroke();
+
+  const nightmareSeal = new THREE.CanvasTexture(nmCanvas);
+  nightmareSeal.colorSpace = THREE.SRGBColorSpace;
+  nightmareSeal.anisotropy = maxAnisotropy;
+
   return {
     groundTile,
     roadAsphalt,
@@ -868,10 +1137,15 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     whiteDragonSeaSeal,
     titanFanSeal,
     glitchConverterSeal,
+    santaErrorSeal,
+    santaErrorCoatTex,
+    santaErrorScreenTex,
     cityFacade,
     cityFacadeAlt,
     lobbyPlazaTile,
+    lobbyNightmareTile,
     lobbyCompassEmblem,
+    nightmareSeal,
     soTanShirt,
     soHienVienPortrait,
     truongSinhPortrait,
@@ -890,10 +1164,15 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
       whiteDragonSeaSeal.dispose();
       titanFanSeal.dispose();
       glitchConverterSeal.dispose();
+      santaErrorSeal.dispose();
+      santaErrorCoatTex.dispose();
+      santaErrorScreenTex.dispose();
       cityFacade.dispose();
       cityFacadeAlt.dispose();
       lobbyPlazaTile.dispose();
+      lobbyNightmareTile.dispose();
       lobbyCompassEmblem.dispose();
+      nightmareSeal.dispose();
       soTanShirt.dispose();
       soHienVienPortrait.dispose();
       truongSinhPortrait.dispose();

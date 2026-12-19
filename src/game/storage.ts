@@ -64,9 +64,11 @@ function parseStoredProgress(raw: string | null, preferredName?: string | null):
     const selectedMapId =
       parsed.selectedMapId === 'reactor_yard' ||
       parsed.selectedMapId === 'hell_abyss' ||
-      parsed.selectedMapId === 'christmas_wonderland'
+      parsed.selectedMapId === 'nightmare_realm'
         ? parsed.selectedMapId
-        : 'city_avenue';
+        : parsed.selectedMapId === 'christmas_wonderland'
+          ? 'nightmare_realm'
+          : 'city_avenue';
 
     return {
       playerName:

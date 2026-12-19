@@ -10,7 +10,8 @@ export type Rarity =
   | 'celestial'
   | 'secret'
   | 'divine'
-  | 'super_divine';
+  | 'super_divine'
+  | 'error';
 
 export type MetaTier = 'S' | 'A' | 'Special' | 'C' | 'D';
 
@@ -48,13 +49,21 @@ export type SkillEffectType =
   | 'fan_chain_tornado'
   | 'glitch_mass_convert'
   | 'glitch_time_freeze'
-  | 'glitch_ultimate_feedback';
+  | 'glitch_ultimate_feedback'
+  | 'santa_summon_inferno'
+  | 'santa_dimensional_slash'
+  | 'nightmare_eclipse_nova'
+  | 'abyss_black_hole'
+  | 'shadow_chrono_eclipse'
+  | 'blood_eclipse_beam'
+  | 'sovereign_domain_slash';
 
 export interface UnitSkillDef {
   name: string;
   description: string;
   effectType: SkillEffectType;
   maxLevelDamage: number;
+  fixedDamage?: number;
   cooldownSec: number;
   aoeRadius: number;
   slowFactor?: number;
@@ -179,6 +188,7 @@ export type UnitId =
   | 'dj_tv_man'
   | 'titan_fanman'
   | 'glitch_converter'
+  | 'santa_tv_man_error'
   // Christmas Event Units (15 Units)
   | 'jolly_cameraman'
   | 'festive_speakerman'
@@ -194,7 +204,23 @@ export type UnitId =
   | 'nutcracker_cameraman'
   | 'titan_clockmaker'
   | 'titan_santa_tv_man'
-  | 'northern_titan_clockman';
+  | 'northern_titan_clockman'
+  // Nightmare Event Units (15 Brand-New Units)
+  | 'nightmare_cameraman'
+  | 'phantom_speakerman'
+  | 'reaper_cameraman'
+  | 'dread_tv_man'
+  | 'titan_nightmare_tv_man'
+  | 'void_stalker_cameraman'
+  | 'blood_moon_speakerwoman'
+  | 'titan_abyss_overlord'
+  | 'soul_lantern_cameraman'
+  | 'curse_bell_speakerman'
+  | 'shadow_blade_camerawoman'
+  | 'hollow_knight_tv_man'
+  | 'titan_shadow_clockman'
+  | 'titan_blood_eclipse'
+  | 'nightmare_sovereign_titan';
 
 export type SpellId = 'meteor_strike' | 'time_freeze' | 'cash_boost' | 'heal_citadel';
 
@@ -210,6 +236,10 @@ export type EnemyType =
   | 'xmas_jetpack_trio'
   | 'frost_toilet'
   | 'frost_skull_boss'
+  | 'nightmare_wraith'
+  | 'shadow_stalker'
+  | 'dread_juggernaut'
+  | 'nightmare_eclipse_boss'
   | 'weather_boss_50m';
 
 export type TargetMode = 'first' | 'strongest' | 'closest';
@@ -218,7 +248,7 @@ export type GameScreen = 'lobby' | 'playing';
 
 export type PlayStatus = 'idle' | 'active' | 'paused' | 'victory' | 'gameover';
 
-export type LobbyZoneId = 'gacha' | 'christmas_gacha' | 'armory' | 'online' | 'battle' | null;
+export type LobbyZoneId = 'gacha' | 'nightmare_gacha' | 'christmas_gacha' | 'armory' | 'online' | 'battle' | null;
 
 export type LobbyTeleportTarget = Exclude<LobbyZoneId, null> | 'center';
 
@@ -298,7 +328,7 @@ export interface WaveConfig {
 }
 
 export interface MapConfig {
-  id: 'city_avenue' | 'reactor_yard' | 'hell_abyss' | 'christmas_wonderland';
+  id: 'city_avenue' | 'reactor_yard' | 'hell_abyss' | 'nightmare_realm' | 'christmas_wonderland';
   name: string;
   subtitle: string;
   difficulty: string;
@@ -785,9 +815,10 @@ export interface UnitBattleOverride {
   attackCooldownSec?: number | null;
 }
 
-// --- Christmas Event System ---
+// --- Nightmare & Legacy Event System ---
 
-export type ChristmasCrateType = 'snow' | 'krampus';
+export type NightmareCrateType = 'shadow' | 'abyss';
+export type ChristmasCrateType = 'snow' | 'krampus' | NightmareCrateType;
 
 export interface ChristmasCratePoolEntry {
   unitId: UnitId;

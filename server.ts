@@ -259,7 +259,8 @@ function handleApiError(res: Response, err: unknown) {
 }
 
 function parseMapId(raw: unknown): MapConfig['id'] {
-  if (raw === 'reactor_yard' || raw === 'hell_abyss' || raw === 'christmas_wonderland') return raw;
+  if (raw === 'christmas_wonderland') return 'nightmare_realm';
+  if (raw === 'reactor_yard' || raw === 'hell_abyss' || raw === 'nightmare_realm') return raw;
   return 'city_avenue';
 }
 
@@ -1070,7 +1071,11 @@ async function startServer() {
   app.post('/christmas/roll', requireAuth, async (req: AuthedRequest, res: Response) => {
     try {
       const pid = req.playerId!;
-      const crateType = req.body?.crateType === 'krampus' ? 'krampus' : 'snow';
+      const rawCrate = String(req.body?.crateType || 'shadow');
+      const crateType =
+        rawCrate === 'abyss' || rawCrate === 'krampus' || rawCrate === 'snow' || rawCrate === 'shadow'
+          ? rawCrate
+          : 'shadow';
       const count = req.body?.count === 5 ? 5 : 1;
       const requestId = String(req.body?.request_id || req.body?.idempotencyKey || '');
       const result = await tradeStore.rollChristmasUnit(pid, crateType, count, requestId);
@@ -1533,7 +1538,8 @@ async function startServer() {
         const room = rooms.get(session.roomCode);
         if (!room) return;
         const waveNumber = Number(msg.wave) || room.wave + 1;
-        const maxWave = room.mapId === 'christmas_wonderland' ? 50 : 10;
+        const maxWave =
+          room.mapId === 'nightmare_realm' || room.mapId === 'christmas_wonderland' ? 50 : 10;
         if (waveNumber > room.wave && (room.endlessMode || waveNumber <= maxWave)) {
           room.wave = waveNumber;
           broadcastRoom(room, { type: 'match:wave_started', wave: waveNumber, byName: session.name }, session.id);

@@ -10,7 +10,9 @@ import {
   formatCompactDamage,
   generateChristmasWaveConfig,
   generateEndlessWaveConfig,
+  generateNightmareWaveConfig,
   getChristmasWaveHpMultiplier,
+  getNightmareWaveHpMultiplier,
   getDjTvManBuffAtLevel,
   getEndlessDamageMultiplier,
   getEndlessHpMultiplier,
@@ -21,6 +23,9 @@ import {
   getUnitStatsAtLevel,
   MAPS,
   MAX_UNIT_LEVEL,
+  NIGHTMARE_PARTIAL_SHARDS_PER_WAVE,
+  NIGHTMARE_TOTAL_WAVES,
+  NIGHTMARE_WIN_SHARDS,
   SO_TAN_FORM2_BONUS_PCT,
   SO_TAN_FORM2_KILLS_REQUIRED,
   SO_TAN_FORM2_MULTIPLIER,
@@ -304,6 +309,31 @@ interface PooledTornado {
   maxHeight: number;
 }
 
+interface PooledSantaAvatar {
+  active: boolean;
+  group: THREE.Group;
+  avatarGroup: THREE.Group;
+  rings: THREE.Object3D[];
+  haloMesh: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  targetX: number;
+  targetZ: number;
+}
+
+interface PooledSkyRift {
+  active: boolean;
+  group: THREE.Group;
+  outerCrack: THREE.Mesh;
+  innerCrack: THREE.Mesh;
+  voidCore: THREE.Mesh;
+  hellPillar: THREE.Mesh;
+  hellCore: THREE.Mesh;
+  age: number;
+  maxAge: number;
+  maxRadius: number;
+}
+
 interface SpawnQueueItem {
   enemyType: EnemyType;
   waitTime: number;
@@ -510,6 +540,8 @@ export class ThreeEngine {
   private beastStrikePool: PooledBeastStrike[] = [];
   private whiteDragonCleavePool: PooledWhiteDragonCleave[] = [];
   private tornadoPool: PooledTornado[] = [];
+  private santaAvatarPool: PooledSantaAvatar[] = [];
+  private skyRiftPool: PooledSkyRift[] = [];
 
   // Placement & Selection visuals
   private placingUnitId: UnitId | null = null;
@@ -1492,6 +1524,141 @@ export class ThreeEngine {
       });
     }
 
+    // Pooled Summoned Santa Avatar for "Triệu hồi Santa" skill
+    const summonHaloGeo = new THREE.RingGeometry(1.1, 3.2, 48);
+    for (let i = 0; i < 3; i++) {
+      const group = new THREE.Group();
+      const avatarRig = buildUnitModel('santa_tv_man_error', this.textures);
+      avatarRig.auraBase.visible = false;
+      avatarRig.group.scale.multiplyScalar(1.38);
+      group.add(avatarRig.group);
+
+      const haloMesh = new THREE.Mesh(
+        summonHaloGeo,
+        new THREE.MeshBasicMaterial({
+          map: this.textures.santaErrorSeal,
+          color: 0xff2a55,
+          transparent: true,
+          opacity: 0.96,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      haloMesh.rotation.x = -Math.PI / 2;
+      haloMesh.position.y = 0.16;
+      group.add(haloMesh);
+
+      group.visible = false;
+      this.scene.add(group);
+      this.santaAvatarPool.push({
+        active: false,
+        group,
+        avatarGroup: avatarRig.group,
+        rings: avatarRig.santaErrorRings ?? [],
+        haloMesh,
+        age: 0,
+        maxAge: 2.05,
+        targetX: 0,
+        targetZ: 0,
+      });
+    }
+
+    // Pooled Torn Dimensional Sky Rift for "Xé rách không gian" skill
+    const riftCrackGeo = new THREE.BoxGeometry(10.5, 0.42, 0.45);
+    const riftInnerGeo = new THREE.BoxGeometry(9.6, 0.18, 0.56);
+    const riftVoidGeo = new THREE.PlaneGeometry(8.8, 1.45);
+    const hellPillarGeo = new THREE.CylinderGeometry(1.15, 2.35, 11.4, 24, 1, true);
+    const hellCoreGeo = new THREE.CylinderGeometry(0.45, 0.95, 11.4, 18, 1, true);
+    for (let i = 0; i < 4; i++) {
+      const group = new THREE.Group();
+
+      const voidCore = new THREE.Mesh(
+        riftVoidGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x090208,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      voidCore.position.set(0, 10.6, 0);
+      voidCore.rotation.z = 0.24;
+      group.add(voidCore);
+
+      const outerCrack = new THREE.Mesh(
+        riftCrackGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xff2a55,
+          transparent: true,
+          opacity: 0.96,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      outerCrack.position.set(0, 10.6, 0);
+      outerCrack.rotation.z = 0.24;
+      group.add(outerCrack);
+
+      const innerCrack = new THREE.Mesh(
+        riftInnerGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0x22d3ee,
+          transparent: true,
+          opacity: 0.98,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      innerCrack.position.set(0, 10.6, 0);
+      innerCrack.rotation.z = 0.24;
+      group.add(innerCrack);
+
+      const hellPillar = new THREE.Mesh(
+        hellPillarGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xdc2626,
+          transparent: true,
+          opacity: 0.82,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      hellPillar.position.set(0, 5.2, 0);
+      group.add(hellPillar);
+
+      const hellCore = new THREE.Mesh(
+        hellCoreGeo,
+        new THREE.MeshBasicMaterial({
+          color: 0xfef08a,
+          transparent: true,
+          opacity: 0.92,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      hellCore.position.set(0, 5.2, 0);
+      group.add(hellCore);
+
+      group.visible = false;
+      this.scene.add(group);
+      this.skyRiftPool.push({
+        active: false,
+        group,
+        outerCrack,
+        innerCrack,
+        voidCore,
+        hellPillar,
+        hellCore,
+        age: 0,
+        maxAge: 1.55,
+        maxRadius: 4.0,
+      });
+    }
+
     this.scene.add(this.lobbyGroup);
     this.lobbyGroup.add(this.lobbyPedestalGroup);
     this.scene.add(this.battleGroup);
@@ -1915,11 +2082,12 @@ export class ThreeEngine {
         yaw = Math.PI;
         ringColor = 0xf59e0b;
         break;
+      case 'nightmare_gacha':
       case 'christmas_gacha':
         tx = 8.2;
         tz = -8.2;
         yaw = Math.PI * 0.75;
-        ringColor = 0x38bdf8;
+        ringColor = 0xc084fc;
         break;
       case 'armory':
         tx = -10.8;
@@ -1981,12 +2149,20 @@ export class ThreeEngine {
     return Math.max(0, this.earnedCoins - this.bankedCoins);
   }
 
+  private isNightmareMap(): boolean {
+    return this.mapConfig.id === 'nightmare_realm';
+  }
+
   private isChristmasMap(): boolean {
-    return this.mapConfig.id === 'christmas_wonderland';
+    return this.mapConfig.id === 'christmas_wonderland' || this.isNightmareMap();
   }
 
   private getActiveTotalWaves(): number {
-    return this.isChristmasMap() ? CHRISTMAS_TOTAL_WAVES : WAVES.length;
+    return this.isNightmareMap()
+      ? NIGHTMARE_TOTAL_WAVES
+      : this.isChristmasMap()
+        ? CHRISTMAS_TOTAL_WAVES
+        : WAVES.length;
   }
 
   public startNextWave(fromRemote = false, forcedWave?: number) {
@@ -2003,9 +2179,11 @@ export class ThreeEngine {
       this.callbacks.onOnlineAction?.waveStart(this.wave);
     }
 
-    const waveCfg = this.isChristmasMap()
-      ? generateChristmasWaveConfig(this.wave)
-      : generateEndlessWaveConfig(this.wave);
+    const waveCfg = this.isNightmareMap()
+      ? generateNightmareWaveConfig(this.wave)
+      : this.isChristmasMap()
+        ? generateChristmasWaveConfig(this.wave)
+        : generateEndlessWaveConfig(this.wave);
     this.spawnQueue = [];
     for (const grp of waveCfg.groups) {
       for (let i = 0; i < grp.count; i++) {
@@ -2596,8 +2774,8 @@ export class ThreeEngine {
         0.0115,
       );
     } else if (this.screen === 'lobby') {
-      this.scene.background = new THREE.Color(0x0f172a);
-      this.scene.fog = new THREE.FogExp2(0x0f172a, 0.0082);
+      this.scene.background = new THREE.Color(0x07030e);
+      this.scene.fog = new THREE.FogExp2(0x0c0416, 0.0068);
     } else {
       this.scene.background = new THREE.Color(this.mapConfig.skyColor);
       this.scene.fog = new THREE.FogExp2(this.mapConfig.fogColor, 0.0105);
@@ -2911,13 +3089,23 @@ export class ThreeEngine {
     this.battleGroup.add(bldgMesh);
 
     this.battleSnowPoints = null;
-    if (mapCfg.id === 'christmas_wonderland') {
+    if (mapCfg.id === 'nightmare_realm' || mapCfg.id === 'christmas_wonderland') {
       this.battleSnowPoints = this.createSnowParticleSystem(240, 44);
+      const ptsMat = this.battleSnowPoints.material as THREE.PointsMaterial;
+      ptsMat.color.setHex(mapCfg.id === 'nightmare_realm' ? 0xc084fc : 0xe0f2fe);
       this.battleGroup.add(this.battleSnowPoints);
 
-      // Festive pine trees & gift props around the snowy perimeter
-      const xPineMat = new THREE.MeshStandardMaterial({ color: 0x0f5132, roughness: 0.8 });
-      const xTrunkMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 });
+      // Perimeter obsidian obelisks & glowing nightmare crystals
+      const nmObsMat = new THREE.MeshStandardMaterial({
+        color: mapCfg.id === 'nightmare_realm' ? 0x160c26 : 0x0f5132,
+        roughness: 0.4,
+        metalness: 0.72,
+      });
+      const nmGlowMat = new THREE.MeshStandardMaterial({
+        color: mapCfg.id === 'nightmare_realm' ? 0xf43f5e : 0x38bdf8,
+        emissive: mapCfg.id === 'nightmare_realm' ? 0x9333ea : 0x0ea5e9,
+        emissiveIntensity: 1.25,
+      });
       const spots: [number, number][] = [
         [-17, -13],
         [17, -13],
@@ -2927,11 +3115,11 @@ export class ThreeEngine {
         [17.5, 0],
       ];
       for (const [px, pz] of spots) {
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.28, 1.1, 8), xTrunkMat);
-        trunk.position.set(px, 0.55, pz);
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(1.15, 2.7, 10), xPineMat);
-        cone.position.set(px, 2.1, pz);
-        this.battleGroup.add(trunk, cone);
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.52, 2.8, 6), nmObsMat);
+        pillar.position.set(px, 1.4, pz);
+        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), nmGlowMat);
+        cap.position.set(px, 3.25, pz);
+        this.battleGroup.add(pillar, cap);
       }
     }
   }
@@ -2959,9 +3147,11 @@ export class ThreeEngine {
     };
     const modeLabel = this.endlessMode
       ? ' · ENDLESS VÔ TẬN'
-      : this.isChristmasMap()
-        ? ' · 50 WAVES GIÁNG SINH (+500 CANDY)'
-        : '';
+      : this.isNightmareMap()
+        ? ' · 50 WAVES NIGHTMARE (+500 SHARDS)'
+        : this.isChristmasMap()
+          ? ' · 50 WAVES SỰ KIỆN (+500 SHARDS)'
+          : '';
     this.announcement = this.isOnlineMatch
       ? `Phòng ${this.activeRoomCode} (${this.mapConfig.name}${modeLabel}) — Cùng đồng đội thủ thành!`
       : `${this.mapConfig.name} (${this.mapConfig.difficulty}${modeLabel}) — Đặt Unit rồi nhấn Bắt Đầu Wave`;
@@ -3043,6 +3233,14 @@ export class ThreeEngine {
     for (const tn of this.tornadoPool) {
       tn.active = false;
       tn.group.visible = false;
+    }
+    for (const sa of this.santaAvatarPool) {
+      sa.active = false;
+      sa.group.visible = false;
+    }
+    for (const sr of this.skyRiftPool) {
+      sr.active = false;
+      sr.group.visible = false;
     }
   }
 
@@ -3201,9 +3399,13 @@ export class ThreeEngine {
     const def = ENEMIES[type];
     const coopHpScale = this.isOnlineMatch && this.teammatesCount > 1 ? 1 + (this.teammatesCount - 1) * 0.35 : 1;
     let maxHp: number;
-    if (type === 'frost_skull_boss') {
-      // Wave 50 Final Boss already defines its 520,000,000 HP directly
+    if (type === 'frost_skull_boss' || type === 'nightmare_eclipse_boss') {
+      // Wave 50 Final Boss already defines its exact HP directly
       maxHp = Math.round(def.maxHp * coopHpScale * this.mapConfig.hpMultiplier);
+    } else if (this.isNightmareMap()) {
+      maxHp = Math.round(
+        def.maxHp * getNightmareWaveHpMultiplier(this.wave) * coopHpScale * this.mapConfig.hpMultiplier,
+      );
     } else if (this.isChristmasMap()) {
       maxHp = Math.round(
         def.maxHp * getChristmasWaveHpMultiplier(this.wave) * coopHpScale * this.mapConfig.hpMultiplier,
@@ -3231,7 +3433,7 @@ export class ThreeEngine {
       distortionSlowAmount: 0,
       vulnerabilityTimer: 0,
       vulnerabilityMultiplier: 1.0,
-      bossSkillTimer: type === 'frost_skull_boss' ? 8.5 : 0,
+      bossSkillTimer: type === 'frost_skull_boss' || type === 'nightmare_eclipse_boss' ? 8.5 : 0,
       bossAbilityBanner: null,
       bossAbilityBannerTimer: 0,
       bossSkillToggle: false,
@@ -3415,10 +3617,18 @@ export class ThreeEngine {
       }
     }
 
+    if (unit.unitId === 'santa_tv_man_error') {
+      const tx = target.rig.group.position.x;
+      const tz = target.rig.group.position.z;
+      this.spawnSlashArc(tx, 1.35, tz, 3.1, 0xff2a55, 0.35, -0.35, 22, 0);
+      this.spawnShockRing(tx, tz, 2.4, 0xfacc15);
+      this.spawnBurst(tx, 1.2, tz, 0x22d3ee, 5);
+    }
+
     unit.recoil = 1.0;
 
     if (unit.unitId.includes('speakerman')) soundEngine.playShot('sonic');
-    else if (unit.unitId.startsWith('titan_') || unit.unitId.includes('titan')) soundEngine.playShot('heavy');
+    else if (unit.unitId.startsWith('titan_') || unit.unitId.includes('titan') || unit.unitId === 'santa_tv_man_error') soundEngine.playShot('heavy');
     else soundEngine.playShot('laser');
   }
 
@@ -3495,18 +3705,20 @@ export class ThreeEngine {
       this.kills += 1;
       const ex = enemy.rig.group.position.x;
       const ez = enemy.rig.group.position.z;
-      if (enemy.type === 'frost_skull_boss') {
-        // Massive Frost Skull Boss death explosion VFX!
-        this.spawnNova(ex, 1.8, ez, 8.5, 0x38bdf8, 0xffffff, 1.15, 0);
-        this.spawnNova(ex, 2.5, ez, 6.2, 0x0ea5e9, 0xfef08a, 1.0, 0.08);
-        this.spawnBeam(ex, ez, 2.4, 0x38bdf8, 0xffffff, 1.1, 0);
-        this.spawnShockRing(ex, ez, 12.0, 0x38bdf8);
-        this.spawnShockRing(ex, ez, 9.0, 0xffffff);
-        this.spawnShockRing(ex, ez, 6.0, 0xfacc15);
-        this.spawnBurst(ex, 1.8, ez, 0x38bdf8, 22);
-        this.spawnBurst(ex, 1.8, ez, 0xffffff, 16);
-        this.cameraShakeTimer = 0.75;
-        this.cameraShakeStrength = 0.6;
+      if (enemy.type === 'frost_skull_boss' || enemy.type === 'nightmare_eclipse_boss') {
+        const isNm = enemy.type === 'nightmare_eclipse_boss';
+        const c1 = isNm ? 0xff2a55 : 0x38bdf8;
+        const c2 = isNm ? 0xc084fc : 0xffffff;
+        this.spawnNova(ex, 1.8, ez, 9.2, c1, c2, 1.2, 0);
+        this.spawnNova(ex, 2.6, ez, 6.8, isNm ? 0x7e22ce : 0x0ea5e9, 0xfef08a, 1.05, 0.08);
+        this.spawnBeam(ex, ez, 2.6, c1, c2, 1.15, 0);
+        this.spawnShockRing(ex, ez, 13.0, c1);
+        this.spawnShockRing(ex, ez, 9.5, c2);
+        this.spawnShockRing(ex, ez, 6.5, 0xfacc15);
+        this.spawnBurst(ex, 1.8, ez, c1, 24);
+        this.spawnBurst(ex, 1.8, ez, c2, 18);
+        this.cameraShakeTimer = 0.8;
+        this.cameraShakeStrength = 0.65;
         soundEngine.playBossSkill();
       } else if (enemy.type === 'weather_boss_50m') {
         this.spawnNova(ex, 1.9, ez, 9.5, 0xf43f5e, 0xfacc15, 1.25, 0);
@@ -3824,6 +4036,45 @@ export class ThreeEngine {
     });
 
     slot.group.visible = delay <= 0;
+  }
+
+  private spawnSantaSummonAvatar(x: number, z: number) {
+    const slot = this.santaAvatarPool.find((s) => !s.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 2.1;
+    slot.targetX = x;
+    slot.targetZ = z;
+    slot.group.position.set(x, 0, z);
+    slot.avatarGroup.position.set(0, 20, 0);
+    slot.avatarGroup.rotation.y = Math.random() * Math.PI * 0.5 - Math.PI * 0.25;
+    slot.avatarGroup.scale.setScalar(1.38);
+    slot.haloMesh.scale.setScalar(0.35);
+    (slot.haloMesh.material as THREE.MeshBasicMaterial).opacity = 0.98;
+    slot.group.visible = true;
+  }
+
+  private spawnSkyRift(x: number, z: number, radius: number) {
+    const slot = this.skyRiftPool.find((r) => !r.active);
+    if (!slot) return;
+    slot.active = true;
+    slot.age = 0;
+    slot.maxAge = 1.55;
+    slot.maxRadius = Math.max(2.5, Math.min(7.5, radius * 0.48));
+    slot.group.position.set(x, 0, z);
+    slot.group.rotation.y = Math.random() * Math.PI * 2;
+    slot.outerCrack.scale.set(0.15, 0.4, 1);
+    slot.innerCrack.scale.set(0.15, 0.4, 1);
+    slot.voidCore.scale.set(0.15, 0.3, 1);
+    slot.hellPillar.scale.set(0.2, 0.05, 0.2);
+    slot.hellCore.scale.set(0.2, 0.05, 0.2);
+    (slot.outerCrack.material as THREE.MeshBasicMaterial).opacity = 0.98;
+    (slot.innerCrack.material as THREE.MeshBasicMaterial).opacity = 0.98;
+    (slot.voidCore.material as THREE.MeshBasicMaterial).opacity = 0.94;
+    (slot.hellPillar.material as THREE.MeshBasicMaterial).opacity = 0.88;
+    (slot.hellCore.material as THREE.MeshBasicMaterial).opacity = 0.95;
+    slot.group.visible = true;
   }
 
   private activateSoTanForm2(unit: PlacedUnitEntity) {
@@ -4425,6 +4676,96 @@ export class ThreeEngine {
       this.spawnBurst(tx, 2.2, tz, 0xe879f9, 18);
       this.cameraShakeTimer = 0.45;
       this.cameraShakeStrength = 0.38;
+    } else if (effectType === 'santa_summon_inferno') {
+      // Triệu hồi Santa: Giant Crimson-Gold Error Santa Avatar descends onto the toilets with twin mandalas & 4 inferno pillars!
+      const visR = Math.min(20, r * 0.85);
+      this.spawnSantaSummonAvatar(tx, tz);
+      this.spawnDivineMandala(tx, tz, visR * 1.12, 1.95);
+      this.spawnCuuNguSeal(tx, tz, visR * 0.98, 1.85);
+      this.spawnBeam(tx, tz, visR * 0.32, 0xff2a55, 0xfacc15, 1.38, 0.08);
+      this.spawnNova(tx, 1.75, tz, visR * 0.62, 0xff2a55, 0xfacc15, 1.05, 0.14);
+      const summonColors = [0xff2a55, 0xfacc15, 0x22d3ee, 0xdc2626];
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const bx = tx + Math.cos(ang) * (visR * 0.45);
+        const bz = tz + Math.sin(ang) * (visR * 0.45);
+        this.spawnBeam(bx, bz, 1.35, summonColors[i], 0xfde047, 1.05, 0.12 + i * 0.05);
+        this.spawnShockRing(bx, bz, visR * 0.48, summonColors[i]);
+      }
+      this.spawnSlashArc(tx, 1.4, tz, visR * 0.92, 0xff2a55, 0.35, -0.35, 26, 0.12);
+      this.spawnSlashArc(tx, 2.6, tz, visR * 0.82, 0xfacc15, -0.35, 0.35, -24, 0.18);
+      this.spawnSlashArc(tx, 0.9, tz, visR * 0.96, 0x22d3ee, Math.PI / 2, 0, 18, 0.22);
+      this.spawnShockRing(tx, tz, visR * 1.15, 0xff2a55);
+      this.spawnShockRing(tx, tz, visR * 0.82, 0xfacc15);
+      this.spawnShockRing(tx, tz, visR * 0.56, 0x22d3ee);
+      this.spawnBurst(tx, 2.1, tz, 0xff2a55, 26);
+      this.spawnBurst(tx, 2.3, tz, 0xfacc15, 20);
+      this.spawnBurst(tx, 1.9, tz, 0x22d3ee, 14);
+      this.cameraShakeTimer = 0.65;
+      this.cameraShakeStrength = 0.5;
+    } else if (effectType === 'santa_dimensional_slash') {
+      // Xé rách không gian: Bầu trời bị chém rách giáng xuống 1 đòn địa ngục vào toilet!
+      const visR = Math.min(18, r * 0.88);
+      this.spawnSkyRift(tx, tz, visR);
+      // High-sky diagonal dimensional slashes ripping open the heavens
+      this.spawnSlashArc(tx, 10.6, tz, visR * 0.82, 0xff2a55, 0.55, 0.42, 28, 0);
+      this.spawnSlashArc(tx, 10.3, tz, visR * 0.72, 0x22d3ee, -0.45, -0.38, -28, 0.04);
+      this.spawnNova(tx, 10.4, tz, visR * 0.42, 0xff2a55, 0x22d3ee, 0.75, 0.02);
+      // Hellfire wrath crashing onto the toilets below
+      this.spawnBeam(tx, tz, visR * 0.38, 0xdc2626, 0x090208, 1.25, 0.12);
+      this.spawnBeam(tx, tz, visR * 0.22, 0xff2a55, 0xfacc15, 1.1, 0.14);
+      this.spawnNova(tx, 1.45, tz, visR * 0.66, 0xdc2626, 0xfacc15, 0.95, 0.14);
+      this.spawnSlashArc(tx, 1.6, tz, visR * 0.95, 0xdc2626, 0.32, 0.32, 26, 0.16);
+      this.spawnSlashArc(tx, 2.5, tz, visR * 0.82, 0x22d3ee, -0.32, -0.32, -24, 0.2);
+      this.spawnShockRing(tx, tz, visR * 1.12, 0xdc2626);
+      this.spawnShockRing(tx, tz, visR * 0.78, 0xff2a55);
+      this.spawnShockRing(tx, tz, visR * 0.52, 0x22d3ee);
+      this.spawnBurst(tx, 1.8, tz, 0xdc2626, 24);
+      this.spawnBurst(tx, 2.2, tz, 0xfacc15, 16);
+      this.spawnBurst(tx, 9.8, tz, 0x22d3ee, 14);
+      this.cameraShakeTimer = 0.52;
+      this.cameraShakeStrength = 0.44;
+    } else if (
+      effectType === 'nightmare_eclipse_nova' ||
+      effectType === 'abyss_black_hole'
+    ) {
+      const visR = Math.min(18, r * 0.9);
+      this.spawnNova(tx, 2.1, tz, visR * 0.8, 0x090410, 0xc084fc, 1.25, 0);
+      this.spawnNova(tx, 2.3, tz, visR * 0.55, 0xff2a55, 0x7e22ce, 1.05, 0.08);
+      this.spawnBeam(tx, tz, visR * 0.34, 0x9333ea, 0xff2a55, 1.2, 0.04);
+      this.spawnSlashArc(tx, 1.8, tz, visR * 0.95, 0xc084fc, 0.35, -0.35, 24, 0.06);
+      this.spawnSlashArc(tx, 2.4, tz, visR * 0.82, 0xff2a55, -0.4, 0.35, -24, 0.12);
+      this.spawnShockRing(tx, tz, visR * 1.18, 0xff2a55);
+      this.spawnShockRing(tx, tz, visR * 0.84, 0xc084fc);
+      this.spawnBurst(tx, 2.0, tz, 0xc084fc, 24);
+      this.spawnBurst(tx, 2.0, tz, 0xff2a55, 18);
+      this.cameraShakeTimer = 0.6;
+      this.cameraShakeStrength = 0.48;
+    } else if (
+      effectType === 'blood_eclipse_beam' ||
+      effectType === 'sovereign_domain_slash'
+    ) {
+      const visR = Math.min(19, r * 0.92);
+      this.spawnSkyRift(tx, tz, visR);
+      this.spawnBeam(tx, tz, visR * 0.42, 0xff2a55, 0x090410, 1.3, 0.06);
+      this.spawnSlashArc(tx, 1.6, tz, visR * 1.05, 0xff2a55, 0.42, 0.36, 30, 0.04);
+      this.spawnSlashArc(tx, 2.8, tz, visR * 0.95, 0xe879f9, -0.38, -0.32, -28, 0.1);
+      this.spawnSlashArc(tx, 1.0, tz, visR * 1.02, 0x9333ea, Math.PI / 2, 0, 22, 0.16);
+      this.spawnNova(tx, 1.7, tz, visR * 0.68, 0xff2a55, 0xe879f9, 1.1, 0.1);
+      this.spawnShockRing(tx, tz, visR * 1.22, 0xff2a55);
+      this.spawnShockRing(tx, tz, visR * 0.86, 0xe879f9);
+      this.spawnBurst(tx, 2.2, tz, 0xff2a55, 26);
+      this.spawnBurst(tx, 2.2, tz, 0xe879f9, 20);
+      this.cameraShakeTimer = 0.68;
+      this.cameraShakeStrength = 0.54;
+    } else if (effectType === 'shadow_chrono_eclipse') {
+      const visR = Math.min(16, r * 0.88);
+      this.spawnNova(tx, 1.6, tz, visR * 0.6, 0x7e22ce, 0xfacc15, 1.0, 0);
+      this.spawnShockRing(tx, tz, visR * 1.15, 0xfacc15);
+      this.spawnShockRing(tx, tz, visR * 0.85, 0x9333ea);
+      this.spawnShockRing(tx, tz, visR * 0.55, 0xc084fc);
+      this.spawnBurst(tx, 1.8, tz, 0xfacc15, 20);
+      this.spawnBurst(tx, 1.8, tz, 0xc084fc, 16);
     } else {
       // beam
       this.spawnBeam(tx, tz, r * 0.36, primaryColor, secondaryColor, 0.58, 0);
@@ -4735,7 +5076,7 @@ export class ThreeEngine {
   private detectLobbyZone(): LobbyZoneId {
     const x = this.commanderPos.x;
     const z = this.commanderPos.z;
-    if (Math.hypot(x - 10.5, z - -10.5) < 4.2) return 'christmas_gacha';
+    if (Math.hypot(x - 10.5, z - -10.5) < 4.2) return 'nightmare_gacha';
     if (Math.hypot(x - 0, z - -14.5) < 4.5) return 'gacha';
     if (Math.hypot(x - -14.5, z - 0) < 5.5) return 'armory';
     if (Math.hypot(x - 14.5, z - 0) < 4.5) return 'online';
@@ -5271,6 +5612,64 @@ export class ThreeEngine {
         });
       }
     }
+
+    for (const sa of this.santaAvatarPool) {
+      if (!sa.active) continue;
+      sa.age += realDt;
+      const t = sa.age / sa.maxAge;
+      if (t >= 1) {
+        sa.active = false;
+        sa.group.visible = false;
+      } else {
+        // Rapid meteoric descent (0..0.22), heroic ground stance (0.22..0.82), radiant fade-out (0.82..1)
+        const fallT = Math.min(1, t / 0.22);
+        const easedFall = 1 - Math.pow(1 - fallT, 3);
+        const riseT = t > 0.82 ? (t - 0.82) / 0.18 : 0;
+        sa.avatarGroup.position.y = (1 - easedFall) * 20 + riseT * 3.5;
+        sa.avatarGroup.rotation.y += realDt * (t < 0.22 ? 6.5 : 1.15);
+        const scalePulse = (1 - riseT * 0.45) * 1.38 * (1 + Math.sin(sa.age * 10) * 0.04);
+        sa.avatarGroup.scale.setScalar(scalePulse);
+        for (let rIdx = 0; rIdx < sa.rings.length; rIdx++) {
+          sa.rings[rIdx].rotation.z += realDt * (rIdx % 2 === 0 ? 3.8 : -4.6);
+        }
+        sa.haloMesh.rotation.z -= realDt * 3.4;
+        sa.haloMesh.scale.setScalar(0.5 + Math.min(1, t / 0.28) * 1.9);
+        (sa.haloMesh.material as THREE.MeshBasicMaterial).opacity =
+          t > 0.78 ? ((1 - t) / 0.22) * 0.96 : 0.96;
+      }
+    }
+
+    for (const sr of this.skyRiftPool) {
+      if (!sr.active) continue;
+      sr.age += realDt;
+      const t = sr.age / sr.maxAge;
+      if (t >= 1) {
+        sr.active = false;
+        sr.group.visible = false;
+      } else {
+        // Sky rips open cleanly (0..0.14), hellfire pillar plunges (0.12..0.8), crack closes (0.8..1.0)
+        const openT = Math.min(1, t / 0.14);
+        const fade = t > 0.72 ? (1 - t) / 0.28 : 1;
+        const crackLen = (sr.maxRadius * 0.24) * (0.25 + 0.75 * openT);
+        const crackWidth = (0.65 + Math.sin(sr.age * 24) * 0.12) * fade;
+        sr.outerCrack.scale.set(crackLen, crackWidth, 1);
+        sr.innerCrack.scale.set(crackLen * 0.96, crackWidth * 1.15, 1);
+        sr.voidCore.scale.set(crackLen, crackWidth * (0.4 + 0.6 * openT), 1);
+
+        const plungeT = t < 0.1 ? 0 : Math.min(1, (t - 0.1) / 0.14);
+        const beamScale = (sr.maxRadius * 0.36) * plungeT;
+        sr.hellPillar.scale.set(beamScale, plungeT, beamScale);
+        sr.hellCore.scale.set(beamScale * 0.9, plungeT, beamScale * 0.9);
+        sr.hellPillar.rotation.y += realDt * 4.2;
+        sr.hellCore.rotation.y -= realDt * 6.5;
+
+        (sr.outerCrack.material as THREE.MeshBasicMaterial).opacity = fade * 0.98;
+        (sr.innerCrack.material as THREE.MeshBasicMaterial).opacity = fade * 0.98;
+        (sr.voidCore.material as THREE.MeshBasicMaterial).opacity = fade * 0.92;
+        (sr.hellPillar.material as THREE.MeshBasicMaterial).opacity = fade * 0.84;
+        (sr.hellCore.material as THREE.MeshBasicMaterial).opacity = fade * 0.94;
+      }
+    }
   }
 
   private updateBattleSimulation(simDt: number, realDt: number, elapsed: number) {
@@ -5405,16 +5804,19 @@ export class ThreeEngine {
         if (enemy.bossAbilityBannerTimer <= 0) enemy.bossAbilityBanner = null;
       }
 
-      // Frost Skull Toilet Boss Skills (AoE Ice Freeze & Hammer Slam Stun)
-      if (enemy.type === 'frost_skull_boss') {
+      // Wave 50 Event Boss Skills (Nightmare Eclipse Overlord / Frost Skull Toilet)
+      if (enemy.type === 'frost_skull_boss' || enemy.type === 'nightmare_eclipse_boss') {
         enemy.bossSkillTimer -= simDt;
         if (enemy.bossSkillTimer <= 0) {
           enemy.bossSkillTimer = 11.5;
           enemy.bossSkillToggle = !enemy.bossSkillToggle;
           const bx = enemy.rig.group.position.x;
           const bz = enemy.rig.group.position.z;
+          const isNm = enemy.type === 'nightmare_eclipse_boss';
           if (enemy.bossSkillToggle) {
-            enemy.bossAbilityBanner = 'BĂNG GIÁ VĨNH CỬU — Đóng băng tốc đánh Unit xung quanh!';
+            enemy.bossAbilityBanner = isNm
+              ? 'NHẬT THỰC ÁC MỘNG — Làm chậm tốc đánh Unit xung quanh!'
+              : 'BĂNG GIÁ VĨNH CỬU — Đóng băng tốc đánh Unit xung quanh!';
             enemy.bossAbilityBannerTimer = 3.5;
             for (const u of this.placedUnits) {
               if (Math.hypot(u.x - bx, u.z - bz) <= 10.5) {
@@ -5484,7 +5886,7 @@ export class ThreeEngine {
           this.bankedCoins = this.earnedCoins;
           const reached = Math.max(0, this.wave - 1);
           this.earnedCandy = this.isChristmasMap()
-            ? Math.min(490, reached * CHRISTMAS_PARTIAL_CANDY_PER_WAVE)
+            ? Math.min(490, reached * NIGHTMARE_PARTIAL_SHARDS_PER_WAVE)
             : 0;
           this.showAnnouncement('TRỤ CHÍNH ĐÃ THẤT THỦ!', 5);
           this.callbacks.onBattleEndReward(unbanked, reached, false, 0);
@@ -5518,9 +5920,11 @@ export class ThreeEngine {
 
     if (this.waveActive && this.spawnQueue.length === 0 && this.enemies.length === 0) {
       this.waveActive = false;
-      const waveCfg = this.isChristmasMap()
-        ? generateChristmasWaveConfig(this.wave)
-        : generateEndlessWaveConfig(this.wave);
+      const waveCfg = this.isNightmareMap()
+        ? generateNightmareWaveConfig(this.wave)
+        : this.isChristmasMap()
+          ? generateChristmasWaveConfig(this.wave)
+          : generateEndlessWaveConfig(this.wave);
       this.cash += waveCfg.clearCashBonus;
       const boostedWaveCoins = Math.round(waveCfg.clearCoinBonus * this.getWeatherCoinMult());
       this.earnedCoins += boostedWaveCoins;
@@ -5533,10 +5937,10 @@ export class ThreeEngine {
       if (!this.endlessMode && this.wave >= this.getActiveTotalWaves()) {
         this.status = 'victory';
         this.earnedGems = this.mapConfig.winGemsReward;
-        this.earnedCandy = this.isChristmasMap() ? CHRISTMAS_WIN_CANDY : 0;
+        this.earnedCandy = this.isChristmasMap() ? NIGHTMARE_WIN_SHARDS : 0;
         this.showAnnouncement(
           this.isChristmasMap()
-            ? `ĐÁNH BẠI FROST SKULL TOILET WAVE 50! NHẬN +${CHRISTMAS_WIN_CANDY} CANDY CHRISTMAS & +${this.earnedGems} GEMS!`
+            ? `ĐÁNH BẠI NIGHTMARE ECLIPSE OVERLORD WAVE 50! NHẬN +${NIGHTMARE_WIN_SHARDS} MẢNH ÁC MỘNG & +${this.earnedGems} GEMS!`
             : this.earnedGems > 0
               ? `CHIẾN THẮNG TỬ ĐỊA! NHẬN +${this.earnedGems} GEMS!`
               : 'CHIẾN THẮNG! ĐÃ ĐÁNH BẠI TOÀN BỘ SKIBIDI!',
@@ -5730,6 +6134,44 @@ export class ThreeEngine {
             unit.rig.glitchWings[w].rotation.z =
               -side * (0.34 + Math.sin(elapsed * 3.6) * 0.05 + unit.recoil * 0.14);
           }
+        }
+      } else if (unit.unitId === 'santa_tv_man_error') {
+        unit.rig.auraBase.rotation.z = elapsed * 2.15;
+        const spinBoost = 1 + unit.recoil * 1.8;
+        if (unit.rig.santaErrorRings) {
+          for (let r = 0; r < unit.rig.santaErrorRings.length; r++) {
+            const ring = unit.rig.santaErrorRings[r];
+            ring.rotation.z += realDt * (r % 2 === 0 ? 3.2 : -4.4) * spinBoost;
+            if (r > 0) {
+              ring.rotation.y += realDt * (r % 2 === 0 ? 1.5 : -2.1);
+            }
+          }
+        }
+        if (unit.rig.santaErrorCore) {
+          unit.rig.santaErrorCore.rotation.y += realDt * 4.2;
+          unit.rig.santaErrorCore.scale.setScalar(
+            0.95 + Math.sin(elapsed * 8.0) * 0.11 + unit.recoil * 0.28,
+          );
+        }
+        if (unit.rig.santaErrorBell) {
+          unit.rig.santaErrorBell.rotation.z =
+            Math.sin(elapsed * 4.8) * 0.12 + unit.recoil * Math.sin(elapsed * 26) * 0.38;
+        }
+        if (unit.rig.santaErrorShards) {
+          for (let s = 0; s < unit.rig.santaErrorShards.length; s++) {
+            const shard = unit.rig.santaErrorShards[s];
+            shard.rotation.x += realDt * (2.6 + s * 0.55);
+            shard.rotation.y += realDt * (3.5 + s * 0.45);
+            const by = shard.userData?.baseY as number | undefined;
+            if (by !== undefined) {
+              shard.position.y = by + Math.sin(elapsed * 4.2 + s * 1.4) * 0.11;
+            }
+          }
+        }
+        if (unit.rig.santaErrorHead) {
+          unit.rig.santaErrorHead.rotation.z =
+            Math.sin(elapsed * 3.1) * 0.045 +
+            (unit.recoil > 0.4 ? Math.sin(elapsed * 44) * 0.065 : 0);
         }
       }
 
@@ -6188,13 +6630,39 @@ export class ThreeEngine {
           for (const bf of lh.bannerFlags) {
             bf.mesh.rotation.x = Math.sin(elapsed * 2.4 + bf.phase) * 0.085;
           }
+          for (const ob of lh.floatingObelisks) {
+            ob.mesh.rotation.y = elapsed * ob.spinSpeed;
+            ob.mesh.position.y = ob.baseY + Math.sin(elapsed * 2.0 + ob.phase) * ob.bobAmp;
+          }
+          for (const sf of lh.soulFlames) {
+            sf.mesh.scale.y = sf.baseScaleY * (0.85 + Math.sin(elapsed * 8.5 + sf.phase) * 0.22);
+          }
+          if (lh.eclipseOrb) {
+            lh.eclipseOrb.position.y = 3.35 + Math.sin(elapsed * 1.7) * 0.2;
+          }
+          for (const sm of lh.shaderMaterials) {
+            if (sm.uniforms?.uTime) {
+              sm.uniforms.uTime.value = elapsed;
+            }
+          }
+          for (const isl of lh.floatingIslands) {
+            isl.mesh.rotation.y = elapsed * isl.spinSpeed;
+            isl.mesh.position.y = isl.baseY + Math.sin(elapsed * 0.9 + isl.phase) * isl.bobAmp;
+          }
+          for (const ml of lh.mistLayers) {
+            ml.mesh.rotation.z = elapsed * ml.rotSpeed;
+            ml.mesh.position.y = ml.baseY + Math.sin(elapsed * 1.1 + ml.phase) * ml.bobAmp;
+          }
+          for (const lp of lh.lightPulses) {
+            lp.light.intensity = lp.baseIntensity + Math.sin(elapsed * lp.speed + lp.phase) * lp.amp;
+          }
           lh.twinkleMaterials.forEach((mat, idx) => {
-            mat.emissiveIntensity = 0.68 + 0.62 * Math.sin(elapsed * 3.8 + idx * 1.25);
+            mat.emissiveIntensity = 0.95 + 0.6 * Math.sin(elapsed * 3.4 + idx * 1.25);
           });
           lh.relicCenterGroup.rotation.y = elapsed * 0.55;
-          lh.relicCenterGroup.position.y = 2.22 + Math.sin(elapsed * 1.9) * 0.1;
+          lh.relicCenterGroup.position.y = 2.55 + Math.sin(elapsed * 1.9) * 0.14;
           this.updateLobbySummonMotes(lh.summonMotes, dt, elapsed);
-          this.updateSnowPoints(lh.snowPoints, dt, 58);
+          this.updateLobbySummonMotes(lh.nightmareEmbers, dt, elapsed);
         }
 
         this.lobbyPedestalUnits.forEach((u, idx) => {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Award, Candy, Coins, Crown, Gem, Medal, RefreshCw, Trophy, X } from 'lucide-react';
+import { Award, Coins, Crown, Flame, Gem, Medal, RefreshCw, Trophy, X } from 'lucide-react';
 import { MAPS } from '../game/catalog';
 import {
   LeaderboardResponse,
@@ -45,9 +45,9 @@ const TAB_CONFIG: {
   },
   {
     id: 'candy',
-    label: 'Candy',
+    label: 'Mảnh Ác Mộng',
     activeClass: 'border-rose-400 bg-rose-500/20 text-rose-200',
-    icon: <Candy className="h-3.5 w-3.5 text-rose-400" />,
+    icon: <Flame className="h-3.5 w-3.5 text-rose-400" />,
   },
 ];
 
@@ -112,10 +112,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
   };
 
   const activeWealthLabel =
-    activeTab === 'gems' ? 'Kim Cương' : activeTab === 'candy' ? 'Candy' : 'Tiền (Xu)';
+    activeTab === 'gems' ? 'Kim Cương' : activeTab === 'candy' ? 'Mảnh Ác Mộng' : 'Tiền (Xu)';
 
   const activeWealthUnit =
-    activeTab === 'gems' ? 'Gems' : activeTab === 'candy' ? 'Candy' : 'Xu';
+    activeTab === 'gems' ? 'Gems' : activeTab === 'candy' ? 'Mảnh' : 'Xu';
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/90 p-2 sm:p-4">
@@ -234,7 +234,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
             {wealthData.myEntry && (
               <span className="font-mono-num text-[11px] text-slate-400">
                 Xu: {wealthData.myEntry.coins.toLocaleString('vi-VN')} · Gems:{' '}
-                {wealthData.myEntry.gemsAvailable.toLocaleString('vi-VN')} · Candy:{' '}
+                {wealthData.myEntry.gemsAvailable.toLocaleString('vi-VN')} · Mảnh:{' '}
                 {wealthData.myEntry.candy.toLocaleString('vi-VN')}
               </span>
             )}
@@ -322,7 +322,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                     <th className="px-3 py-2.5">Chỉ Huy</th>
                     <th className="px-3 py-2.5">{activeWealthLabel}</th>
                     <th className="hidden px-3 py-2.5 sm:table-cell">
-                      {activeTab === 'candy' ? 'Tổng Candy Kiếm' : 'Tài Sản Khác'}
+                      {activeTab === 'candy' ? 'Tổng Mảnh Kiếm' : 'Tài Sản Khác'}
                     </th>
                     <th className="px-3 py-2.5 text-right">Best Wave</th>
                   </tr>
@@ -366,10 +366,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({
                         </td>
                         <td className="hidden px-3 py-2.5 font-mono-num text-[11px] text-slate-300 sm:table-cell">
                           {activeTab === 'candy'
-                            ? `${entry.totalCandyEarned.toLocaleString('vi-VN')} Candy`
+                            ? `${entry.totalCandyEarned.toLocaleString('vi-VN')} Mảnh`
                             : activeTab === 'gems'
-                              ? `${entry.coins.toLocaleString('vi-VN')} Xu · ${entry.candy.toLocaleString('vi-VN')} Candy`
-                              : `${entry.gemsAvailable.toLocaleString('vi-VN')} Gems · ${entry.candy.toLocaleString('vi-VN')} Candy`}
+                              ? `${entry.coins.toLocaleString('vi-VN')} Xu · ${entry.candy.toLocaleString('vi-VN')} Mảnh`
+                              : `${entry.gemsAvailable.toLocaleString('vi-VN')} Gems · ${entry.candy.toLocaleString('vi-VN')} Mảnh`}
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono-num text-[11px] text-amber-300">
                           W{entry.bestWave}

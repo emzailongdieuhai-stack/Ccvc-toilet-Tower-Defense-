@@ -3,7 +3,7 @@ import {
   ArrowLeftRight,
   BookOpen,
   Calendar,
-  Candy,
+  Flame,
   Check,
   Clock,
   CloudLightning,
@@ -31,7 +31,7 @@ import {
   Settings,
   Shield,
   Skull,
-  Snowflake,
+  Moon,
   Sparkles,
   Star,
   Swords,
@@ -157,7 +157,7 @@ const TELEPORT_ZONES: {
 }[] = [
   { id: 'center', label: 'Trung Tâm', activeClass: 'border-sky-400 bg-sky-500/25 text-sky-100' },
   { id: 'gacha', label: 'Triệu Hồi', activeClass: 'border-amber-400 bg-amber-500/25 text-amber-100' },
-  { id: 'christmas_gacha', label: 'Giáng Sinh', activeClass: 'border-cyan-400 bg-cyan-500/25 text-cyan-100' },
+  { id: 'nightmare_gacha', label: 'Nightmare', activeClass: 'border-rose-400 bg-rose-500/25 text-rose-100' },
   { id: 'armory', label: 'Trang Bị', activeClass: 'border-indigo-400 bg-indigo-500/25 text-indigo-100' },
   { id: 'online', label: 'Co-op', activeClass: 'border-emerald-400 bg-emerald-500/25 text-emerald-100' },
   { id: 'battle', label: 'Xuất Chiến', activeClass: 'border-rose-400 bg-rose-500/25 text-rose-100' },
@@ -177,10 +177,10 @@ const UPDATE_LOGS = [
     accent: 'text-cyan-300 border-cyan-400/50 bg-cyan-950/35',
   },
   {
-    title: 'Sự Kiện Giáng Sinh (50 Wave)',
-    detail: 'Chinh phục Xứ Tuyết, hạ Boss Frost Skull Toilet, nhận Candy đổi rương Noel, Pass & Shop đặc biệt.',
-    badge: 'Event',
-    accent: 'text-rose-200 border-rose-400/50 bg-rose-950/35',
+    title: 'Sự Kiện Nightmare & 15 Unit Mới',
+    detail: 'Nâng cấp sảnh Citadel Hắc Ám, chinh phục Cõi Ác Mộng 50 Wave hạ Chúa Tể Nhật Thực (650M HP) nhận Mảnh Ác Mộng.',
+    badge: 'Nightmare',
+    accent: 'text-rose-200 border-rose-500/55 bg-rose-950/45',
   },
   {
     title: 'Nâng cấp chọn Unit trong trận',
@@ -204,6 +204,8 @@ function isRainbowRarity(rarity: Rarity): boolean {
 
 function getRarityCardClass(rarity: Rarity): string {
   switch (rarity) {
+    case 'error':
+      return 'gui-card-error-border';
     case 'legendary':
       return 'gui-card-gold';
     case 'mythic':
@@ -387,7 +389,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   }, [activeWeather]);
 
   const selectedMap = MAPS.find((m) => m.id === progress.selectedMapId) || MAPS[0];
-  const isChristmasSelected = selectedMap.id === 'christmas_wonderland';
+  const isNightmareSelected =
+    selectedMap.id === 'nightmare_realm' || selectedMap.id === 'christmas_wonderland';
 
   const ownedUnitCount = useMemo(
     () => UNIT_LIST.filter((u) => (progress.ownedUnits[u.id] || 0) > 0).length,
@@ -782,11 +785,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     const isOwned = (progress.ownedUnits[u.id] || 0) > 0;
                     const isEquipped = progress.equippedUnits.includes(u.id);
                     const meta = RARITY_META[u.rarity];
+                    const isError = u.rarity === 'error';
                     const rainbow = isRainbowRarity(u.rarity);
+                    const hasGradFrame = isError || rainbow;
                     const cardInner = (
                       <div
                         className={`gui-halftone relative flex h-full w-full flex-col justify-between overflow-hidden rounded-[9px] p-1.5 text-left ${
-                          rainbow ? '' : `border-2 ${getRarityCardClass(u.rarity)}`
+                          hasGradFrame ? '' : `border-2 ${getRarityCardClass(u.rarity)}`
                         } ${!isOwned ? 'opacity-40 grayscale-[55%]' : ''}`}
                       >
                         <div className="flex items-start justify-between gap-1">
@@ -821,9 +826,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                         onClick={() => isOwned && onToggleEquip(u.id)}
                         className="group relative h-[106px] overflow-visible rounded-[11px] transition-transform hover:scale-[1.03] active:scale-95 disabled:cursor-not-allowed sm:h-[114px]"
                       >
-                        {rainbow ? (
+                        {hasGradFrame ? (
                           <div
-                            className={`gui-card-rainbow h-full w-full rounded-[11px] p-[2.5px] ${
+                            className={`${isError ? 'gui-card-error' : 'gui-card-rainbow'} h-full w-full rounded-[11px] p-[2.5px] ${
                               !isOwned ? 'opacity-45 grayscale-[55%]' : ''
                             }`}
                           >
@@ -1448,10 +1453,10 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
             <button
               type="button"
               onClick={onOpenChristmasModal}
-              title="Mở Sự Kiện Giáng Sinh"
+              title="Mở Sự Kiện Nightmare (Mảnh Ác Mộng)"
               className="gui-tile-rose flex h-6 items-center gap-1.5 rounded-lg border-2 bg-[#070a12]/95 px-2.5 shadow transition hover:scale-105 lg:h-7"
             >
-              <Candy className="h-3.5 w-3.5 text-rose-400" />
+              <Flame className="h-3.5 w-3.5 text-rose-400" />
               <span className="hud-stroke font-mono-num text-[11px] font-black text-rose-200 lg:text-xs">
                 {candyBalance.toLocaleString('vi-VN')}
               </span>
@@ -1473,37 +1478,37 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     progress.selectedMapId === m.id
                       ? m.id === 'hell_abyss'
                         ? 'bg-rose-500 text-white'
-                        : m.id === 'christmas_wonderland'
-                          ? 'bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950'
+                        : m.id === 'nightmare_realm'
+                          ? 'bg-gradient-to-r from-rose-600 via-fuchsia-600 to-purple-600 text-white'
                           : 'bg-emerald-500 text-slate-950'
                       : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                   }`}
                 >
                   {m.id === 'hell_abyss'
                     ? 'Tử Địa (+120G)'
-                    : m.id === 'christmas_wonderland'
-                      ? 'Xứ Tuyết (50W · +500 Candy)'
+                    : m.id === 'nightmare_realm'
+                      ? 'Cõi Ác Mộng (50W · +500 Mảnh)'
                       : m.name}
                 </button>
               ))}
               <button
                 type="button"
-                disabled={isChristmasSelected}
+                disabled={isNightmareSelected}
                 onClick={onToggleEndlessMode}
                 className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-black ${
-                  isChristmasSelected
-                    ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-200'
+                  isNightmareSelected
+                    ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
                     : endlessMode
                       ? 'border-amber-400 bg-amber-500/20 text-amber-200'
                       : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
                 }`}
               >
-                {isChristmasSelected ? (
-                  <Snowflake className="h-3.5 w-3.5 text-cyan-300" />
+                {isNightmareSelected ? (
+                  <Moon className="h-3.5 w-3.5 text-rose-300" />
                 ) : (
                   <InfinityIcon className="h-3.5 w-3.5 text-amber-400" />
                 )}
-                {isChristmasSelected ? '50W Boss' : endlessMode ? 'Endless ∞' : '10 Wave'}
+                {isNightmareSelected ? '50W Boss' : endlessMode ? 'Endless ∞' : '10 Wave'}
               </button>
             </div>
           )}
@@ -1546,7 +1551,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
               >
                 <MapPin className="h-3.5 w-3.5 text-fuchsia-400" />
                 <span className="hidden lg:inline">
-                  {isChristmasSelected ? 'Xứ Tuyết' : selectedMap.id === 'hell_abyss' ? 'Tử Địa' : 'Thành Phố'}
+                  {isNightmareSelected ? 'Ác Mộng' : selectedMap.id === 'hell_abyss' ? 'Tử Địa' : 'Thành Phố'}
                 </span>
               </button>
 
@@ -1554,14 +1559,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 type="button"
                 onClick={onStartSoloBattle}
                 disabled={progress.equippedUnits.length === 0}
-                className={`hud-stroke flex h-9 items-center gap-1 rounded-xl border-2 border-slate-950 px-3 text-[11px] font-black text-white shadow-[0_0_14px_rgba(34,197,94,0.45)] transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 lg:h-11 lg:px-4 lg:text-sm whitespace-nowrap ${
-                  isChristmasSelected
-                    ? 'bg-gradient-to-b from-cyan-400 to-sky-600'
+                className={`hud-stroke flex h-9 items-center gap-1 rounded-xl border-2 border-slate-950 px-3 text-[11px] font-black text-white shadow-[0_0_14px_rgba(244,63,94,0.45)] transition-transform hover:scale-105 active:scale-95 disabled:opacity-50 lg:h-11 lg:px-4 lg:text-sm whitespace-nowrap ${
+                  isNightmareSelected
+                    ? 'bg-gradient-to-b from-rose-500 to-purple-700'
                     : 'bg-gradient-to-b from-lime-400 to-emerald-600'
                 }`}
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
-                <span>{isChristmasSelected ? 'NOEL 50W' : 'VÀO TRẬN'}</span>
+                <span>{isNightmareSelected ? 'ÁC MỘNG 50W' : 'VÀO TRẬN'}</span>
               </button>
             </div>
           </div>
@@ -1664,7 +1669,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 }`}
               >
                 <Music className="h-4 w-4" />
-                <span>Nhạc Noel</span>
+                <span>Nhạc Sảnh</span>
               </button>
 
               <button

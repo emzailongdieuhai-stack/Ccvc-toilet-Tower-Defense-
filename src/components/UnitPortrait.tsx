@@ -312,6 +312,223 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
     );
   }
 
+  if (unitId === 'santa_tv_man_error') {
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="shrink-0"
+      >
+        <defs>
+          <linearGradient id="se-bg-grad" x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#1b030c" />
+            <stop offset="55%" stopColor="#3b0714" />
+            <stop offset="100%" stopColor="#09040f" />
+          </linearGradient>
+        </defs>
+        <rect x="1" y="1" width="38" height="38" rx="9" fill="url(#se-bg-grad)" stroke="#ff2a55" strokeWidth="2.4" />
+        <rect x="2.4" y="2.4" width="35.2" height="35.2" rx="7.6" fill="none" stroke="#22d3ee" strokeOpacity="0.65" strokeWidth="1" />
+        {/* Back Error Dimensional Halo */}
+        <circle cx="20" cy="19" r="14" stroke="#facc15" strokeOpacity="0.45" strokeWidth="1.4" strokeDasharray="4 3" />
+        {/* Curved Ram Horns */}
+        <path d="M12 13 C8 6, 4 10, 6 16" stroke="#d97706" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+        <path d="M28 13 C32 6, 36 10, 34 16" stroke="#d97706" strokeWidth="2.5" strokeLinecap="round" fill="none" />
+        <path d="M6 16 L4.5 14" stroke="#fde047" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M34 16 L35.5 14" stroke="#fde047" strokeWidth="1.5" strokeLinecap="round" />
+        {/* Crimson Velvet Knit Coat + Sash & Golden Bell */}
+        <path d="M9 26 L31 26 L33 37 L7 37 Z" fill="#991b1b" stroke="#450a0a" strokeWidth="1" />
+        <line x1="12" y1="26" x2="27" y2="37" stroke="#451a03" strokeWidth="2.6" />
+        <rect x="18" y="30" width="4" height="3.2" rx="0.6" stroke="#facc15" strokeWidth="1" fill="#78350f" />
+        {/* Smoky-frost fur neck collar */}
+        <path d="M11 24 Q15 27 20 25 Q25 27 29 24 L27 28 L20 27 L13 28 Z" fill="#94a3b8" stroke="#cbd5e1" strokeWidth="0.8" />
+        {/* Tilted Crimson Santa Hat */}
+        <path d="M12 12 L20 4.5 L28 12 Z" fill="#b91c1c" stroke="#7f1d1d" strokeWidth="0.9" />
+        <rect x="11" y="11" width="18" height="3.2" rx="1.6" fill="#f1f5f9" />
+        <circle cx="20" cy="4.2" r="2.2" fill="#ff2a55" stroke="#fde047" strokeWidth="0.8" />
+        {/* Golden-Bezel CRT TV Head & Blazing Crimson-Gold Eye */}
+        <rect x="11" y="13.5" width="18" height="11.5" rx="2.2" fill="#0f172a" stroke="#facc15" strokeWidth="1.4" />
+        <rect x="12.6" y="15" width="14.8" height="8.5" rx="1.4" fill="#2a0308" />
+        <circle cx="20" cy="19.2" r="3.6" fill="#ff2a55" stroke="#facc15" strokeWidth="1.1" />
+        <ellipse cx="20" cy="19.2" rx="1" ry="2.6" fill="#050105" />
+        {/* Golden Bell accent + Glitch Pixels */}
+        <polygon points="30,27 34,27 35,33 29,33" fill="#facc15" stroke="#b45309" strokeWidth="0.8" />
+        <circle cx="32" cy="33.5" r="1.1" fill="#fde047" />
+        <rect x="5" y="7" width="4.2" height="1.8" fill="#22d3ee" />
+        <rect x="30.5" y="6.5" width="4.2" height="1.8" fill="#ff2a55" />
+        <rect x="29" y="21" width="4.5" height="1.6" fill="#22d3ee" />
+      </svg>
+    );
+  }
+
+  const isNightmare = def.eventTag === 'Nightmare';
+
+  if (isNightmare) {
+    const isBossTier =
+      unitId === 'titan_nightmare_tv_man' ||
+      unitId === 'titan_abyss_overlord' ||
+      unitId === 'titan_shadow_clockman' ||
+      unitId === 'titan_blood_eclipse' ||
+      unitId === 'nightmare_sovereign_titan';
+    const isTv =
+      unitId === 'dread_tv_man' ||
+      unitId === 'titan_nightmare_tv_man' ||
+      unitId === 'hollow_knight_tv_man';
+    const isSpeaker =
+      unitId === 'phantom_speakerman' ||
+      unitId === 'blood_moon_speakerwoman' ||
+      unitId === 'curse_bell_speakerman';
+    const isClock = unitId === 'titan_shadow_clockman';
+    const isEclipseTitan =
+      unitId === 'titan_blood_eclipse' || unitId === 'nightmare_sovereign_titan';
+    const isAbyss = unitId === 'titan_abyss_overlord' || unitId === 'void_stalker_cameraman';
+    const eyeGlow = isAbyss ? '#a855f7' : isEclipseTitan ? '#ff2a55' : color;
+
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="shrink-0"
+      >
+        <defs>
+          <linearGradient id={`nm-bg-${unitId}`} x1="0" y1="0" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor={isAbyss ? '#16072b' : '#240512'} />
+            <stop offset="55%" stopColor="#0e0619" />
+            <stop offset="100%" stopColor="#05030a" />
+          </linearGradient>
+        </defs>
+        <rect
+          x="1"
+          y="1"
+          width="38"
+          height="38"
+          rx="9"
+          fill={`url(#nm-bg-${unitId})`}
+          stroke={eyeGlow}
+          strokeWidth={isBossTier ? '2.3' : '1.6'}
+        />
+        <rect
+          x="2.3"
+          y="2.3"
+          width="35.4"
+          height="35.4"
+          rx="7.8"
+          fill="none"
+          stroke="#e11d48"
+          strokeOpacity="0.35"
+          strokeWidth="0.9"
+        />
+
+        {/* Blood Moon Eclipse Halo */}
+        {(isBossTier || unitId === 'blood_moon_speakerwoman' || unitId === 'dread_tv_man') && (
+          <>
+            <circle cx="20" cy="18" r="13.5" stroke={eyeGlow} strokeOpacity="0.4" strokeWidth="1.4" strokeDasharray={isEclipseTitan ? '4 2.5' : undefined} />
+            <circle cx="20" cy="18" r="10.8" fill={isEclipseTitan ? '#4c0519' : '#1e1036'} fillOpacity="0.4" stroke="#f43f5e" strokeOpacity="0.35" strokeWidth="0.9" />
+          </>
+        )}
+
+        {/* Curved Shadow Horns */}
+        {(isBossTier || unitId === 'reaper_cameraman' || unitId === 'dread_tv_man' || unitId === 'hollow_knight_tv_man' || unitId === 'blood_moon_speakerwoman') && (
+          <>
+            <path d="M12 13 C8.5 7, 5.5 6.5, 4.5 9.5 C7.5 11.5, 9.5 13.5, 11.5 16" fill="#1f102c" stroke={eyeGlow} strokeWidth="1" />
+            <path d="M28 13 C31.5 7, 34.5 6.5, 35.5 9.5 C32.5 11.5, 30.5 13.5, 28.5 16" fill="#1f102c" stroke={eyeGlow} strokeWidth="1" />
+          </>
+        )}
+
+        {/* Armored Obsidian Coat / Shoulders */}
+        <path
+          d="M8.5 36 C8.5 28.5 12.5 25.5 20 25.5 C27.5 25.5 31.5 28.5 31.5 36 Z"
+          fill="#11091d"
+          stroke={eyeGlow}
+          strokeOpacity="0.7"
+          strokeWidth="1.2"
+        />
+        <polygon points="17.5,27 22.5,27 20,33" fill={eyeGlow} fillOpacity="0.85" />
+
+        {/* Unit-Specific Head Silhouette */}
+        {isClock ? (
+          <>
+            <circle cx="20" cy="17.5" r="8.8" fill="#0d0818" stroke={eyeGlow} strokeWidth="1.8" />
+            <circle cx="20" cy="17.5" r="6.2" fill="#1e1033" stroke="#f43f5e" strokeWidth="1" />
+            <path d="M20 12.5 V17.5 L24 19.5" stroke="#fda4af" strokeWidth="1.8" strokeLinecap="round" />
+            <circle cx="20" cy="17.5" r="1.4" fill="#fde047" />
+          </>
+        ) : isAbyss && unitId === 'titan_abyss_overlord' ? (
+          <>
+            <polygon points="10,12 20,6.5 30,12 28,23.5 12,23.5" fill="#07030e" stroke="#c084fc" strokeWidth="1.6" />
+            <circle cx="20" cy="16.5" r="5" fill="#020105" stroke="#a855f7" strokeWidth="1.8" />
+            <circle cx="20" cy="16.5" r="2.2" fill="#f43f5e" />
+            <circle cx="20" cy="16.5" r="0.9" fill="#ffffff" />
+          </>
+        ) : isEclipseTitan ? (
+          <>
+            <polygon points="9.5,11.5 30.5,11.5 28.5,23.5 11.5,23.5" fill="#120618" stroke="#fb7185" strokeWidth="1.7" />
+            <rect x="12" y="13.8" width="16" height="7.4" rx="1.2" fill="#2a0410" />
+            <ellipse cx="20" cy="17.5" rx="5.2" ry="2.4" fill="#ff2a55" />
+            <ellipse cx="20" cy="17.5" rx="1.2" ry="2.6" fill="#050106" />
+            <line x1="12" y1="11.5" x2="28" y2="11.5" stroke="#facc15" strokeWidth="1.1" />
+          </>
+        ) : isTv ? (
+          <>
+            <rect x="9.5" y="11" width="21" height="13.5" rx="2.4" fill="#0e071a" stroke={eyeGlow} strokeWidth="1.6" />
+            <rect x="12" y="13.4" width="16" height="8.7" rx="1.2" fill="#23071d" />
+            <ellipse cx="16.5" cy="17.8" rx="1.9" ry="1.2" fill={eyeGlow} />
+            <ellipse cx="23.5" cy="17.8" rx="1.9" ry="1.2" fill={eyeGlow} />
+            {unitId === 'hollow_knight_tv_man' && (
+              <path d="M16 14.5 L20 21 L24 14.5" stroke="#e2e8f0" strokeOpacity="0.6" strokeWidth="1" fill="none" />
+            )}
+          </>
+        ) : isSpeaker ? (
+          <>
+            <rect x="11" y="10.5" width="18" height="14.5" rx="2.8" fill="#120a1c" stroke={eyeGlow} strokeWidth="1.6" />
+            <circle cx="20" cy="17.8" r="5" fill="#2a0616" stroke={eyeGlow} strokeWidth="1.6" />
+            <circle cx="20" cy="17.8" r="2.1" fill={eyeGlow} />
+            {unitId === 'blood_moon_speakerwoman' && (
+              <path d="M17.5 11.5 A4.5 4.5 0 1 1 22.5 11.5" stroke="#fda4af" strokeWidth="1" fill="none" />
+            )}
+          </>
+        ) : (
+          <>
+            <rect x="11.5" y="11" width="17" height="13.2" rx="2.4" fill="#160f24" stroke="#64748b" strokeWidth="1.2" />
+            <circle cx="20" cy="17.6" r="5" fill="#07030e" stroke={eyeGlow} strokeWidth="1.8" />
+            <circle cx="20" cy="17.6" r="2" fill={eyeGlow} />
+          </>
+        )}
+
+        {/* Signature Weapon / Accessory Motif */}
+        {unitId === 'reaper_cameraman' && (
+          <path d="M6 34 L30 9 Q36 10 34 17 Q30 13 24 16" stroke="#e2e8f0" strokeWidth="1.6" fill="none" />
+        )}
+        {unitId === 'shadow_blade_camerawoman' && (
+          <>
+            <line x1="7" y1="31" x2="15" y2="21" stroke="#c084fc" strokeWidth="1.8" strokeLinecap="round" />
+            <line x1="33" y1="31" x2="25" y2="21" stroke="#f43f5e" strokeWidth="1.8" strokeLinecap="round" />
+          </>
+        )}
+        {unitId === 'soul_lantern_cameraman' && (
+          <>
+            <rect x="29" y="21" width="5.5" height="7" rx="1.2" fill="#0ea5e9" stroke="#e0f2fe" strokeWidth="1" />
+            <circle cx="31.7" cy="24.5" r="1.4" fill="#ffffff" />
+          </>
+        )}
+        {unitId === 'curse_bell_speakerman' && (
+          <>
+            <polygon points="30,22 34,22 35,28 29,28" fill="#a855f7" stroke="#f5d0fe" strokeWidth="0.9" />
+            <circle cx="32" cy="28.5" r="1" fill="#fde047" />
+          </>
+        )}
+        {isBossTier && (
+          <polygon points="20,1.2 22.8,5.6 17.2,5.6" fill={isEclipseTitan ? '#facc15' : '#fb7185'} />
+        )}
+      </svg>
+    );
+  }
+
   const isXmas = def.eventTag === 'Christmas';
 
   return (

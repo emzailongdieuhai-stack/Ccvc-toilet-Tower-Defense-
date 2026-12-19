@@ -19,10 +19,17 @@ import {
   getWeatherDef,
   HELL_MAP_WIN_GEMS,
   MAX_UNIT_LEVEL,
+  NIGHTMARE_CRATES,
+  NIGHTMARE_PARTIAL_SHARDS_PER_WAVE,
+  NIGHTMARE_PASS_TIERS,
+  NIGHTMARE_SHOP_ITEMS,
+  NIGHTMARE_TOTAL_WAVES,
+  NIGHTMARE_WIN_SHARDS,
   RARITY_META,
   rollChristmasCrateUnit,
   rollGachaUnit,
   rollGemRandomUnit,
+  rollNightmareCrateUnit,
   SPELLS,
   UNIT_LIST,
   UNITS,
@@ -1761,7 +1768,7 @@ export class TradeStore {
         }
       }
 
-      if (ticket.mapId === 'christmas_wonderland') {
+      if (ticket.mapId === 'nightmare_realm' || ticket.mapId === 'christmas_wonderland') {
         wallet.christmasPassPoints += 15;
         wallet.christmasBestWave = Math.max(wallet.christmasBestWave, cleanWave);
         wallet.christmasUpdatedAt = Date.now();
@@ -1899,12 +1906,16 @@ export class TradeStore {
 
       const cleanWave = Math.floor(Number(waveReached) || 0);
 
-      if (ticket.mapId === 'christmas_wonderland') {
-        const clampedWave = Math.max(0, Math.min(CHRISTMAS_TOTAL_WAVES, cleanWave));
-        const isVictory = won && clampedWave >= CHRISTMAS_TOTAL_WAVES;
+      if (ticket.mapId === 'nightmare_realm' || ticket.mapId === 'christmas_wonderland') {
+        const isNm = ticket.mapId === 'nightmare_realm';
+        const totalW = isNm ? NIGHTMARE_TOTAL_WAVES : CHRISTMAS_TOTAL_WAVES;
+        const winShards = isNm ? NIGHTMARE_WIN_SHARDS : CHRISTMAS_WIN_CANDY;
+        const partialPerW = isNm ? NIGHTMARE_PARTIAL_SHARDS_PER_WAVE : CHRISTMAS_PARTIAL_CANDY_PER_WAVE;
+        const clampedWave = Math.max(0, Math.min(totalW, cleanWave));
+        const isVictory = won && clampedWave >= totalW;
         const baseCandyAwarded = isVictory
-          ? CHRISTMAS_WIN_CANDY
-          : Math.min(490, clampedWave * CHRISTMAS_PARTIAL_CANDY_PER_WAVE);
+          ? winShards
+          : Math.min(490, clampedWave * partialPerW);
         candyAwarded = Math.round(baseCandyAwarded * this.getActiveWeatherCandyMultiplier());
 
         if (isVictory) {
@@ -1925,25 +1936,27 @@ export class TradeStore {
             amountDelta: candyAwarded,
             balanceBefore: candyBefore,
             balanceAfter: wallet.candy,
-            source: isVictory ? 'christmas_wave50_victory' : 'christmas_wave_partial',
+            source: isVictory
+              ? isNm ? 'nightmare_wave50_victory' : 'christmas_wave50_victory'
+              : isNm ? 'nightmare_wave_partial' : 'christmas_wave_partial',
             requestId: `match_${matchToken}`,
             timestamp: Date.now(),
           });
           this.pushAuditLog({
             category: 'CANDY',
             playerId,
-            action: isVictory ? 'CHRISTMAS_WIN_CANDY' : 'CHRISTMAS_WAVE_CANDY',
+            action: isVictory ? 'NIGHTMARE_WIN_SHARDS' : 'NIGHTMARE_WAVE_SHARDS',
             unitInstanceId: null,
             unitIndex: null,
             unitId: null,
             unitName: null,
-            eventTag: 'Christmas',
+            eventTag: isNm ? 'Nightmare' : 'Christmas',
             gemsDelta: 0,
             balanceBefore: candyBefore,
             balanceAfter: wallet.candy,
             reason: isVictory
-              ? `Chiến thắng Boss Wave 50 Frost Skull Toilet (+${candyAwarded} Candy Christmas)`
-              : `Tham chiến Christmas Wave ${clampedWave}/${CHRISTMAS_TOTAL_WAVES} (+${candyAwarded} Candy Christmas)`,
+              ? `Chiến thắng Boss Wave 50 Nightmare Eclipse Overlord (+${candyAwarded} Mảnh Ác Mộng)`
+              : `Tham chiến Nightmare Wave ${clampedWave}/${totalW} (+${candyAwarded} Mảnh Ác Mộng)`,
           });
         }
       }
@@ -2137,17 +2150,27 @@ export class TradeStore {
 
         if (opts.matchToken) {
           const ticket = this.matchTickets.get(opts.matchToken);
-          if (!ticket || ticket.playerId !== playerId || ticket.mapId !== 'christmas_wonderland') {
-            throw new TradeError('Mã trận Christmas không hợp lệ.', 403, 'INVALID_MATCH_TOKEN');
+          if (
+            !ticket ||
+            ticket.playerId !== playerId ||
+            (ticket.mapId !== 'nightmare_realm' && ticket.mapId !== 'christmas_wonderland')
+          ) {
+            throw new TradeError('Mã trận Nightmare không hợp lệ.', 403, 'INVALID_MATCH_TOKEN');
           }
           if (ticket.consumed) {
-            throw new TradeError('Trận Christmas này đã nhận thưởng rồi.', 409, 'MATCH_ALREADY_CLAIMED');
+            throw new TradeError('Trận Nightmare này đã nhận thưởng rồi.', 409, 'MATCH_ALREADY_CLAIMED');
           }
           ticket.consumed = true;
-          const wave = Math.max(0, Math.min(CHRISTMAS_TOTAL_WAVES, Math.floor(Number(opts.waveReached) || 0)));
-          const isWin = Boolean(opts.won) && wave >= CHRISTMAS_TOTAL_WAVES;
-          delta = isWin ? CHRISTMAS_WIN_CANDY : Math.min(490, wave * CHRISTMAS_PARTIAL_CANDY_PER_WAVE);
-          source = isWin ? 'christmas_wave50_victory' : 'christmas_wave_partial';
+          const isNm = ticket.mapId === 'nightmare_realm';
+          const totalW = isNm ? NIGHTMARE_TOTAL_WAVES : CHRISTMAS_TOTAL_WAVES;
+          const winAmt = isNm ? NIGHTMARE_WIN_SHARDS : CHRISTMAS_WIN_CANDY;
+          const partAmt = isNm ? NIGHTMARE_PARTIAL_SHARDS_PER_WAVE : CHRISTMAS_PARTIAL_CANDY_PER_WAVE;
+          const wave = Math.max(0, Math.min(totalW, Math.floor(Number(opts.waveReached) || 0)));
+          const isWin = Boolean(opts.won) && wave >= totalW;
+          delta = isWin ? winAmt : Math.min(490, wave * partAmt);
+          source = isWin
+            ? isNm ? 'nightmare_wave50_victory' : 'christmas_wave50_victory'
+            : isNm ? 'nightmare_wave_partial' : 'christmas_wave_partial';
           if (isWin) wallet.christmasWins += 1;
           wallet.christmasBestWave = Math.max(wallet.christmasBestWave, wave);
           wallet.christmasPassPoints += isWin ? 500 : wave * 10;
@@ -2235,9 +2258,12 @@ export class TradeStore {
     if (!cleanReqId || cleanReqId.length < 4 || cleanReqId.length > 96) {
       throw new TradeError('Thiếu request_id hợp lệ cho lượt quay Christmas.', 400, 'INVALID_REQUEST_ID');
     }
-    const crate = CHRISTMAS_CRATES[crateType];
+    const isNightmareCrate = crateType === 'shadow' || crateType === 'abyss';
+    const crate = isNightmareCrate
+      ? NIGHTMARE_CRATES[crateType]
+      : CHRISTMAS_CRATES[crateType as 'snow' | 'krampus'];
     if (!crate) {
-      throw new TradeError('Loại rương Christmas không hợp lệ (snow | krampus).', 400, 'INVALID_CRATE_TYPE');
+      throw new TradeError('Loại rương không hợp lệ (shadow | abyss).', 400, 'INVALID_CRATE_TYPE');
     }
     if (count !== 1 && count !== 5) {
       throw new TradeError('Chỉ hỗ trợ quay x1 hoặc x5.', 400, 'INVALID_ROLL_COUNT');
@@ -2310,7 +2336,9 @@ export class TradeStore {
         const now = Date.now();
 
         for (let i = 0; i < count; i++) {
-          const rolledId = rollChristmasCrateUnit(crateType, Math.random, luckMultiplier);
+          const rolledId = isNightmareCrate
+            ? rollNightmareCrateUnit(crateType as 'shadow' | 'abyss', Math.random, luckMultiplier)
+            : rollChristmasCrateUnit(crateType, Math.random, luckMultiplier);
           const wasOwned = ownedBefore.has(rolledId);
           ownedBefore.add(rolledId);
           const item = this.mintUnitForPlayer(
@@ -2366,11 +2394,11 @@ export class TradeStore {
           unitIndex: createdItems.map((c) => c.unitIndex).join(','),
           unitId: createdItems[0]?.unitId || null,
           unitName: createdItems.map((c) => c.name).join(', ').slice(0, 120),
-          eventTag: 'Christmas',
+          eventTag: isNightmareCrate ? 'Nightmare' : 'Christmas',
           gemsDelta: 0,
           balanceBefore,
           balanceAfter: wallet.candy,
-          reason: `Quay ${crate.name} x${count} (-${costCandy} Candy, luck x${luckMultiplier})`,
+          reason: `Quay ${crate.name} x${count} (-${costCandy} Mảnh Ác Mộng, luck x${luckMultiplier})`,
           metadata: { crateType, count, costCandy, luckMultiplier, requestId: cleanReqId },
         });
 
@@ -2457,9 +2485,11 @@ export class TradeStore {
     wallet: WalletSnapshot;
     passState: ChristmasPassState;
   }> {
-    const tierDef = CHRISTMAS_PASS_TIERS.find((t) => t.tier === Number(tier));
+    const tierDef =
+      NIGHTMARE_PASS_TIERS.find((t) => t.tier === Number(tier)) ||
+      CHRISTMAS_PASS_TIERS.find((t) => t.tier === Number(tier));
     if (!tierDef) {
-      throw new TradeError('Mốc Christmas Pass không tồn tại.', 404, 'PASS_TIER_NOT_FOUND');
+      throw new TradeError('Mốc Nightmare Pass không tồn tại.', 404, 'PASS_TIER_NOT_FOUND');
     }
 
     return this.withPlayerLock(playerId, () => {
@@ -2469,7 +2499,7 @@ export class TradeStore {
       }
       if (wallet.christmasPassPoints < tierDef.requiredPoints) {
         throw new TradeError(
-          `Chưa đủ điểm sự kiện Giáng sinh! Cần ${tierDef.requiredPoints} điểm (hiện có ${wallet.christmasPassPoints}).`,
+          `Chưa đủ điểm sự kiện Nightmare! Cần ${tierDef.requiredPoints} điểm (hiện có ${wallet.christmasPassPoints}).`,
           400,
           'INSUFFICIENT_PASS_POINTS',
         );
@@ -2482,7 +2512,7 @@ export class TradeStore {
         tierDef.unitId,
         false,
         1,
-        `Nhận mốc Christmas Pass Tier ${tierDef.tier}`,
+        `Nhận mốc Nightmare Pass Tier ${tierDef.tier}`,
       );
 
       const wSnap = this.toWalletSnapshot(wallet);
@@ -2512,9 +2542,11 @@ export class TradeStore {
     candyWallet: CandyWalletSnapshot;
     passState: ChristmasPassState;
   }> {
-    const shopDef = CHRISTMAS_SHOP_ITEMS.find((s) => s.unitId === unitId);
+    const shopDef =
+      NIGHTMARE_SHOP_ITEMS.find((s) => s.unitId === unitId) ||
+      CHRISTMAS_SHOP_ITEMS.find((s) => s.unitId === unitId);
     if (!shopDef) {
-      throw new TradeError('Unit này không bán trong Christmas Shop.', 404, 'SHOP_ITEM_NOT_FOUND');
+      throw new TradeError('Unit này không bán trong Nightmare Shop.', 404, 'SHOP_ITEM_NOT_FOUND');
     }
 
     return this.withPlayerLock(playerId, () => {
