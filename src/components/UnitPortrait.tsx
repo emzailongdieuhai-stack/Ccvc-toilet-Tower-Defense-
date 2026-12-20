@@ -16,6 +16,72 @@ export const UnitPortrait: React.FC<UnitPortraitProps> = ({ unitId, size = 34 })
     unitId.includes('watchman') ||
     unitId.includes('crocodilo');
 
+  if (unitId.startsWith('mc_')) {
+    const palette: Record<string, { bg: string; border: string; head: string; face: string; eye: string; accent: string }> = {
+      mc_steve_cameraman: { bg: '#0c2d48', border: '#22c55e', head: '#1e293b', face: '#0f172a', eye: '#38bdf8', accent: '#06b6d4' },
+      mc_skeleton_sniper: { bg: '#1e293b', border: '#cbd5e1', head: '#e2e8f0', face: '#cbd5e1', eye: '#0f172a', accent: '#38bdf8' },
+      mc_creeper_speakerman: { bg: '#0f2e16', border: '#4ade80', head: '#3eb449', face: '#22c55e', eye: '#052e16', accent: '#ef4444' },
+      mc_blaze_speaker: { bg: '#3b1908', border: '#f59e0b', head: '#fbbf24', face: '#f59e0b', eye: '#7c2d12', accent: '#f97316' },
+      mc_enderman_tv_man: { bg: '#1a0a2e', border: '#a855f7', head: '#160f24', face: '#d946ef', eye: '#ffffff', accent: '#c084fc' },
+      mc_iron_golem_titan: { bg: '#1f2937', border: '#cbd5e1', head: '#cbd5e1', face: '#94a3b8', eye: '#ef4444', accent: '#22c55e' },
+      mc_wither_tv_titan: { bg: '#0f172a', border: '#818cf8', head: '#1e293b', face: '#6366f1', eye: '#e0e7ff', accent: '#818cf8' },
+      mc_herobrine_overlord: { bg: '#082f49', border: '#22d3ee', head: '#c9966b', face: '#b58057', eye: '#ffffff', accent: '#22d3ee' },
+    };
+    const p = palette[unitId] || palette.mc_steve_cameraman;
+    return (
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+        className="shrink-0"
+      >
+        <rect x="1.5" y="1.5" width="37" height="37" rx="7" fill={p.bg} stroke={p.border} strokeWidth="2.4" />
+        {/* Pixel grass top stripe */}
+        <rect x="3" y="31" width="34" height="6" fill="#7c5332" />
+        <rect x="3" y="29" width="34" height="4" fill="#4ca647" />
+        {/* Blocky head */}
+        <rect x="10" y="9" width="20" height="19" fill={p.head} stroke="#0f172a" strokeWidth="1.2" />
+        <rect x="12" y="12" width="16" height="13" fill={p.face} />
+        {unitId === 'mc_creeper_speakerman' ? (
+          <>
+            <rect x="13" y="13" width="4" height="4" fill={p.eye} />
+            <rect x="23" y="13" width="4" height="4" fill={p.eye} />
+            <rect x="17" y="17" width="6" height="5" fill={p.eye} />
+            <rect x="15" y="20" width="3" height="5" fill={p.eye} />
+            <rect x="22" y="20" width="3" height="5" fill={p.eye} />
+          </>
+        ) : unitId === 'mc_steve_cameraman' ? (
+          <>
+            <circle cx="20" cy="18.5" r="5" fill={p.eye} stroke="#e0f2fe" strokeWidth="1.3" />
+            <rect x="29" y="8" width="4" height="18" fill="#38bdf8" />
+            <rect x="27" y="21" width="8" height="3" fill="#0ea5e9" />
+          </>
+        ) : (
+          <>
+            <rect x="13" y="15" width="5" height="3.2" fill={p.eye} />
+            <rect x="22" y="15" width="5" height="3.2" fill={p.eye} />
+            {unitId === 'mc_herobrine_overlord' && (
+              <rect x="10" y="8" width="20" height="4.5" fill="#5c3a21" />
+            )}
+            {unitId === 'mc_wither_tv_titan' && (
+              <>
+                <rect x="3" y="11" width="7" height="7" fill="#1e293b" stroke="#818cf8" strokeWidth="1" />
+                <rect x="30" y="11" width="7" height="7" fill="#1e293b" stroke="#818cf8" strokeWidth="1" />
+              </>
+            )}
+            {unitId === 'mc_iron_golem_titan' && (
+              <rect x="18" y="18" width="4" height="6" fill="#64748b" />
+            )}
+          </>
+        )}
+        {/* Accent badge corner */}
+        <rect x="4" y="4" width="6" height="6" fill={p.accent} />
+      </svg>
+    );
+  }
+
   if (unitId === 'so_hien_vien') {
     return (
       <svg

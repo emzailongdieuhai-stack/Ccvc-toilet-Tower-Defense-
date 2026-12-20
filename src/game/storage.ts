@@ -1,5 +1,5 @@
 import { createDefaultOwnedUnitsRecord, MAX_EQUIP_SLOTS, UNITS } from './catalog';
-import { PlayerProgress, UnitId } from './types';
+import { MinecraftEventState, PlayerProgress, UnitId } from './types';
 
 const STORAGE_KEY_PREFIX = 'toilet_defense_3d_progress_v2';
 
@@ -64,7 +64,8 @@ function parseStoredProgress(raw: string | null, preferredName?: string | null):
     const selectedMapId =
       parsed.selectedMapId === 'reactor_yard' ||
       parsed.selectedMapId === 'hell_abyss' ||
-      parsed.selectedMapId === 'nightmare_realm'
+      parsed.selectedMapId === 'nightmare_realm' ||
+      parsed.selectedMapId === 'minecraft_overworld'
         ? parsed.selectedMapId
         : parsed.selectedMapId === 'christmas_wonderland'
           ? 'nightmare_realm'
@@ -232,4 +233,86 @@ export function loadFullCloudSnapshotLocal(
   }
   return null;
 }
+
+const MINECRAFT_STATE_UID_PREFIX = 'toilet_defense_mc_event_uid_v1_';
+const MINECRAFT_STATE_EMAIL_PREFIX = 'toilet_defense_mc_event_email_v1_';
+
+export function getDefaultMinecraftState(): MinecraftEventState {
+  return {
+    grassBlocks: 0,
+    totalGrassEarned: 0,
+    totalGrassSpent: 0,
+    bestWave: 0,
+    wins: 0,
+    part2Revealed: false,
+    part2FirstRevealedAt: null,
+    purchasedShopUnits: [],
+    rollHistory: [],
+    updatedAt: Date.now(),
+  };
+}
+
+function normalizeMinecraftState(raw: unknown): MinecraftEventState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Partial<MinecraftEventState>;
+  const purchased = Array.isArray(r.purchasedShopUnits)
+    ? r.purchasedShopUnits.filter((id): id is UnitId => typeof id === 'string' && id in UNITS)
+    : [];
+  const history = Array.isArray(r.rollHistory)
+    ? r.rollHistory.slice(0, 40).filter((h) => h && typeof h === 'object' && h.unitId in UNITS)
+    : [];
+  return {
+    grassBlocks: Math.max(0, Math.floor(Number(r.grassBlocks ?? 0))),
+    totalGrassEarned: Math.max(0, Math.floor(Number(r.totalGrassEarned ?? 0))),
+    totalGrassSpent: Math.max(0, Math.floor(Number(r.totalGrassSpent ?? 0))),
+    bestWave: Math.max(0, Math.floor(Number(r.bestWave ?? 0))),
+    wins: Math.max(0, Math.floor(Number(r.wins ?? 0))),
+    part2Revealed: Boolean(r.part2Revealed),
+    part2FirstRevealedAt:
+      typeof r.part2FirstRevealedAt === 'number' && r.part2FirstRevealedAt > 0
+        ? r.part2FirstRevealedAt
+        : null,
+    purchasedShopUnits: purchased,
+    rollHistory: history,
+    updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : Date.now(),
+  };
+}
+
+export function loadMinecraftState(uid?: string | null, email?: string | null): MinecraftEventState {
+  try {
+    const keyUid = uid ? `${MINECRAFT_STATE_UID_PREFIX}${uid}` : `${MINECRAFT_STATE_UID_PREFIX}guest`;
+    const fromUid = normalizeMinecraftState(JSON.parse(localStorage.getItem(keyUid) || 'null'));
+    if (fromUid) return fromUid;
+
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    if (cleanEmail) {
+      const fromEmail = normalizeMinecraftState(
+        JSON.parse(localStorage.getItem(`${MINECRAFT_STATE_EMAIL_PREFIX}${cleanEmail}`) || 'null'),
+      );
+      if (fromEmail) return fromEmail;
+    }
+  } catch {
+    // ignore parse errors
+  }
+  return getDefaultMinecraftState();
+}
+
+export function saveMinecraftState(
+  state: MinecraftEventState,
+  uid?: string | null,
+  email?: string | null,
+): void {
+  try {
+    const serialized = JSON.stringify({ ...state, updatedAt: Date.now() });
+    const keyUid = uid ? `${MINECRAFT_STATE_UID_PREFIX}${uid}` : `${MINECRAFT_STATE_UID_PREFIX}guest`;
+    localStorage.setItem(keyUid, serialized);
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    if (cleanEmail) {
+      localStorage.setItem(`${MINECRAFT_STATE_EMAIL_PREFIX}${cleanEmail}`, serialized);
+    }
+  } catch {
+    // ignore quota errors
+  }
+}
+
 

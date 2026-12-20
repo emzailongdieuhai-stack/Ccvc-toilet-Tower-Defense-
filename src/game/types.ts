@@ -220,7 +220,16 @@ export type UnitId =
   | 'hollow_knight_tv_man'
   | 'titan_shadow_clockman'
   | 'titan_blood_eclipse'
-  | 'nightmare_sovereign_titan';
+  | 'nightmare_sovereign_titan'
+  // Minecraft Event Units (8 New Units)
+  | 'mc_steve_cameraman'
+  | 'mc_skeleton_sniper'
+  | 'mc_creeper_speakerman'
+  | 'mc_blaze_speaker'
+  | 'mc_enderman_tv_man'
+  | 'mc_iron_golem_titan'
+  | 'mc_wither_tv_titan'
+  | 'mc_herobrine_overlord';
 
 export type SpellId = 'meteor_strike' | 'time_freeze' | 'cash_boost' | 'heal_citadel';
 
@@ -240,7 +249,12 @@ export type EnemyType =
   | 'shadow_stalker'
   | 'dread_juggernaut'
   | 'nightmare_eclipse_boss'
-  | 'weather_boss_50m';
+  | 'weather_boss_50m'
+  | 'mc_zombie_toilet'
+  | 'mc_skeleton_toilet'
+  | 'mc_creeper_toilet'
+  | 'mc_enderman_toilet'
+  | 'mc_ender_dragon_boss';
 
 export type TargetMode = 'first' | 'strongest' | 'closest';
 
@@ -248,7 +262,15 @@ export type GameScreen = 'lobby' | 'playing';
 
 export type PlayStatus = 'idle' | 'active' | 'paused' | 'victory' | 'gameover';
 
-export type LobbyZoneId = 'gacha' | 'nightmare_gacha' | 'christmas_gacha' | 'armory' | 'online' | 'battle' | null;
+export type LobbyZoneId =
+  | 'gacha'
+  | 'nightmare_gacha'
+  | 'christmas_gacha'
+  | 'minecraft_gacha'
+  | 'armory'
+  | 'online'
+  | 'battle'
+  | null;
 
 export type LobbyTeleportTarget = Exclude<LobbyZoneId, null> | 'center';
 
@@ -328,7 +350,13 @@ export interface WaveConfig {
 }
 
 export interface MapConfig {
-  id: 'city_avenue' | 'reactor_yard' | 'hell_abyss' | 'nightmare_realm' | 'christmas_wonderland';
+  id:
+    | 'city_avenue'
+    | 'reactor_yard'
+    | 'hell_abyss'
+    | 'nightmare_realm'
+    | 'christmas_wonderland'
+    | 'minecraft_overworld';
   name: string;
   subtitle: string;
   difficulty: string;
@@ -412,6 +440,7 @@ export interface BattleSnapshot {
   earnedCoins: number;
   earnedGems: number;
   earnedCandy: number;
+  earnedGrassBlocks?: number;
   kills: number;
   speedMultiplier: SpeedMultiplier;
   autoWave: boolean;
@@ -970,4 +999,53 @@ export interface GlobalAnnouncement {
   theme: GlobalAnnouncementTheme;
   createdAt: number;
   expiresAt: number;
+}
+
+// --- Minecraft Event System ---
+
+export type MinecraftCrateType = 'overworld' | 'ender';
+
+export interface MinecraftCratePoolEntry {
+  unitId: UnitId;
+  probabilityPct: number;
+  weight: number;
+}
+
+export interface MinecraftCrateDef {
+  id: MinecraftCrateType;
+  name: string;
+  subtitle: string;
+  costGrassSingle: number;
+  costGrassMulti: number;
+  accentColor: string;
+  pool: MinecraftCratePoolEntry[];
+}
+
+export interface MinecraftShopItemDef {
+  unitId: UnitId;
+  grassCost: number;
+  badge?: string;
+}
+
+export interface MinecraftRollRecord {
+  id: string;
+  crateType: MinecraftCrateType;
+  unitId: UnitId;
+  unitName: string;
+  rarity: Rarity;
+  costGrass: number;
+  timestamp: number;
+}
+
+export interface MinecraftEventState {
+  grassBlocks: number;
+  totalGrassEarned: number;
+  totalGrassSpent: number;
+  bestWave: number;
+  wins: number;
+  part2Revealed: boolean;
+  part2FirstRevealedAt: number | null;
+  purchasedShopUnits: UnitId[];
+  rollHistory: MinecraftRollRecord[];
+  updatedAt: number;
 }

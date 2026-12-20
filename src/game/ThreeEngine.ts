@@ -10,8 +10,10 @@ import {
   formatCompactDamage,
   generateChristmasWaveConfig,
   generateEndlessWaveConfig,
+  generateMinecraftWaveConfig,
   generateNightmareWaveConfig,
   getChristmasWaveHpMultiplier,
+  getMinecraftWaveHpMultiplier,
   getNightmareWaveHpMultiplier,
   getDjTvManBuffAtLevel,
   getEndlessDamageMultiplier,
@@ -23,6 +25,9 @@ import {
   getUnitStatsAtLevel,
   MAPS,
   MAX_UNIT_LEVEL,
+  MINECRAFT_GRASS_PER_WAVE,
+  MINECRAFT_TOTAL_WAVES,
+  MINECRAFT_WIN_GRASS_BLOCKS,
   NIGHTMARE_PARTIAL_SHARDS_PER_WAVE,
   NIGHTMARE_TOTAL_WAVES,
   NIGHTMARE_WIN_SHARDS,
@@ -356,6 +361,8 @@ export interface EngineCallbacks {
   onWaveCleared?: (waveReached: number, waveCoins: number, endlessMode: boolean) => void;
   onBattleEndReward: (coins: number, waveReached: number, won: boolean, gemsEarned: number) => void;
   onWeatherBossDefeated?: (weatherEventId: string) => void;
+  onMcCutsceneChange?: (state: { active: boolean; phase: number; caption: string | null }) => void;
+  onMcCutsceneComplete?: () => void;
   onLobbyZoneChange: (zone: LobbyZoneId) => void;
   onLocalMove: (x: number, z: number, yaw: number) => void;
   onOnlineAction?: {
@@ -503,6 +510,7 @@ export class ThreeEngine {
   private bankedCoins = 0;
   private earnedGems = 0;
   private earnedCandy = 0;
+  private earnedGrassBlocks = 0;
   private kills = 0;
   private spellCooldowns: Record<SpellId, number> = {
     meteor_strike: 0,
@@ -517,6 +525,100 @@ export class ThreeEngine {
   private nextSkillBannerSeq = 1;
   private cameraShakeTimer = 0;
   private cameraShakeStrength = 0;
+
+  // Minecraft Victory Dimensional Rift Cutscene State
+  private mcRiftGroup: THREE.Group | null = null;
+  private mcRiftPortalMat: THREE.ShaderMaterial | null = null;
+  private mcRiftHaloMat: THREE.ShaderMaterial | null = null;
+  private mcRiftCracks: {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    tipMat?: THREE.MeshBasicMaterial;
+    tipMesh?: THREE.Mesh;
+    order: number;
+    delay: number;
+    fullScale: number;
+  }[] = [];
+  private mcRiftGroundCracks: {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    delay: number;
+  }[] = [];
+  private mcRiftShards: {
+    mesh: THREE.Mesh;
+    origin: THREE.Vector3;
+    dir: THREE.Vector3;
+    maxDist: number;
+    rotSpeed: THREE.Vector3;
+    phase: number;
+  }[] = [];
+  private mcRiftRings: {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    startTime: number;
+    duration: number;
+    maxScale: number;
+  }[] = [];
+  private mcRiftParticles: THREE.Points | null = null;
+  private mcRiftParticleBase: Float32Array | null = null;
+  private mcRiftLight: THREE.PointLight | null = null;
+  private mcRiftRimLight: THREE.PointLight | null = null;
+  private mcRiftFlashLight: THREE.PointLight | null = null;
+  private mcShadowRig: {
+    root: THREE.Group;
+    pelvis: THREE.Group;
+    torso: THREE.Group;
+    head: THREE.Group;
+    chestCoreMat: THREE.MeshBasicMaterial;
+    eyeMat: THREE.MeshBasicMaterial;
+    eyeFlareMat: THREE.MeshBasicMaterial;
+    leftEye: THREE.Mesh;
+    rightEye: THREE.Mesh;
+    leftFlare: THREE.Mesh;
+    rightFlare: THREE.Mesh;
+    rimHornMat: THREE.MeshStandardMaterial;
+    leftShoulder: THREE.Group;
+    leftElbow: THREE.Group;
+    leftClaws: THREE.Mesh[];
+    rightShoulder: THREE.Group;
+    rightElbow: THREE.Group;
+    rightClaws: THREE.Mesh[];
+    leftHip: THREE.Group;
+    leftKnee: THREE.Group;
+    rightHip: THREE.Group;
+    rightKnee: THREE.Group;
+    cloakStrips: { upper: THREE.Group; lower: THREE.Group; phase: number; baseSpread: number }[];
+    auraShards: { mesh: THREE.Mesh; radius: number; baseY: number; speed: number; phase: number }[];
+  } | null = null;
+  private mcCutsceneActive = false;
+  private mcCutsceneTime = 0;
+  private mcCutscenePhase = 0;
+  private mcCutsceneDuration = 10.2;
+  private mcCutsceneStartPos = new THREE.Vector3();
+  private mcCutsceneStartTarget = new THREE.Vector3();
+  private mcCutsceneStartFov = 52;
+  private mcCutsceneStartBg = new THREE.Color(0x87ceeb);
+  private mcCutsceneStartFog = new THREE.Color(0x7ec8e3);
+  private mcCutsceneStartFogDensity = 0.0105;
+  private mcCutsceneBeats = {
+    rumble: false,
+    crack: false,
+    pry: false,
+    step1: false,
+    step2: false,
+    step3: false,
+    heartbeat1: false,
+    reveal: false,
+    heartbeat2: false,
+  };
+  private mcCamTmpPos = new THREE.Vector3();
+  private mcCamTmpLook = new THREE.Vector3();
+  private mcRiftFocus = new THREE.Vector3(0, 3.85, -14.8);
+  private mcMidCtrlPos = new THREE.Vector3(6.6, 8.2, 2.2);
+  private mcGlideEndPos = new THREE.Vector3(1.1, 3.35, -4.6);
+  private mcPushEndPos = new THREE.Vector3(-0.35, 3.1, -6.95);
+  private mcEerieBgColor = new THREE.Color(0x04030b);
+  private mcEerieFogColor = new THREE.Color(0x070514);
 
   // Entities & Object Pools
   private placedUnits: PlacedUnitEntity[] = [];
@@ -1951,6 +2053,7 @@ export class ThreeEngine {
       this.battleGroup.visible = false;
       this.setPlacingUnit(null);
       this.selectPlacedUnit(null);
+      this.stopMcRiftCutscene(false);
       this.applySceneAtmosphere();
       this.updateLobbyLoadout(equippedUnits);
 
@@ -2157,12 +2260,18 @@ export class ThreeEngine {
     return this.mapConfig.id === 'christmas_wonderland' || this.isNightmareMap();
   }
 
+  private isMinecraftMap(): boolean {
+    return this.mapConfig.id === 'minecraft_overworld';
+  }
+
   private getActiveTotalWaves(): number {
-    return this.isNightmareMap()
-      ? NIGHTMARE_TOTAL_WAVES
-      : this.isChristmasMap()
-        ? CHRISTMAS_TOTAL_WAVES
-        : WAVES.length;
+    return this.isMinecraftMap()
+      ? MINECRAFT_TOTAL_WAVES
+      : this.isNightmareMap()
+        ? NIGHTMARE_TOTAL_WAVES
+        : this.isChristmasMap()
+          ? CHRISTMAS_TOTAL_WAVES
+          : WAVES.length;
   }
 
   public startNextWave(fromRemote = false, forcedWave?: number) {
@@ -2179,11 +2288,13 @@ export class ThreeEngine {
       this.callbacks.onOnlineAction?.waveStart(this.wave);
     }
 
-    const waveCfg = this.isNightmareMap()
-      ? generateNightmareWaveConfig(this.wave)
-      : this.isChristmasMap()
-        ? generateChristmasWaveConfig(this.wave)
-        : generateEndlessWaveConfig(this.wave);
+    const waveCfg = this.isMinecraftMap()
+      ? generateMinecraftWaveConfig(this.wave)
+      : this.isNightmareMap()
+        ? generateNightmareWaveConfig(this.wave)
+        : this.isChristmasMap()
+          ? generateChristmasWaveConfig(this.wave)
+          : generateEndlessWaveConfig(this.wave);
     this.spawnQueue = [];
     for (const grp of waveCfg.groups) {
       for (let i = 0; i < grp.count; i++) {
@@ -3121,6 +3232,1215 @@ export class ThreeEngine {
         cap.position.set(px, 3.25, pz);
         this.battleGroup.add(pillar, cap);
       }
+    } else if (mapCfg.id === 'minecraft_overworld') {
+      // Blocky Minecraft oak trees, grass/dirt blocks & floating pixel clouds
+      const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.92 });
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f8f32, roughness: 0.85 });
+      const grassSideMat = new THREE.MeshStandardMaterial({ color: 0x7c5332, roughness: 0.94 });
+      const grassTopMat = new THREE.MeshStandardMaterial({ color: 0x4ca647, roughness: 0.85 });
+      const cloudMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.85 });
+      const treeGeo = new THREE.BoxGeometry(1, 1, 1);
+      const treeSpots: [number, number][] = [
+        [-19, -15],
+        [-12, -16],
+        [4, -15.5],
+        [18, -14.5],
+        [20, -4],
+        [19.5, 11],
+        [-20, 4],
+        [-18.5, 16],
+        [10, 16],
+      ];
+      for (const [tx, tz] of treeSpots) {
+        const trunk = new THREE.Mesh(treeGeo, trunkMat);
+        trunk.scale.set(0.95, 3.4, 0.95);
+        trunk.position.set(tx, 1.7, tz);
+        const foliageLow = new THREE.Mesh(treeGeo, leafMat);
+        foliageLow.scale.set(3.2, 1.6, 3.2);
+        foliageLow.position.set(tx, 3.8, tz);
+        const foliageTop = new THREE.Mesh(treeGeo, leafMat);
+        foliageTop.scale.set(1.9, 1.1, 1.9);
+        foliageTop.position.set(tx, 5.05, tz);
+        this.battleGroup.add(trunk, foliageLow, foliageTop);
+      }
+      const blockSpots: [number, number, number][] = [
+        [-14, 0.5, -14],
+        [9, 0.5, -14],
+        [-16, 0.5, 10],
+        [17, 0.5, 4],
+      ];
+      for (const [bx, by, bz] of blockSpots) {
+        const dirt = new THREE.Mesh(treeGeo, grassSideMat);
+        dirt.scale.set(1.2, 0.9, 1.2);
+        dirt.position.set(bx, by - 0.05, bz);
+        const grass = new THREE.Mesh(treeGeo, grassTopMat);
+        grass.scale.set(1.24, 0.25, 1.24);
+        grass.position.set(bx, by + 0.5, bz);
+        this.battleGroup.add(dirt, grass);
+      }
+      const cloudSpots: [number, number, number][] = [
+        [-16, 15, -18],
+        [6, 16.5, -20],
+        [18, 15.5, -6],
+        [-10, 17, 16],
+      ];
+      for (const [cx, cy, cz] of cloudSpots) {
+        const cloud = new THREE.Mesh(treeGeo, cloudMat);
+        cloud.scale.set(6.5, 1.1, 3.2);
+        cloud.position.set(cx, cy, cz);
+        this.battleGroup.add(cloud);
+      }
+
+      // Dimensional Fracture ("Vết Gãy") & Mysterious Dark Silhouette for MC Victory Cutscene
+      this.buildMcRiftCutsceneRig();
+    }
+  }
+
+  private buildMcRiftCutsceneRig() {
+    this.mcRiftCracks = [];
+    this.mcRiftGroundCracks = [];
+    this.mcRiftShards = [];
+    this.mcRiftRings = [];
+    this.mcRiftPortalMat = null;
+    this.mcRiftHaloMat = null;
+    this.mcShadowRig = null;
+
+    const riftGroup = new THREE.Group();
+    riftGroup.position.set(0, 0.0, -15.6);
+    riftGroup.visible = false;
+    this.battleGroup.add(riftGroup);
+    this.mcRiftGroup = riftGroup;
+
+    // ─── 1. Soft Volumetric Outer Aura Shader (no hard polygon edge) ───
+    const haloMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpen: { value: 0 },
+        uSurge: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uOpen;
+        uniform float uSurge;
+        varying vec2 vUv;
+
+        void main() {
+          vec2 p = (vUv - 0.5) * 2.0;
+          p.x *= 1.25;
+          float d = length(p);
+          float pulse = 0.92 + 0.08 * sin(uTime * 3.1);
+          float glow = exp(-d * d * 2.6) * uOpen * pulse;
+          float rim = exp(-abs(d - 0.48) * 6.0) * uOpen * 0.45;
+          vec3 colA = vec3(0.06, 0.52, 0.85);
+          vec3 colB = vec3(0.46, 0.16, 0.88);
+          vec3 col = mix(colB, colA, smoothstep(0.95, 0.12, d));
+          col += vec3(0.45, 0.92, 1.0) * (rim + uSurge * exp(-d * d * 3.2) * 0.85);
+          float alpha = clamp((glow * 0.65 + rim * 0.42 + uSurge * exp(-d * d * 3.5) * 0.45), 0.0, 0.92);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const haloMesh = new THREE.Mesh(new THREE.PlaneGeometry(18, 16), haloMat);
+    haloMesh.position.set(0, 4.15, -0.75);
+    riftGroup.add(haloMesh);
+    this.mcRiftHaloMat = haloMat;
+
+    // ─── 2. Realistic Jagged Spacetime Tear Core (GLSL Domain-Warped FBM Shader) ───
+    const portalMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uOpen: { value: 0 },
+        uWiden: { value: 0 },
+        uSurge: { value: 0 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uOpen;
+        uniform float uWiden;
+        uniform float uSurge;
+        varying vec2 vUv;
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p = p * 2.08 + vec2(1.7, 9.2);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          vec2 uv = vUv * 2.0 - 1.0;
+          // Tapered vertical dimensional crack mask
+          float yFade = 1.0 - smoothstep(0.58, 0.98, abs(uv.y));
+          float yNorm = clamp(abs(uv.y), 0.0, 1.0);
+          float jagged = (fbm(vec2(uv.y * 5.2, uTime * 0.45)) - 0.5) * 0.55;
+          jagged += (noise(vec2(uv.y * 14.0, uTime * 1.15)) - 0.5) * 0.16;
+
+          float baseWidth = mix(0.025, 0.34, uOpen) + uWiden * 0.32;
+          float halfWidth = baseWidth * (1.0 - pow(yNorm, 1.65)) + 0.008;
+          // Slight vertical spine bend for natural shattered look
+          float spine = sin(uv.y * 3.8) * 0.08 + jagged * (0.28 + 0.42 * (1.0 - yNorm));
+          float dist = abs(uv.x - spine) / max(halfWidth, 0.015);
+
+          float inside = smoothstep(1.08, 0.72, dist) * step(0.01, uOpen);
+          float edgeBand = exp(-abs(dist - 1.0) * 8.5) * yFade * uOpen;
+          float innerRim = exp(-abs(dist - 0.86) * 14.0) * yFade * uOpen;
+          float corona = exp(-max(dist - 0.95, 0.0) * 2.9) * yFade * uOpen;
+
+          // Swirling void plasma inside the tear
+          vec2 warpUv = vec2(uv.x * 2.4, uv.y * 2.8);
+          float n1 = fbm(warpUv + vec2(0.0, -uTime * 0.65));
+          float n2 = fbm(warpUv * 1.6 + vec2(n1 * 1.7, uTime * 0.5));
+          float tendrils = smoothstep(0.42, 0.88, n2) * inside;
+
+          vec3 abyss = vec3(0.008, 0.006, 0.022);
+          vec3 nebula = mix(vec3(0.18, 0.06, 0.42), vec3(0.02, 0.48, 0.78), n1);
+          vec3 voidCol = mix(abyss, nebula, tendrils * 0.78);
+
+          // Blazing electric crack edge + surge flash
+          float flicker = 0.86 + 0.14 * sin(uTime * 19.0 + uv.y * 24.0);
+          vec3 edgeCol = vec3(0.28, 0.88, 1.0) * edgeBand * (1.45 + uSurge * 1.6) * flicker;
+          vec3 hotWhite = vec3(0.92, 0.98, 1.0) * innerRim * (1.5 + uSurge * 1.8) * flicker;
+          vec3 outerViolet = vec3(0.48, 0.22, 0.95) * corona * (0.72 + uSurge * 0.65);
+
+          vec3 finalCol = voidCol * inside + edgeCol + hotWhite + outerViolet;
+          float alpha = clamp(inside * 0.98 + edgeBand * 0.95 + corona * 0.58 + innerRim * 0.95, 0.0, 1.0);
+          if (alpha < 0.01) discard;
+          gl_FragColor = vec4(finalCol, alpha);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const portalMesh = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 10.6, 1, 1), portalMat);
+    portalMesh.position.set(0, 4.15, -0.25);
+    riftGroup.add(portalMesh);
+    this.mcRiftPortalMat = portalMat;
+
+    // ─── 3. Multi-Branch Realistic Spiderweb Fracture Cracks (Sky + Ground) ───
+    const buildJaggedBranch = (
+      startX: number,
+      startY: number,
+      angle: number,
+      length: number,
+      width: number,
+      segments: number,
+      seed: number,
+      order: number,
+      delay: number,
+      parentGroup: THREE.Group,
+      zOffset: number,
+      colorHex: number,
+    ): Array<{ x: number; y: number; ang: number }> => {
+      const pts: THREE.Vector2[] = [new THREE.Vector2(startX, startY)];
+      let curX = startX;
+      let curY = startY;
+      let curAng = angle;
+      const forks: Array<{ x: number; y: number; ang: number }> = [];
+      const segLen = length / segments;
+      for (let s = 1; s <= segments; s++) {
+        const jitter = Math.sin(seed * 12.7 + s * 4.3) * 0.42;
+        curAng = angle + jitter;
+        curX += Math.cos(curAng) * segLen;
+        curY += Math.sin(curAng) * segLen;
+        pts.push(new THREE.Vector2(curX, curY));
+        if (order < 2 && s === Math.floor(segments * 0.55)) {
+          forks.push({ x: curX, y: curY, ang: curAng + (seed > 0 ? 0.58 : -0.58) });
+        }
+      }
+
+      // Build tapered quad strip ribbon geometry relative to startX/startY so scaling grows cleanly from root!
+      const positions: number[] = [];
+      const indices: number[] = [];
+      for (let i = 0; i < pts.length; i++) {
+        const t = i / (pts.length - 1);
+        const halfW = width * (1 - t * 0.86) * 0.5;
+        const p = pts[i];
+        const prev = pts[Math.max(0, i - 1)];
+        const next = pts[Math.min(pts.length - 1, i + 1)];
+        const dx = next.x - prev.x;
+        const dy = next.y - prev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const rx = p.x - startX;
+        const ry = p.y - startY;
+        positions.push(rx + nx * halfW, ry + ny * halfW, 0);
+        positions.push(rx - nx * halfW, ry - ny * halfW, 0);
+        if (i < pts.length - 1) {
+          const b = i * 2;
+          indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+
+      const mat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(startX, startY, zOffset);
+      mesh.scale.setScalar(0.001);
+      parentGroup.add(mesh);
+
+      // Subtle hot white inner core line for realism
+      let tipMesh: THREE.Mesh | undefined;
+      let tipMat: THREE.MeshBasicMaterial | undefined;
+      if (order === 0) {
+        tipMat = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
+        tipMesh = new THREE.Mesh(geo, tipMat);
+        tipMesh.position.set(startX, startY, zOffset + 0.02);
+        tipMesh.scale.set(0.001, 0.001, 1);
+        parentGroup.add(tipMesh);
+      }
+
+      this.mcRiftCracks.push({
+        mesh,
+        mat,
+        tipMat,
+        tipMesh,
+        order,
+        delay,
+        fullScale: 1,
+      });
+      return forks;
+    };
+
+    const mainTrunks: Array<[number, number, number, number, number, number]> = [
+      // [x, y, angle, length, width, delay]
+      [0.45, 7.6, 0.85, 3.6, 0.16, 0.05],
+      [-0.45, 7.7, 2.28, 3.9, 0.16, 0.08],
+      [1.2, 5.4, 0.34, 4.4, 0.19, 0.0],
+      [-1.15, 5.6, 2.78, 4.2, 0.19, 0.04],
+      [1.45, 2.9, -0.14, 4.8, 0.21, 0.12],
+      [-1.4, 3.1, 3.28, 4.6, 0.21, 0.1],
+      [0.95, 1.35, -0.46, 3.4, 0.17, 0.18],
+      [-0.95, 1.45, -2.68, 3.3, 0.17, 0.2],
+      [0.05, 8.6, 1.52, 2.9, 0.14, 0.14],
+    ];
+    mainTrunks.forEach(([sx, sy, ang, len, wid, del], idx) => {
+      const seed = (idx % 2 === 0 ? 1 : -1) * (idx + 1.3);
+      const forks = buildJaggedBranch(sx, sy, ang, len, wid, 6, seed, 0, del, riftGroup, -0.05, 0x38bdf8);
+      for (let f = 0; f < forks.length; f++) {
+        const fk = forks[f];
+        const subForks = buildJaggedBranch(
+          fk.x,
+          fk.y,
+          fk.ang,
+          len * 0.56,
+          wid * 0.62,
+          4,
+          -seed * 1.4 + f,
+          1,
+          del + 0.22,
+          riftGroup,
+          -0.04,
+          0x7dd3fc,
+        );
+        for (const sf of subForks) {
+          buildJaggedBranch(
+            sf.x,
+            sf.y,
+            sf.ang,
+            len * 0.34,
+            wid * 0.38,
+            3,
+            seed * 2.1,
+            2,
+            del + 0.42,
+            riftGroup,
+            -0.03,
+            0xc084fc,
+          );
+        }
+      }
+    });
+
+    // Ground fissure cracks radiating toward the camera across the arena floor
+    const groundCrackGroup = new THREE.Group();
+    groundCrackGroup.position.set(0, 0.06, 0.4);
+    riftGroup.add(groundCrackGroup);
+    const groundAngles = [0.55, 0.98, 1.32, 1.72, 2.08, 2.52, -0.35, 3.45];
+    groundAngles.forEach((ang, idx) => {
+      const len = 3.2 + (idx % 3) * 1.45;
+      const mat = new THREE.MeshBasicMaterial({
+        color: idx % 2 === 0 ? 0x22d3ee : 0xa855f7,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const gPts: number[] = [];
+      const gIdx: number[] = [];
+      let cx = 0;
+      let cz = 0;
+      const segs = 6;
+      for (let s = 0; s <= segs; s++) {
+        const t = s / segs;
+        if (s > 0) {
+          const jitter = Math.sin(idx * 9.3 + s * 5.7) * 0.28;
+          cx += Math.cos(ang + jitter) * (len / segs);
+          cz += Math.sin(ang + jitter) * (len / segs);
+        }
+        const hw = (0.14 * (1 - t * 0.85)) * 0.5;
+        const nx = -Math.sin(ang);
+        const nz = Math.cos(ang);
+        gPts.push(cx + nx * hw, 0, cz + nz * hw);
+        gPts.push(cx - nx * hw, 0, cz - nz * hw);
+        if (s < segs) {
+          const b = s * 2;
+          gIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        }
+      }
+      const gGeo = new THREE.BufferGeometry();
+      gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPts, 3));
+      gGeo.setIndex(gIdx);
+      const gm = new THREE.Mesh(gGeo, mat);
+      gm.scale.setScalar(0.01);
+      groundCrackGroup.add(gm);
+      this.mcRiftGroundCracks.push({ mesh: gm, mat, delay: 0.1 + idx * 0.08 });
+    });
+
+    // ─── 4. Shattered Obsidian / Reality Glass Debris Shards ───
+    const shardGeo = new THREE.OctahedronGeometry(0.45, 0);
+    const shardMat = new THREE.MeshStandardMaterial({
+      color: 0x0b101d,
+      roughness: 0.24,
+      metalness: 0.86,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.42,
+    });
+    for (let i = 0; i < 24; i++) {
+      const ang = (i / 24) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const radSpread = 0.65 + Math.random() * 0.8;
+      const ox = Math.cos(ang) * 0.55;
+      const oy = 3.8 + Math.sin(ang) * 1.9;
+      const oz = (Math.random() - 0.3) * 0.8;
+      const sm = new THREE.Mesh(shardGeo, shardMat);
+      sm.scale.set(
+        0.35 + Math.random() * 0.65,
+        0.7 + Math.random() * 1.25,
+        0.18 + Math.random() * 0.32,
+      );
+      sm.position.set(ox, oy, oz);
+      sm.visible = false;
+      riftGroup.add(sm);
+      this.mcRiftShards.push({
+        mesh: sm,
+        origin: new THREE.Vector3(ox, oy, oz),
+        dir: new THREE.Vector3(
+          Math.cos(ang) * radSpread * 1.35,
+          Math.sin(ang) * 0.9 + (Math.random() - 0.35) * 0.6,
+          0.45 + Math.random() * 1.6,
+        ).normalize(),
+        maxDist: 2.2 + Math.random() * 3.8,
+        rotSpeed: new THREE.Vector3(
+          (Math.random() - 0.5) * 2.2,
+          (Math.random() - 0.5) * 2.8,
+          (Math.random() - 0.5) * 2.2,
+        ),
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    // ─── 5. Expanding Shockwave Rings Synced to Key Beats ───
+    const ringSpecs = [
+      { startTime: 1.35, duration: 1.5, maxScale: 4.8, color: 0x38bdf8 },
+      { startTime: 3.45, duration: 1.6, maxScale: 5.4, color: 0xa855f7 },
+      { startTime: 8.1, duration: 1.8, maxScale: 6.2, color: 0x7dd3fc },
+    ];
+    for (const rs of ringSpecs) {
+      const rMat = new THREE.MeshBasicMaterial({
+        color: rs.color,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const rMesh = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.36, 56), rMat);
+      rMesh.position.set(0, 3.85, 0.25);
+      rMesh.scale.setScalar(0.1);
+      riftGroup.add(rMesh);
+      this.mcRiftRings.push({
+        mesh: rMesh,
+        mat: rMat,
+        startTime: rs.startTime,
+        duration: rs.duration,
+        maxScale: rs.maxScale,
+      });
+    }
+
+    // ─── 6. Swirling Vortex Void Embers ───
+    const pCount = 120;
+    const pPos = new Float32Array(pCount * 3);
+    const pBase = new Float32Array(pCount * 3); // [angle, radius, height]
+    for (let i = 0; i < pCount; i++) {
+      const ang = (i / pCount) * Math.PI * 2 + Math.random() * 0.4;
+      const rad = 0.8 + Math.random() * 5.6;
+      const h = 0.25 + Math.random() * 8.4;
+      pBase[i * 3] = ang;
+      pBase[i * 3 + 1] = rad;
+      pBase[i * 3 + 2] = h;
+      pPos[i * 3] = Math.cos(ang) * rad;
+      pPos[i * 3 + 1] = h;
+      pPos[i * 3 + 2] = (Math.random() - 0.5) * 3.8 + 1.0;
+    }
+    const pGeo = new THREE.BufferGeometry();
+    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    const pMat = new THREE.PointsMaterial({
+      color: 0x67e8f9,
+      size: 0.2,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const pts = new THREE.Points(pGeo, pMat);
+    riftGroup.add(pts);
+    this.mcRiftParticles = pts;
+    this.mcRiftParticleBase = pBase;
+
+    // ─── 7. Dramatic Multi-Point Lighting (Cyan Tear + Violet Rim + Eye Flash) ───
+    const riftLight = new THREE.PointLight(0x38bdf8, 0, 28, 1.35);
+    riftLight.position.set(0, 4.0, 2.8);
+    riftGroup.add(riftLight);
+    this.mcRiftLight = riftLight;
+
+    const rimLight = new THREE.PointLight(0x9333ea, 0, 22, 1.5);
+    rimLight.position.set(0, 5.6, -1.6);
+    riftGroup.add(rimLight);
+    this.mcRiftRimLight = rimLight;
+
+    const flashLight = new THREE.PointLight(0x7dd3fc, 0, 20, 1.2);
+    flashLight.position.set(0, 4.9, 3.6);
+    riftGroup.add(flashLight);
+    this.mcRiftFlashLight = flashLight;
+
+    // ─── 8. Articulated Hierarchical Mysterious Dark Entity ("Kẻ Bí Ẩn") ───
+    const root = new THREE.Group();
+    root.position.set(0, 0, -2.35);
+    root.visible = false;
+    riftGroup.add(root);
+
+    // Sculpted PBR dark obsidian & sculk armor materials so rim lights carve its 3D silhouette
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0x05070e,
+      roughness: 0.52,
+      metalness: 0.58,
+      emissive: 0x020612,
+      emissiveIntensity: 0.45,
+    });
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: 0x0d1526,
+      roughness: 0.28,
+      metalness: 0.82,
+      emissive: 0x082f49,
+      emissiveIntensity: 0.28,
+    });
+    const rimHornMat = new THREE.MeshStandardMaterial({
+      color: 0x0c192c,
+      roughness: 0.22,
+      metalness: 0.85,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 0.12,
+    });
+    const chestCoreMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const eyeMat = new THREE.MeshBasicMaterial({
+      color: 0xe0f7ff,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const eyeFlareMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const makeBox = (
+      parent: THREE.Object3D,
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      mat: THREE.Material,
+    ) => {
+      const m = new THREE.Mesh(boxGeo, mat);
+      m.scale.set(w, h, d);
+      m.position.set(x, y, z);
+      parent.add(m);
+      return m;
+    };
+
+    // Pelvis (root hip joint ~2.15 above floor)
+    const pelvis = new THREE.Group();
+    pelvis.position.set(0, 2.15, 0);
+    root.add(pelvis);
+    makeBox(pelvis, 1.38, 0.56, 0.86, 0, 0.05, 0, bodyMat);
+    makeBox(pelvis, 1.5, 0.22, 0.94, 0, 0.22, 0, armorMat); // armored belt
+
+    // Articulated Legs (Hip -> Thigh -> Knee -> Shin -> Boot)
+    const buildLeg = (side: -1 | 1) => {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.48, -0.05, 0);
+      pelvis.add(hip);
+      makeBox(hip, 0.62, 1.05, 0.64, 0, -0.52, 0, bodyMat); // thigh
+      makeBox(hip, 0.68, 0.42, 0.7, 0, -0.35, 0.04, armorMat); // thigh plate
+
+      const knee = new THREE.Group();
+      knee.position.set(0, -1.04, 0);
+      hip.add(knee);
+      makeBox(knee, 0.56, 0.98, 0.6, 0, -0.49, -0.02, bodyMat); // shin
+      makeBox(knee, 0.44, 0.28, 0.24, 0, -0.04, 0.3, armorMat); // knee guard
+      makeBox(knee, 0.66, 0.34, 0.96, 0, -0.96, 0.16, armorMat); // heavy armored boot
+      return { hip, knee };
+    };
+    const leftLeg = buildLeg(-1);
+    const rightLeg = buildLeg(1);
+
+    // Torso (Upper Chest, Ribs, Pauldrons, Glowing Heart Core)
+    const torso = new THREE.Group();
+    torso.position.set(0, 0.32, 0);
+    pelvis.add(torso);
+    makeBox(torso, 1.48, 0.85, 0.86, 0, 0.42, 0, bodyMat); // lower abdomen
+    makeBox(torso, 2.08, 1.25, 1.08, 0, 1.38, 0.04, bodyMat); // broad chest
+    // Rib-like armor plates framing the pulsing void heart
+    for (let r = 0; r < 3; r++) {
+      const ry = 0.92 + r * 0.28;
+      makeBox(torso, 0.58, 0.14, 0.2, -0.56, ry, 0.58, armorMat).rotation.z = 0.18;
+      makeBox(torso, 0.58, 0.14, 0.2, 0.56, ry, 0.58, armorMat).rotation.z = -0.18;
+    }
+    // Glowing chest heart fissures
+    makeBox(torso, 0.68, 0.22, 0.08, 0, 1.36, 0.58, chestCoreMat);
+    makeBox(torso, 0.22, 0.72, 0.08, 0, 1.24, 0.58, chestCoreMat);
+    // High menacing collar & dorsal spikes
+    makeBox(torso, 1.65, 0.34, 0.92, 0, 2.05, -0.04, armorMat);
+    makeBox(torso, 0.22, 0.75, 0.28, -0.45, 2.26, -0.35, rimHornMat).rotation.x = -0.32;
+    makeBox(torso, 0.22, 0.75, 0.28, 0.45, 2.26, -0.35, rimHornMat).rotation.x = -0.32;
+    makeBox(torso, 0.2, 0.92, 0.24, 0, 2.32, -0.44, rimHornMat).rotation.x = -0.4;
+
+    // Head Group (Independent Pitch/Yaw/Roll + Twin Curved Horns + Eyes + Flare)
+    const head = new THREE.Group();
+    head.position.set(0, 2.16, 0.06);
+    torso.add(head);
+    makeBox(head, 1.18, 1.08, 1.08, 0, 0.54, 0, bodyMat); // main skull
+    makeBox(head, 1.26, 0.24, 1.16, 0, 0.98, 0.02, armorMat); // brow ridge
+    makeBox(head, 0.94, 0.22, 0.92, 0, 0.06, 0.08, armorMat); // sculpted lower jaw
+
+    // Curved 3-segment sculk/void horns on each side
+    for (const side of [-1, 1] as const) {
+      const hBase = new THREE.Group();
+      hBase.position.set(side * 0.58, 0.96, -0.04);
+      hBase.rotation.z = side * -0.42;
+      hBase.rotation.x = 0.08;
+      head.add(hBase);
+      makeBox(hBase, 0.26, 0.72, 0.26, 0, 0.34, 0, rimHornMat);
+
+      const hMid = new THREE.Group();
+      hMid.position.set(0, 0.66, 0);
+      hMid.rotation.z = side * 0.32;
+      hMid.rotation.x = -0.14;
+      hBase.add(hMid);
+      makeBox(hMid, 0.2, 0.62, 0.2, 0, 0.28, 0, rimHornMat);
+
+      const hTip = new THREE.Group();
+      hTip.position.set(0, 0.56, 0);
+      hTip.rotation.z = side * 0.28;
+      hMid.add(hTip);
+      makeBox(hTip, 0.13, 0.45, 0.13, 0, 0.2, 0, rimHornMat);
+    }
+    // Sharp crown spikes
+    makeBox(head, 0.14, 0.42, 0.14, -0.22, 1.2, 0.16, rimHornMat).rotation.z = 0.16;
+    makeBox(head, 0.14, 0.42, 0.14, 0.22, 1.2, 0.16, rimHornMat).rotation.z = -0.16;
+
+    // Piercing eyes + horizontal energy flare streaks
+    const leftEye = makeBox(head, 0.28, 0.11, 0.07, -0.28, 0.58, 0.56, eyeMat);
+    const rightEye = makeBox(head, 0.28, 0.11, 0.07, 0.28, 0.58, 0.56, eyeMat);
+    const flareGeo = new THREE.PlaneGeometry(0.95, 0.11);
+    const leftFlare = new THREE.Mesh(flareGeo, eyeFlareMat);
+    leftFlare.position.set(-0.28, 0.58, 0.6);
+    head.add(leftFlare);
+    const rightFlare = new THREE.Mesh(flareGeo, eyeFlareMat);
+    rightFlare.position.set(0.28, 0.58, 0.6);
+    head.add(rightFlare);
+
+    // Articulated Arms (Shoulder -> Upper Arm -> Elbow -> Forearm -> Clawed Fingers)
+    const buildArm = (side: -1 | 1) => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 1.26, 1.88, 0.05);
+      torso.add(shoulder);
+      // Heavy jagged shoulder pauldron
+      makeBox(shoulder, 0.88, 0.68, 0.94, side * 0.16, 0.06, 0, armorMat).rotation.z = side * -0.18;
+      makeBox(shoulder, 0.22, 0.56, 0.22, side * 0.46, 0.44, 0, rimHornMat).rotation.z = side * -0.45;
+      // Upper arm
+      makeBox(shoulder, 0.6, 1.18, 0.62, side * 0.16, -0.58, 0, bodyMat);
+
+      const elbow = new THREE.Group();
+      elbow.position.set(side * 0.16, -1.14, 0.04);
+      shoulder.add(elbow);
+      makeBox(elbow, 0.58, 1.18, 0.6, 0, -0.58, 0, armorMat); // heavy gauntlet forearm
+      makeBox(elbow, 0.64, 0.32, 0.66, 0, -1.12, 0.02, bodyMat); // palm/hand
+
+      // 3 articulated sharp claws
+      const claws: THREE.Mesh[] = [];
+      for (let c = -1; c <= 1; c++) {
+        const claw = makeBox(elbow, 0.12, 0.46, 0.12, c * 0.18, -1.42, 0.14, rimHornMat);
+        claw.rotation.x = 0.22;
+        claws.push(claw);
+      }
+      return { shoulder, elbow, claws };
+    };
+    const leftArm = buildArm(-1);
+    const rightArm = buildArm(1);
+
+    // 5 Flowing Multi-Segment Tattered Shadow Cloak Strips
+    const cloakStrips: { upper: THREE.Group; lower: THREE.Group; phase: number; baseSpread: number }[] = [];
+    for (let i = 0; i < 5; i++) {
+      const norm = (i - 2) / 2; // -1 .. +1
+      const upper = new THREE.Group();
+      upper.position.set(norm * 0.78, 1.98, -0.56);
+      torso.add(upper);
+      const lenU = 1.65 + (i % 2 === 0 ? 0.25 : 0.0);
+      makeBox(upper, 0.46, lenU, 0.1, 0, -lenU * 0.5, 0, bodyMat);
+
+      const lower = new THREE.Group();
+      lower.position.set(0, -lenU, 0);
+      upper.add(lower);
+      const lenL = 1.35 + (i === 2 ? 0.38 : 0.05);
+      makeBox(lower, 0.36, lenL, 0.08, 0, -lenL * 0.5, 0, armorMat);
+
+      cloakStrips.push({ upper, lower, phase: i * 1.15, baseSpread: norm * 0.14 });
+    }
+
+    // Orbiting dark void energy shards rising around the entity
+    const auraShards: { mesh: THREE.Mesh; radius: number; baseY: number; speed: number; phase: number }[] = [];
+    for (let i = 0; i < 10; i++) {
+      const sh = new THREE.Mesh(shardGeo, rimHornMat);
+      sh.scale.set(0.18, 0.42, 0.18);
+      root.add(sh);
+      auraShards.push({
+        mesh: sh,
+        radius: 1.85 + (i % 3) * 0.52,
+        baseY: 1.1 + (i / 10) * 4.4,
+        speed: (i % 2 === 0 ? 1 : -1) * (0.75 + (i % 4) * 0.25),
+        phase: (i / 10) * Math.PI * 2,
+      });
+    }
+
+    this.mcShadowRig = {
+      root,
+      pelvis,
+      torso,
+      head,
+      chestCoreMat,
+      eyeMat,
+      eyeFlareMat,
+      leftEye,
+      rightEye,
+      leftFlare,
+      rightFlare,
+      rimHornMat,
+      leftShoulder: leftArm.shoulder,
+      leftElbow: leftArm.elbow,
+      leftClaws: leftArm.claws,
+      rightShoulder: rightArm.shoulder,
+      rightElbow: rightArm.elbow,
+      rightClaws: rightArm.claws,
+      leftHip: leftLeg.hip,
+      leftKnee: leftLeg.knee,
+      rightHip: rightLeg.hip,
+      rightKnee: rightLeg.knee,
+      cloakStrips,
+      auraShards,
+    };
+  }
+
+  private startMcRiftCutscene() {
+    if (!this.mcRiftGroup) {
+      this.callbacks.onMcCutsceneComplete?.();
+      return;
+    }
+    this.mcCutsceneActive = true;
+    this.mcCutsceneTime = 0;
+    this.mcCutscenePhase = 1;
+    this.mcCutsceneBeats = {
+      rumble: false,
+      crack: false,
+      pry: false,
+      step1: false,
+      step2: false,
+      step3: false,
+      heartbeat1: false,
+      reveal: false,
+      heartbeat2: false,
+    };
+    this.mcCutsceneStartPos.copy(this.camera.position);
+    this.mcCutsceneStartTarget.copy(this.controls.target);
+    this.mcCutsceneStartFov = this.camera.fov;
+    if (this.scene.background instanceof THREE.Color) {
+      this.mcCutsceneStartBg.copy(this.scene.background);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.mcCutsceneStartFog.copy(this.scene.fog.color);
+      this.mcCutsceneStartFogDensity = this.scene.fog.density;
+    }
+    this.mcRiftGroup.visible = true;
+    if (this.mcShadowRig) {
+      this.mcShadowRig.root.visible = false;
+      this.mcShadowRig.root.position.set(0, 0, -2.35);
+      this.mcShadowRig.eyeMat.opacity = 0;
+      this.mcShadowRig.eyeFlareMat.opacity = 0;
+      this.mcShadowRig.chestCoreMat.opacity = 0;
+    }
+    for (const s of this.mcRiftShards) {
+      s.mesh.visible = false;
+    }
+    this.controls.enabled = false;
+    this.selectPlacedUnit(null);
+    this.setPlacingUnit(null);
+    this.callbacks.onMcCutsceneChange?.({
+      active: true,
+      phase: 1,
+      caption: 'Không gian phía sau Overworld đang rung chuyển...',
+    });
+  }
+
+  public skipMcRiftCutscene() {
+    if (!this.mcCutsceneActive) return;
+    this.stopMcRiftCutscene(true);
+  }
+
+  private stopMcRiftCutscene(fireComplete: boolean) {
+    const wasActive = this.mcCutsceneActive;
+    this.mcCutsceneActive = false;
+    this.mcCutsceneTime = 0;
+    this.mcCutscenePhase = 0;
+    this.controls.enabled = true;
+    this.camera.fov = 52;
+    this.camera.updateProjectionMatrix();
+    if (wasActive) {
+      this.callbacks.onMcCutsceneChange?.({ active: false, phase: 0, caption: null });
+      if (fireComplete) {
+        this.callbacks.onMcCutsceneComplete?.();
+      }
+    }
+  }
+
+  private updateMcRiftCutscene(dt: number, elapsed: number) {
+    if (!this.mcCutsceneActive || !this.mcRiftGroup) return;
+
+    this.mcCutsceneTime += dt;
+    const t = this.mcCutsceneTime;
+    const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+    const smooth = (v: number) => {
+      const x = clamp01(v);
+      return x * x * x * (x * (x * 6 - 15) + 10);
+    };
+    const easeOutQuart = (v: number) => {
+      const x = clamp01(v);
+      return 1 - Math.pow(1 - x, 4);
+    };
+
+    // ─── Choreographed Sound Effects & Subtle Camera Jolts ───
+    const b = this.mcCutsceneBeats;
+    if (t >= 0.12 && !b.rumble) {
+      b.rumble = true;
+      soundEngine.playRiftRumble();
+    }
+    if (t >= 1.35 && !b.crack) {
+      b.crack = true;
+      soundEngine.playRiftCrack();
+      this.cameraShakeTimer = 0.5;
+      this.cameraShakeStrength = 0.28;
+    }
+    if (t >= 3.45 && !b.pry) {
+      b.pry = true;
+      soundEngine.playCrackBranch();
+      this.cameraShakeTimer = 0.32;
+      this.cameraShakeStrength = 0.18;
+    }
+    if (t >= 4.25 && !b.step1) {
+      b.step1 = true;
+      soundEngine.playShadowFootstep(false);
+      this.cameraShakeTimer = 0.24;
+      this.cameraShakeStrength = 0.14;
+    }
+    if (t >= 5.05 && !b.step2) {
+      b.step2 = true;
+      soundEngine.playShadowFootstep(true);
+      this.cameraShakeTimer = 0.28;
+      this.cameraShakeStrength = 0.18;
+    }
+    if (t >= 5.85 && !b.step3) {
+      b.step3 = true;
+      soundEngine.playShadowFootstep(true);
+      this.cameraShakeTimer = 0.3;
+      this.cameraShakeStrength = 0.2;
+    }
+    if (t >= 6.85 && !b.heartbeat1) {
+      b.heartbeat1 = true;
+      soundEngine.playShadowHeartbeat();
+    }
+    if (t >= 8.1 && !b.reveal) {
+      b.reveal = true;
+      soundEngine.playShadowReveal();
+      this.cameraShakeTimer = 0.6;
+      this.cameraShakeStrength = 0.22;
+    }
+    if (t >= 9.05 && !b.heartbeat2) {
+      b.heartbeat2 = true;
+      soundEngine.playShadowHeartbeat();
+    }
+
+    // ─── Phase Captions ───
+    let nextPhase = 1;
+    let caption = 'Không gian phía sau Overworld đang rung chuyển...';
+    if (t >= 8.0) {
+      nextPhase = 4;
+      caption = 'Đôi mắt ấy... vừa khóa chặt vào ngươi.';
+    } else if (t >= 3.35) {
+      nextPhase = 3;
+      caption = 'Một bóng đen cổ đại đang xé toạc vết gãy bước ra...';
+    } else if (t >= 1.35) {
+      nextPhase = 2;
+      caption = 'Vết nứt thực tại đã bị phá vỡ!';
+    }
+    if (nextPhase !== this.mcCutscenePhase) {
+      this.mcCutscenePhase = nextPhase;
+      this.callbacks.onMcCutsceneChange?.({ active: true, phase: nextPhase, caption });
+    }
+
+    // ─── 1. Sky & Fog Darken Smoothly into Deep Void Night ───
+    const darkT = smooth(t / 3.4);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.lerpColors(this.mcCutsceneStartBg, this.mcEerieBgColor, darkT);
+    }
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.lerpColors(this.mcCutsceneStartFog, this.mcEerieFogColor, darkT);
+      this.scene.fog.density = this.mcCutsceneStartFogDensity + darkT * 0.0155;
+    }
+
+    // ─── 2. Dimensional Rift Shader, Cracks, Ground Fissures & Shards ───
+    const hairlineT = smooth((t - 0.5) / 0.85);
+    const openT = smooth((t - 1.32) / 1.45);
+    const widenT = smooth((t - 3.35) / 2.2);
+    const crackSurge = Math.exp(-Math.pow((t - 1.42) / 0.28, 2));
+    const revealSurge = Math.exp(-Math.pow((t - 8.15) / 0.36, 2));
+    const surge = Math.min(1.5, crackSurge * 1.15 + revealSurge * 1.25);
+
+    if (this.mcRiftPortalMat) {
+      this.mcRiftPortalMat.uniforms.uTime.value = elapsed;
+      this.mcRiftPortalMat.uniforms.uOpen.value = hairlineT * 0.14 + openT * 0.86;
+      this.mcRiftPortalMat.uniforms.uWiden.value = widenT;
+      this.mcRiftPortalMat.uniforms.uSurge.value = surge;
+    }
+    if (this.mcRiftHaloMat) {
+      this.mcRiftHaloMat.uniforms.uTime.value = elapsed;
+      this.mcRiftHaloMat.uniforms.uOpen.value = openT * 0.88 + widenT * 0.22;
+      this.mcRiftHaloMat.uniforms.uSurge.value = surge;
+    }
+
+    // Branching spiderweb fracture cracks grow outward sequentially
+    for (let i = 0; i < this.mcRiftCracks.length; i++) {
+      const c = this.mcRiftCracks[i];
+      const g = easeOutQuart((t - (1.28 + c.delay)) / (c.order === 0 ? 0.55 : 0.42));
+      const preFlicker = c.order === 0 && t >= 0.55 && t < 1.32 ? 0.28 + Math.sin(elapsed * 28 + i) * 0.15 : 0;
+      const sc = Math.max(0.001, Math.max(preFlicker * 0.42, g) * c.fullScale);
+      c.mesh.scale.set(sc, sc, 1);
+      const pulse = 0.78 + Math.sin(elapsed * 11 + i * 1.9) * 0.22;
+      c.mat.opacity = Math.max(preFlicker * 0.65, g * (0.68 + surge * 0.35) * pulse);
+      if (c.tipMesh && c.tipMat) {
+        c.tipMesh.scale.set(sc * 0.99, sc * 0.42, 1);
+        c.tipMat.opacity = g * (0.55 + surge * 0.55) * pulse;
+      }
+    }
+
+    // Ground fissure cracks spread along floor toward camera
+    for (let i = 0; i < this.mcRiftGroundCracks.length; i++) {
+      const gc = this.mcRiftGroundCracks[i];
+      const g = easeOutQuart((t - (1.55 + gc.delay)) / 1.1);
+      gc.mesh.scale.setScalar(Math.max(0.01, g));
+      gc.mat.opacity = g * (0.65 + surge * 0.4 + Math.sin(elapsed * 5.2 + i) * 0.14);
+    }
+
+    // Shattered obsidian debris blasts outward & hangs tumbling in low gravity
+    if (t >= 1.32) {
+      const blastDt = t - 1.32;
+      const distFactor = easeOutQuart(blastDt / 1.6);
+      const hoverDrift = Math.max(0, blastDt - 1.1);
+      for (const s of this.mcRiftShards) {
+        s.mesh.visible = true;
+        const d = s.maxDist * distFactor + Math.sin(elapsed * 0.95 + s.phase) * 0.18 * (hoverDrift > 0 ? 1 : 0);
+        s.mesh.position.set(
+          s.origin.x + s.dir.x * d,
+          s.origin.y + s.dir.y * d + Math.sin(elapsed * 1.3 + s.phase) * 0.22,
+          s.origin.z + s.dir.z * d,
+        );
+        s.mesh.rotation.set(
+          s.phase + s.rotSpeed.x * blastDt * 0.45,
+          s.phase * 1.3 + s.rotSpeed.y * blastDt * 0.45,
+          s.rotSpeed.z * blastDt * 0.35,
+        );
+      }
+    }
+
+    // Shockwave rings
+    for (const r of this.mcRiftRings) {
+      const rt = (t - r.startTime) / r.duration;
+      if (rt >= 0 && rt <= 1) {
+        const er = easeOutQuart(rt);
+        r.mesh.scale.setScalar(0.15 + er * r.maxScale);
+        r.mat.opacity = (1 - rt) * 0.62;
+      } else {
+        r.mat.opacity = 0;
+      }
+    }
+
+    // Swirling void dust embers pulled gently around the rift
+    if (this.mcRiftParticles && this.mcRiftParticleBase) {
+      const pMat = this.mcRiftParticles.material as THREE.PointsMaterial;
+      pMat.opacity = openT * 0.85;
+      const posAttr = this.mcRiftParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      const base = this.mcRiftParticleBase;
+      const count = base.length / 3;
+      for (let i = 0; i < count; i++) {
+        const ang = base[i * 3] + elapsed * (0.28 + (i % 4) * 0.08);
+        const rad = base[i * 3 + 1] * (0.88 + 0.12 * Math.sin(elapsed * 1.2 + i));
+        arr[i * 3] = Math.cos(ang) * rad;
+        arr[i * 3 + 1] = ((base[i * 3 + 2] + elapsed * 0.55) % 8.8) + 0.2;
+      }
+      posAttr.needsUpdate = true;
+    }
+
+    // Dynamic lights sculpting the silhouette & floor
+    if (this.mcRiftLight) {
+      this.mcRiftLight.intensity = openT * 3.8 + widenT * 2.2 + surge * 5.0 + Math.sin(elapsed * 5.0) * 0.35;
+    }
+    if (this.mcRiftRimLight) {
+      this.mcRiftRimLight.intensity = openT * 4.5 + widenT * 3.2 + Math.sin(elapsed * 3.2) * 0.5;
+    }
+    if (this.mcRiftFlashLight) {
+      const eyeLit = smooth((t - 8.1) / 0.45);
+      this.mcRiftFlashLight.intensity = eyeLit * 3.8 + revealSurge * 6.5;
+    }
+
+    // ─── 3. Full Articulated Mysterious Dark Entity Choreography ───
+    const rig = this.mcShadowRig;
+    if (rig && t >= 2.85) {
+      rig.root.visible = true;
+
+      // Movement stages
+      const pryT = smooth((t - 2.95) / 0.95); // reaches forward to grip/widen rift
+      const walkT = smooth((t - 3.65) / 2.55); // heavy emerging stride from -2.35 to +1.85
+      const riseT = smooth((t - 5.95) / 1.85); // straightens from crouch to towering stance
+      const spreadT = smooth((t - 6.35) / 1.65); // spreads arms menacingly
+      const eyeLit = smooth((t - 8.1) / 0.5); // piercing cyan-white eyes ignite!
+      const tiltT = smooth((t - 8.65) / 1.15); // chilling predator head tilt
+
+      // Stride oscillation fades out cleanly when entity stops walking
+      const walkActive = Math.sin(clamp01((t - 3.55) / 2.65) * Math.PI);
+      const stride = Math.sin((t - 3.55) * 4.25) * walkActive;
+      const stepBounce = Math.abs(Math.cos((t - 3.55) * 4.25)) * walkActive;
+      const breath = Math.sin(elapsed * 2.15);
+
+      // Root world emergence + heavy stride bob
+      rig.root.position.z = THREE.MathUtils.lerp(-2.35, 1.85, walkT);
+      rig.root.position.y = stepBounce * 0.16;
+      const scaleEmergence = THREE.MathUtils.lerp(0.86, 1.08, walkT);
+      rig.root.scale.setScalar(scaleEmergence);
+
+      // Pelvis weight shift & stride twist
+      rig.pelvis.position.y = THREE.MathUtils.lerp(1.94, 2.18, riseT) + breath * 0.035;
+      rig.pelvis.rotation.y = stride * 0.16;
+      rig.pelvis.rotation.z = stride * 0.055;
+
+      // Torso: crouched leaning forward while pushing through -> towering upright chest heave
+      rig.torso.rotation.x = THREE.MathUtils.lerp(0.32, -0.06, riseT) + breath * 0.035;
+      rig.torso.rotation.y = -stride * 0.22;
+      rig.torso.rotation.z = -stride * 0.03;
+
+      // Articulated Legs: real knee bend + heavy step swing
+      rig.leftHip.rotation.x = stride * 0.58;
+      rig.leftKnee.rotation.x = Math.max(0, -stride) * 0.65 + (1 - riseT) * 0.18;
+      rig.rightHip.rotation.x = -stride * 0.58;
+      rig.rightKnee.rotation.x = Math.max(0, stride) * 0.65 + (1 - riseT) * 0.18;
+
+      // Articulated Arms: reach & pry rift edge -> heavy walk swing -> menacing wide spread!
+      const pryArmRaise = pryT * (1 - walkT * 0.55);
+      // Right arm reaches forward FIRST to grab the tear
+      rig.rightShoulder.rotation.x =
+        THREE.MathUtils.lerp(0.08, -1.28, pryArmRaise) +
+        stride * 0.36 -
+        spreadT * 0.35 +
+        breath * 0.03;
+      rig.rightShoulder.rotation.z =
+        -0.12 - pryArmRaise * 0.34 - spreadT * 0.58 + Math.sin(elapsed * 1.9) * 0.04;
+      rig.rightElbow.rotation.x = -0.35 - pryArmRaise * 0.25 + spreadT * 0.18;
+
+      // Left arm follows to push the opposite edge & balances stride
+      const leftPry = smooth((t - 3.25) / 0.85) * (1 - walkT * 0.55);
+      rig.leftShoulder.rotation.x =
+        THREE.MathUtils.lerp(0.08, -1.18, leftPry) -
+        stride * 0.36 -
+        spreadT * 0.35 -
+        breath * 0.03;
+      rig.leftShoulder.rotation.z =
+        0.12 + leftPry * 0.34 + spreadT * 0.58 - Math.sin(elapsed * 1.9) * 0.04;
+      rig.leftElbow.rotation.x = -0.32 - leftPry * 0.22 + spreadT * 0.18;
+
+      // Claw fingers slowly flex/spread open as energy gathers!
+      const clawFlex = 0.28 + spreadT * 0.38 + Math.sin(elapsed * 3.4) * 0.08;
+      for (let i = 0; i < rig.leftClaws.length; i++) {
+        rig.leftClaws[i].rotation.x = clawFlex;
+        rig.leftClaws[i].rotation.z = (i - 1) * (0.08 + spreadT * 0.18);
+      }
+      for (let i = 0; i < rig.rightClaws.length; i++) {
+        rig.rightClaws[i].rotation.x = clawFlex;
+        rig.rightClaws[i].rotation.z = (i - 1) * (0.08 + spreadT * 0.18);
+      }
+
+      // Head: bowed low -> slowly scans left-right -> lifts directly at camera -> chilling tilt
+      const headScan = Math.sin((t - 4.1) * 1.35) * walkActive * 0.28;
+      rig.head.rotation.x = THREE.MathUtils.lerp(0.46, -0.05, smooth((t - 6.8) / 1.25)) + breath * 0.025;
+      rig.head.rotation.y = headScan + Math.sin(elapsed * 0.7) * 0.04;
+      rig.head.rotation.z = tiltT * 0.19;
+
+      // Heartbeat chest core & horns subtly glow as power rises
+      const hb1 = Math.exp(-Math.pow((t - 6.9) / 0.16, 2)) + 0.65 * Math.exp(-Math.pow((t - 7.12) / 0.2, 2));
+      const hb2 = Math.exp(-Math.pow((t - 9.1) / 0.16, 2)) + 0.65 * Math.exp(-Math.pow((t - 9.32) / 0.2, 2));
+      const heartbeat = Math.max(hb1, hb2);
+      rig.chestCoreMat.opacity = clamp01(walkT * 0.25 + riseT * 0.35 + heartbeat * 0.75 + eyeLit * 0.45);
+      rig.rimHornMat.emissiveIntensity = 0.12 + walkT * 0.22 + eyeLit * 0.45 + heartbeat * 0.5;
+
+      // Piercing eyes & horizontal energy flare streaks ignite at t = 8.1s
+      const eyeFlicker = eyeLit > 0.05 ? 0.9 + Math.sin(elapsed * 22) * 0.1 : 1;
+      rig.eyeMat.opacity = eyeLit * eyeFlicker;
+      rig.eyeFlareMat.opacity = eyeLit * (0.68 + revealSurge * 0.5) * eyeFlicker;
+      rig.leftFlare.scale.x = 0.2 + eyeLit * 0.95 + revealSurge * 0.9;
+      rig.rightFlare.scale.x = 0.2 + eyeLit * 0.95 + revealSurge * 0.9;
+
+      // Flowing multi-segment tattered shadow cloak billowing dynamically!
+      const billowAmp = 0.14 + walkActive * 0.22 + spreadT * 0.26 + revealSurge * 0.35;
+      for (const cs of rig.cloakStrips) {
+        const w1 = Math.sin(elapsed * 2.9 + cs.phase);
+        const w2 = Math.sin(elapsed * 2.9 + cs.phase - 1.1);
+        cs.upper.rotation.x = 0.16 + walkActive * 0.25 + w1 * billowAmp;
+        cs.upper.rotation.z = cs.baseSpread * (1 + spreadT * 1.4) + Math.cos(elapsed * 2.1 + cs.phase) * 0.09;
+        cs.lower.rotation.x = 0.18 + w2 * (billowAmp * 1.35);
+      }
+
+      // Orbiting dark void shards swirling around the entity
+      for (const sh of rig.auraShards) {
+        const ang = sh.phase + elapsed * sh.speed * (0.6 + riseT * 0.9);
+        const rad = sh.radius * (0.85 + spreadT * 0.3);
+        sh.mesh.position.set(
+          Math.cos(ang) * rad,
+          sh.baseY + Math.sin(elapsed * 2.2 + sh.phase) * 0.28 + riseT * 0.3,
+          Math.sin(ang) * rad * 0.72,
+        );
+        sh.mesh.rotation.y = elapsed * 2.4 + sh.phase;
+        sh.mesh.rotation.x = elapsed * 1.5;
+      }
+    }
+
+    // ─── 4. Silky-Smooth Quadratic Bezier Camera Glide & Dramatic Low-Angle Push ───
+    if (t < 4.4) {
+      const g = smooth(t / 4.4);
+      const inv = 1 - g;
+      this.mcCamTmpPos.set(
+        inv * inv * this.mcCutsceneStartPos.x + 2 * inv * g * this.mcMidCtrlPos.x + g * g * this.mcGlideEndPos.x,
+        inv * inv * this.mcCutsceneStartPos.y + 2 * inv * g * this.mcMidCtrlPos.y + g * g * this.mcGlideEndPos.y,
+        inv * inv * this.mcCutsceneStartPos.z + 2 * inv * g * this.mcMidCtrlPos.z + g * g * this.mcGlideEndPos.z,
+      );
+      this.mcCamTmpLook.lerpVectors(this.mcCutsceneStartTarget, this.mcRiftFocus, g);
+      this.camera.fov = THREE.MathUtils.lerp(this.mcCutsceneStartFov, 44.5, g);
+    } else {
+      const h = smooth((t - 4.4) / 5.4);
+      this.mcCamTmpPos.lerpVectors(this.mcGlideEndPos, this.mcPushEndPos, h);
+      this.mcCamTmpLook.set(
+        Math.sin(t * 0.75) * 0.1,
+        THREE.MathUtils.lerp(3.85, 4.35, h) + Math.cos(t * 0.55) * 0.06,
+        -13.8,
+      );
+      this.camera.fov = THREE.MathUtils.lerp(44.5, 36.5, h);
+    }
+
+    // Subtle organic breathing camera drift
+    this.mcCamTmpPos.x += Math.sin(elapsed * 0.85) * 0.07;
+    this.mcCamTmpPos.y += Math.cos(elapsed * 1.1) * 0.05;
+
+    this.camera.position.copy(this.mcCamTmpPos);
+    this.camera.lookAt(this.mcCamTmpLook);
+    this.camera.updateProjectionMatrix();
+
+    if (t >= this.mcCutsceneDuration) {
+      this.stopMcRiftCutscene(true);
     }
   }
 
@@ -3137,6 +4457,7 @@ export class ThreeEngine {
     this.bankedCoins = 0;
     this.earnedGems = 0;
     this.earnedCandy = 0;
+    this.earnedGrassBlocks = 0;
     this.kills = 0;
     this.skillCooldown = 0;
     this.spellCooldowns = {
@@ -3147,11 +4468,13 @@ export class ThreeEngine {
     };
     const modeLabel = this.endlessMode
       ? ' · ENDLESS VÔ TẬN'
-      : this.isNightmareMap()
-        ? ' · 50 WAVES NIGHTMARE (+500 SHARDS)'
-        : this.isChristmasMap()
-          ? ' · 50 WAVES SỰ KIỆN (+500 SHARDS)'
-          : '';
+      : this.isMinecraftMap()
+        ? ` · 20 WAVES MINECRAFT (+${MINECRAFT_WIN_GRASS_BLOCKS} GRASS BLOCK)`
+        : this.isNightmareMap()
+          ? ' · 50 WAVES NIGHTMARE (+500 SHARDS)'
+          : this.isChristmasMap()
+            ? ' · 50 WAVES SỰ KIỆN (+500 SHARDS)'
+            : '';
     this.announcement = this.isOnlineMatch
       ? `Phòng ${this.activeRoomCode} (${this.mapConfig.name}${modeLabel}) — Cùng đồng đội thủ thành!`
       : `${this.mapConfig.name} (${this.mapConfig.difficulty}${modeLabel}) — Đặt Unit rồi nhấn Bắt Đầu Wave`;
@@ -3159,6 +4482,17 @@ export class ThreeEngine {
     this.lastSkillBanner = null;
     this.skillBannerTimer = 0;
     this.cameraShakeTimer = 0;
+    this.stopMcRiftCutscene(false);
+    if (this.mcRiftGroup && this.mcRiftGroup.visible) {
+      this.mcRiftGroup.visible = false;
+      if (this.scene.background instanceof THREE.Color) {
+        this.scene.background.copy(this.mcCutsceneStartBg);
+      }
+      if (this.scene.fog instanceof THREE.FogExp2) {
+        this.scene.fog.color.copy(this.mcCutsceneStartFog);
+        this.scene.fog.density = this.mcCutsceneStartFogDensity;
+      }
+    }
     this.cameraShakeStrength = 0;
     this.activeBlizzards = [];
     this.setPlacingUnit(null);
@@ -3399,9 +4733,13 @@ export class ThreeEngine {
     const def = ENEMIES[type];
     const coopHpScale = this.isOnlineMatch && this.teammatesCount > 1 ? 1 + (this.teammatesCount - 1) * 0.35 : 1;
     let maxHp: number;
-    if (type === 'frost_skull_boss' || type === 'nightmare_eclipse_boss') {
-      // Wave 50 Final Boss already defines its exact HP directly
+    if (type === 'frost_skull_boss' || type === 'nightmare_eclipse_boss' || type === 'mc_ender_dragon_boss') {
+      // Final Bosses already define exact HP directly
       maxHp = Math.round(def.maxHp * coopHpScale * this.mapConfig.hpMultiplier);
+    } else if (this.isMinecraftMap()) {
+      maxHp = Math.round(
+        def.maxHp * getMinecraftWaveHpMultiplier(this.wave) * coopHpScale * this.mapConfig.hpMultiplier,
+      );
     } else if (this.isNightmareMap()) {
       maxHp = Math.round(
         def.maxHp * getNightmareWaveHpMultiplier(this.wave) * coopHpScale * this.mapConfig.hpMultiplier,
@@ -5888,6 +7226,9 @@ export class ThreeEngine {
           this.earnedCandy = this.isChristmasMap()
             ? Math.min(490, reached * NIGHTMARE_PARTIAL_SHARDS_PER_WAVE)
             : 0;
+          if (this.isMinecraftMap()) {
+            this.earnedGrassBlocks = Math.min(280, reached * MINECRAFT_GRASS_PER_WAVE);
+          }
           this.showAnnouncement('TRỤ CHÍNH ĐÃ THẤT THỦ!', 5);
           this.callbacks.onBattleEndReward(unbanked, reached, false, 0);
           this.emitBattleSnapshot(true);
@@ -5897,14 +7238,45 @@ export class ThreeEngine {
       }
 
       enemy.bobPhase += simDt * 9;
-      enemy.rig.headGroup.position.y = 0.78 + Math.sin(enemy.bobPhase) * 0.08;
+      const headBaseY = enemy.rig.headBaseY ?? 0.78;
+      enemy.rig.headGroup.position.y = headBaseY + Math.sin(enemy.bobPhase) * 0.08;
       enemy.rig.headGroup.rotation.z = Math.sin(enemy.bobPhase * 0.5) * 0.12;
-      for (const th of enemy.rig.thrusters) {
-        th.scale.y = 0.85 + Math.sin(elapsed * 24 + enemy.id) * 0.25;
+      for (let t = 0; t < enemy.rig.thrusters.length; t++) {
+        const th = enemy.rig.thrusters[t];
+        th.scale.y = 0.85 + Math.sin(elapsed * 24 + enemy.id + t * 0.9) * 0.25;
+      }
+      if (enemy.rig.orbitRings) {
+        for (let r = 0; r < enemy.rig.orbitRings.length; r++) {
+          const ring = enemy.rig.orbitRings[r];
+          ring.rotation.z += simDt * (r % 2 === 0 ? 1.85 : -1.4);
+        }
+      }
+      if (enemy.rig.secondaryHeads) {
+        for (let h = 0; h < enemy.rig.secondaryHeads.length; h++) {
+          const mini = enemy.rig.secondaryHeads[h];
+          const phase = enemy.bobPhase + (h === 0 ? 1.6 : 3.2);
+          mini.position.y = 0.15 + Math.sin(phase) * 0.07;
+          mini.rotation.z = Math.sin(phase * 0.5) * 0.16;
+        }
+      }
+      if (enemy.rig.floatParts) {
+        for (let f = 0; f < enemy.rig.floatParts.length; f++) {
+          const fp = enemy.rig.floatParts[f];
+          fp.obj.position.y = fp.baseY + Math.sin(elapsed * fp.speed + fp.phase + enemy.id) * fp.amp;
+          if (fp.spinY) {
+            fp.obj.rotation.y += simDt * fp.spinY;
+          }
+        }
+      }
+      if (enemy.rig.auraDisc) {
+        enemy.rig.auraDisc.rotation.z += simDt * 0.85;
+      }
+      if (enemy.rig.weaponPivot) {
+        enemy.rig.weaponPivot.rotation.x = Math.sin(elapsed * 2.2 + enemy.id) * 0.18;
       }
 
       const ratio = Math.max(0, enemy.hp / enemy.maxHp);
-      enemy.rig.hpBarFill.scale.x = Math.max(0.001, ratio * Math.min(1.85, ENEMIES[enemy.type].scale));
+      enemy.rig.hpBarFill.scale.x = Math.max(0.001, ratio * Math.min(1.9, ENEMIES[enemy.type].scale));
       enemy.rig.hpBarGroup.quaternion.copy(this.camera.quaternion);
       enemy.rig.hpBarGroup.rotateY(-enemy.rig.group.rotation.y);
 
@@ -5920,14 +7292,19 @@ export class ThreeEngine {
 
     if (this.waveActive && this.spawnQueue.length === 0 && this.enemies.length === 0) {
       this.waveActive = false;
-      const waveCfg = this.isNightmareMap()
-        ? generateNightmareWaveConfig(this.wave)
-        : this.isChristmasMap()
-          ? generateChristmasWaveConfig(this.wave)
-          : generateEndlessWaveConfig(this.wave);
+      const waveCfg = this.isMinecraftMap()
+        ? generateMinecraftWaveConfig(this.wave)
+        : this.isNightmareMap()
+          ? generateNightmareWaveConfig(this.wave)
+          : this.isChristmasMap()
+            ? generateChristmasWaveConfig(this.wave)
+            : generateEndlessWaveConfig(this.wave);
       this.cash += waveCfg.clearCashBonus;
       const boostedWaveCoins = Math.round(waveCfg.clearCoinBonus * this.getWeatherCoinMult());
       this.earnedCoins += boostedWaveCoins;
+      if (this.isMinecraftMap()) {
+        this.earnedGrassBlocks += MINECRAFT_GRASS_PER_WAVE;
+      }
       const incrementalCoins = Math.max(0, this.earnedCoins - this.bankedCoins);
       this.bankedCoins = this.earnedCoins;
       soundEngine.playUpgrade();
@@ -5938,15 +7315,23 @@ export class ThreeEngine {
         this.status = 'victory';
         this.earnedGems = this.mapConfig.winGemsReward;
         this.earnedCandy = this.isChristmasMap() ? NIGHTMARE_WIN_SHARDS : 0;
+        if (this.isMinecraftMap()) {
+          this.earnedGrassBlocks += MINECRAFT_WIN_GRASS_BLOCKS;
+        }
         this.showAnnouncement(
-          this.isChristmasMap()
-            ? `ĐÁNH BẠI NIGHTMARE ECLIPSE OVERLORD WAVE 50! NHẬN +${NIGHTMARE_WIN_SHARDS} MẢNH ÁC MỘNG & +${this.earnedGems} GEMS!`
-            : this.earnedGems > 0
-              ? `CHIẾN THẮNG TỬ ĐỊA! NHẬN +${this.earnedGems} GEMS!`
-              : 'CHIẾN THẮNG! ĐÃ ĐÁNH BẠI TOÀN BỘ SKIBIDI!',
+          this.isMinecraftMap()
+            ? `CHIẾN THẮNG MINECRAFT OVERWORLD! NHẬN +${this.earnedGrassBlocks} GRASS BLOCK!`
+            : this.isChristmasMap()
+              ? `ĐÁNH BẠI NIGHTMARE ECLIPSE OVERLORD WAVE 50! NHẬN +${NIGHTMARE_WIN_SHARDS} MẢNH ÁC MỘNG & +${this.earnedGems} GEMS!`
+              : this.earnedGems > 0
+                ? `CHIẾN THẮNG TỬ ĐỊA! NHẬN +${this.earnedGems} GEMS!`
+                : 'CHIẾN THẮNG! ĐÃ ĐÁNH BẠI TOÀN BỘ SKIBIDI!',
           6,
         );
         this.callbacks.onBattleEndReward(0, this.wave, true, this.earnedGems);
+        if (this.isMinecraftMap()) {
+          this.startMcRiftCutscene();
+        }
         this.emitBattleSnapshot(true);
         return;
       } else {
@@ -6545,6 +7930,7 @@ export class ThreeEngine {
       earnedCoins: this.earnedCoins,
       earnedGems: this.earnedGems,
       earnedCandy: this.earnedCandy,
+      earnedGrassBlocks: this.earnedGrassBlocks,
       kills: this.kills,
       speedMultiplier: this.speedMultiplier,
       autoWave: this.autoWave,
@@ -6601,7 +7987,11 @@ export class ThreeEngine {
       const dt = Math.min(rawDt, 0.05);
       const elapsed = this.clock.elapsedTime;
 
-      this.controls.update();
+      if (this.mcCutsceneActive) {
+        this.updateMcRiftCutscene(dt, elapsed);
+      } else {
+        this.controls.update();
+      }
       this.updateCommander(dt, elapsed);
       this.updateWeatherPoints(dt, elapsed);
 

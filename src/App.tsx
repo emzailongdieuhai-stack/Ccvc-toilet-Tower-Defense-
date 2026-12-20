@@ -9,13 +9,24 @@ import { LandscapeGuard } from './components/LandscapeGuard';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { LobbyOverlay } from './components/LobbyOverlay';
 import { MailboxModal } from './components/MailboxModal';
+import { MinecraftEventModal } from './components/MinecraftEventModal';
 import { SpellShopModal } from './components/SpellShopModal';
 import { TradeHistoryModal } from './components/TradeHistoryModal';
 import { TradeModal } from './components/TradeModal';
 import { UnitGemsManagerModal } from './components/UnitGemsManagerModal';
 import { auth, authPersistenceReady, signInWithGoogle, signOutGoogle } from './firebase';
 import { soundEngine } from './game/audio';
-import { createDefaultOwnedUnitsRecord, DAILY_GEMS_CAP, formatCompactDamage, MAX_EQUIP_SLOTS } from './game/catalog';
+import {
+  createDefaultOwnedUnitsRecord,
+  DAILY_GEMS_CAP,
+  formatCompactDamage,
+  MAX_EQUIP_SLOTS,
+  MINECRAFT_CRATES,
+  MINECRAFT_GRASS_PER_WAVE,
+  MINECRAFT_WIN_GRASS_BLOCKS,
+  rollMinecraftCrateUnit,
+  UNITS,
+} from './game/catalog';
 import { acceptCookies, hasAcceptedCookies } from './game/cookieConsent';
 import { MultiplayerClient } from './game/multiplayer';
 import {
@@ -31,12 +42,15 @@ import {
   syncPrivateAccountDoc,
 } from './game/playerFirestore';
 import {
+  getDefaultMinecraftState,
   getDefaultProgress,
   hasMeaningfulProgress,
   hasMeaningfulSaveData,
   loadFullCloudSnapshotLocal,
+  loadMinecraftState,
   loadProgress,
   saveFullCloudSnapshotLocal,
+  saveMinecraftState,
   saveProgress,
 } from './game/storage';
 import { ThreeEngine } from './game/ThreeEngine';
@@ -56,6 +70,8 @@ import {
   InventoryItemRecord,
   LobbyZoneId,
   MapConfig,
+  MinecraftCrateType,
+  MinecraftEventState,
   OnlinePlayerSummary,
   OnlineRoomSummary,
   PlayerProgress,
@@ -202,6 +218,15 @@ export default function App() {
   const [unreadMailCount, setUnreadMailCount] = useState(0);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showChristmasModal, setShowChristmasModal] = useState(false);
+  const [showMinecraftModal, setShowMinecraftModal] = useState(false);
+  const [mcCutscene, setMcCutscene] = useState<{
+    active: boolean;
+    phase: number;
+    caption: string | null;
+  }>({ active: false, phase: 0, caption: null });
+  const [mcState, setMcState] = useState<MinecraftEventState>(() => getDefaultMinecraftState());
+  const mcStateRef = useRef<MinecraftEventState>(mcState);
+  mcStateRef.current = mcState;
   const [candyWallet, setCandyWallet] = useState<CandyWalletSnapshot>(INITIAL_CANDY_WALLET);
   const [christmasPass, setChristmasPass] = useState<ChristmasPassState>(INITIAL_CHRISTMAS_PASS);
   const [bgmEnabled, setBgmEnabled] = useState(() => soundEngine.isBgmEnabled());
@@ -497,6 +522,37 @@ export default function App() {
           totalWins: prev.totalWins + (won ? 1 : 0),
         }));
 
+        // Minecraft Overworld rewards + MC Part 2 teaser reveal on victory!
+        if (progressRef.current.selectedMapId === 'minecraft_overworld') {
+          const earnedGrass = won
+            ? waveReached * MINECRAFT_GRASS_PER_WAVE + MINECRAFT_WIN_GRASS_BLOCKS
+            : Math.min(280, waveReached * MINECRAFT_GRASS_PER_WAVE);
+          setMcState((prev) => {
+            const next: MinecraftEventState = {
+              ...prev,
+              grassBlocks: prev.grassBlocks + earnedGrass,
+              totalGrassEarned: prev.totalGrassEarned + earnedGrass,
+              bestWave: Math.max(prev.bestWave, waveReached),
+              wins: prev.wins + (won ? 1 : 0),
+              part2Revealed: prev.part2Revealed || won,
+              part2FirstRevealedAt:
+                prev.part2FirstRevealedAt || (won ? Date.now() : null),
+              updatedAt: Date.now(),
+            };
+            saveMinecraftState(next, firebaseUserRef.current?.uid, firebaseUserRef.current?.email);
+            return next;
+          });
+          if (earnedGrass > 0) {
+            pushNotification(
+              'unit',
+              `+${earnedGrass} Grass Block (Minecraft Event)!`,
+              won
+                ? 'Đã chiến thắng Overworld! Một vết gãy bí ẩn đã xuất hiện...'
+                : 'Dùng Grass Block để quay Rương hoặc mua Unit Minecraft.',
+            );
+          }
+        }
+
         const ticket = matchTokenRef.current;
         matchTokenRef.current = null;
         if (ticket) {
@@ -542,6 +598,10 @@ export default function App() {
             );
           })
           .catch(() => {});
+      },
+      onMcCutsceneChange: (state) => setMcCutscene(state),
+      onMcCutsceneComplete: () => {
+        setMcCutscene({ active: false, phase: 0, caption: null });
       },
       onOnlineAction: {
         unitPlace: (unit) => mp.sendUnitPlace(unit),
@@ -961,6 +1021,7 @@ export default function App() {
     const cached = loadProgress(firebaseUser.uid, firebaseUser.displayName, firebaseUser.email);
     soundEngine.setMuted(cached.muted);
     setProgress(cached);
+    setMcState(loadMinecraftState(firebaseUser.uid, firebaseUser.email));
 
     (async () => {
       try {
@@ -1353,7 +1414,9 @@ export default function App() {
       setCurrentRoom(null);
     }
     const effectiveEndless =
-      progress.selectedMapId === 'nightmare_realm' || progress.selectedMapId === 'christmas_wonderland'
+      progress.selectedMapId === 'nightmare_realm' ||
+      progress.selectedMapId === 'christmas_wonderland' ||
+      progress.selectedMapId === 'minecraft_overworld'
         ? false
         : endlessMode;
     endlessMatchRef.current = effectiveEndless;
@@ -1823,6 +1886,7 @@ export default function App() {
           unreadMailCount={unreadMailCount}
           adminSession={adminSession}
           candyBalance={candyWallet.candyBalance}
+          grassBlockBalance={mcState.grassBlocks}
           bgmEnabled={bgmEnabled}
           activeWeather={activeWeather}
           onCloseGachaResults={() => setGachaResults(null)}
@@ -1842,7 +1906,11 @@ export default function App() {
             mpRef.current?.createRoom(
               name,
               mapId,
-              mapId === 'nightmare_realm' || mapId === 'christmas_wonderland' ? false : endless,
+              mapId === 'nightmare_realm' ||
+                mapId === 'christmas_wonderland' ||
+                mapId === 'minecraft_overworld'
+                ? false
+                : endless,
             )
           }
           onJoinRoom={(code) => mpRef.current?.joinRoom(code)}
@@ -1863,6 +1931,7 @@ export default function App() {
             if (adminSession) setShowAdminPanel(true);
           }}
           onOpenChristmasModal={() => setShowChristmasModal(true)}
+          onOpenMinecraftModal={() => setShowMinecraftModal(true)}
           onTeleportZone={(zone) => engineRef.current?.teleportCommanderToZone(zone)}
           authAccount={
             firebaseUser
@@ -1890,6 +1959,7 @@ export default function App() {
           muted={progress.muted}
           adminSession={adminSession}
           activeWeather={activeWeather}
+          hideForCutscene={mcCutscene.active}
           onOpenAdminPanel={() => {
             if (adminSession) setShowAdminPanel(true);
           }}
@@ -2038,6 +2108,128 @@ export default function App() {
           onToggleEquip={handleToggleEquip}
           onSelectChristmasMap={() => handleSelectMap('nightmare_realm')}
         />
+      )}
+
+      {/* Minecraft Event Modal (Grass Block Crates, Shop, 8 Units & MC Part 2 Teaser) */}
+      {showMinecraftModal && (
+        <MinecraftEventModal
+          mcState={mcState}
+          ownedUnits={progress.ownedUnits}
+          equippedUnits={progress.equippedUnits}
+          onClose={() => setShowMinecraftModal(false)}
+          onRollCrate={(crateType: MinecraftCrateType, count: 1 | 5) => {
+            const crate = MINECRAFT_CRATES[crateType];
+            const cost = count === 5 ? crate.costGrassMulti : crate.costGrassSingle;
+            if (mcStateRef.current.grassBlocks < cost) return [];
+            const luck = activeWeather?.def.gachaLuckMultiplier ?? 1;
+            const rolled: UnitId[] = [];
+            for (let i = 0; i < count; i++) {
+              rolled.push(rollMinecraftCrateUnit(crateType, Math.random, luck));
+            }
+            setMcState((prev) => {
+              const newHist = [
+                ...rolled.map((uid, idx) => ({
+                  id: `mc_${Date.now()}_${idx}`,
+                  crateType,
+                  unitId: uid,
+                  unitName: UNITS[uid].name,
+                  rarity: UNITS[uid].rarity,
+                  costGrass: Math.round(cost / count),
+                  timestamp: Date.now(),
+                })),
+                ...prev.rollHistory,
+              ].slice(0, 40);
+              const next: MinecraftEventState = {
+                ...prev,
+                grassBlocks: Math.max(0, prev.grassBlocks - cost),
+                totalGrassSpent: prev.totalGrassSpent + cost,
+                rollHistory: newHist,
+                updatedAt: Date.now(),
+              };
+              saveMinecraftState(next, firebaseUserRef.current?.uid, firebaseUserRef.current?.email);
+              return next;
+            });
+            updateProgress((prev) => {
+              const nextOwned = { ...prev.ownedUnits };
+              for (const uid of rolled) {
+                nextOwned[uid] = (nextOwned[uid] || 0) + 1;
+              }
+              return { ...prev, ownedUnits: nextOwned };
+            });
+            return rolled;
+          }}
+          onBuyShopUnit={(unitId: UnitId, grassCost: number) => {
+            if (mcStateRef.current.grassBlocks < grassCost) return false;
+            setMcState((prev) => {
+              const next: MinecraftEventState = {
+                ...prev,
+                grassBlocks: Math.max(0, prev.grassBlocks - grassCost),
+                totalGrassSpent: prev.totalGrassSpent + grassCost,
+                purchasedShopUnits: prev.purchasedShopUnits.includes(unitId)
+                  ? prev.purchasedShopUnits
+                  : [...prev.purchasedShopUnits, unitId],
+                updatedAt: Date.now(),
+              };
+              saveMinecraftState(next, firebaseUserRef.current?.uid, firebaseUserRef.current?.email);
+              return next;
+            });
+            updateProgress((prev) => ({
+              ...prev,
+              ownedUnits: {
+                ...prev.ownedUnits,
+                [unitId]: (prev.ownedUnits[unitId] || 0) + 1,
+              },
+            }));
+            pushNotification(
+              'unit',
+              `Nhận ${UNITS[unitId].name}!`,
+              `Đã mua bằng ${grassCost} Grass Block trong Cửa Hàng Minecraft.`,
+            );
+            return true;
+          }}
+          onToggleEquip={handleToggleEquip}
+          onSelectMinecraftMap={() => handleSelectMap('minecraft_overworld')}
+        />
+      )}
+
+      {/* Cinematic Letterbox Overlay for Minecraft Dimensional Fracture Cutscene */}
+      {mcCutscene.active && (
+        <div className="pointer-events-none fixed inset-0 z-40 flex flex-col justify-between">
+          {/* Top Cinema Bar */}
+          <div className="h-[10.5vh] w-full bg-gradient-to-b from-black via-black/95 to-transparent transition-all duration-700" />
+          {/* Eerie Radial Vignette */}
+          <div
+            className="fixed inset-0 -z-10 transition-opacity duration-1000"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 48%, rgba(14,165,233,0.0) 30%, rgba(2,2,8,0.62) 78%, rgba(0,0,0,0.92) 100%)',
+            }}
+          />
+          {/* Bottom Cinema Bar + Mysterious Caption + Skip */}
+          <div className="relative flex h-[14.5vh] w-full flex-col items-center justify-center bg-gradient-to-t from-black via-black/95 to-transparent px-4 pb-3">
+            {mcCutscene.caption && (
+              <p
+                key={mcCutscene.phase}
+                className={`text-center text-sm font-bold tracking-[0.16em] uppercase transition-all duration-700 sm:text-base ${
+                  mcCutscene.phase >= 4
+                    ? 'text-cyan-100 drop-shadow-[0_0_18px_rgba(34,211,238,0.9)]'
+                    : mcCutscene.phase >= 3
+                      ? 'text-cyan-200 drop-shadow-[0_0_14px_rgba(34,211,238,0.65)]'
+                      : 'text-slate-200 drop-shadow-[0_0_12px_rgba(168,85,247,0.55)]'
+                }`}
+              >
+                {mcCutscene.caption}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => engineRef.current?.skipMcRiftCutscene()}
+              className="pointer-events-auto absolute right-4 bottom-4 rounded-lg border border-slate-600/80 bg-black/85 px-3 py-1.5 text-[11px] font-black tracking-wider text-slate-200 transition hover:border-cyan-400 hover:text-cyan-200"
+            >
+              Bỏ qua ▸
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Hidden Admin Panel — STRICTLY ONLY rendered when server issued an Admin session */}

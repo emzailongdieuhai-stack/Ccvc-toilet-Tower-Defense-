@@ -8,6 +8,9 @@ import {
   GemRandomPoolEntry,
   MapConfig,
   MetaTier,
+  MinecraftCrateDef,
+  MinecraftCrateType,
+  MinecraftShopItemDef,
   Rarity,
   SpellDef,
   SpellId,
@@ -41,6 +44,12 @@ export const NIGHTMARE_WIN_SHARDS = 500;
 export const NIGHTMARE_PARTIAL_SHARDS_PER_WAVE = 10;
 export const NIGHTMARE_SHADOW_CRATE_COST = 100;
 export const NIGHTMARE_ABYSS_CRATE_COST = 200;
+export const MINECRAFT_TOTAL_WAVES = 20;
+export const MINECRAFT_WIN_GRASS_BLOCKS = 300;
+export const MINECRAFT_GRASS_PER_WAVE = 15;
+export const MINECRAFT_OVERWORLD_CRATE_COST = 25;
+export const MINECRAFT_ENDER_CRATE_COST = 60;
+export const MINECRAFT_GRASS_ICON_PATH = '/assets/aistudio/150px-Grass_Block_JE7_BE6_2595ff2e.png';
 
 export const RARITY_META: Record<
   Rarity,
@@ -2152,6 +2161,214 @@ export const UNITS: Record<UnitId, UnitDef> = {
     eventTag: 'Nightmare',
     recruitGemCost: null,
   }),
+
+  // === Minecraft Event Units (8 New Units) ===
+  mc_steve_cameraman: makeUnit({
+    id: 'mc_steve_cameraman',
+    name: 'Steve Cameraman',
+    rarity: 'common',
+    metaTier: 'C',
+    role: 'Minecraft Event · Voxel Fighter',
+    unitClass: 'Diamond Sword / Camera Beam',
+    sourceLabel: 'Overworld Crate / MC Shop',
+    description:
+      'Chiến binh khối vuông mặc áo xanh cầm kiếm Kim Cương, mở đầu đội hình Sự Kiện Minecraft.',
+    ability: 'Diamond Slash — Chém tia kim cương tầm gần ổn định.',
+    deployCost: 220,
+    baseDamage: 185,
+    baseRange: 14,
+    baseFireRate: 0.72,
+    projectileColor: 0x38bdf8,
+    accentColor: '#22c55e',
+    estimatedValue: 400,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Minecraft Event',
+    recruitGemCost: null,
+  }),
+  mc_skeleton_sniper: makeUnit({
+    id: 'mc_skeleton_sniper',
+    name: 'Skeleton Sniper',
+    rarity: 'rare',
+    metaTier: 'C',
+    role: 'Minecraft Event · Long Range Bow',
+    unitClass: 'Enchanted Bow Sniper',
+    sourceLabel: 'Overworld Crate / MC Shop',
+    description:
+      'Xạ thủ bộ xương cầm cung Power V bắn mũi tên ma thuật xuyên giáp từ khoảng cách cực xa.',
+    ability: 'Enchanted Piercing Arrow — Bắn tỉa tốc độ cao, tầm xa vượt trội.',
+    deployCost: 380,
+    baseDamage: 520,
+    baseRange: 30,
+    baseFireRate: 0.95,
+    projectileColor: 0xe2e8f0,
+    accentColor: '#94a3b8',
+    estimatedValue: 900,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Minecraft Event',
+    recruitGemCost: null,
+  }),
+  mc_creeper_speakerman: makeUnit({
+    id: 'mc_creeper_speakerman',
+    name: 'Creeper Speakerman',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Minecraft Event · TNT AoE',
+    unitClass: 'Explosive Bass Bomber',
+    sourceLabel: 'Overworld Crate / MC Shop',
+    splashRadius: 4.5,
+    description:
+      'Creeper kết hợp loa siêu trầm, phát nổ sóng âm TNT gây sát thương diện rộng và đẩy lùi quái.',
+    ability: 'TNT Bass Detonation — Nổ diện rộng đẩy lùi bầy Toilet.',
+    deployCost: 550,
+    baseDamage: 1_250,
+    baseRange: 19,
+    baseFireRate: 1.18,
+    aoeRadius: 4.8,
+    knockbackDistance: 2.2,
+    projectileColor: 0x4ade80,
+    accentColor: '#4ade80',
+    estimatedValue: 2_200,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Minecraft Event',
+    recruitGemCost: null,
+  }),
+  mc_blaze_speaker: makeUnit({
+    id: 'mc_blaze_speaker',
+    name: 'Blaze Speaker',
+    rarity: 'epic',
+    metaTier: 'A',
+    role: 'Minecraft Event · Fire Barrage',
+    unitClass: 'Blaze Rod Pyro AoE',
+    sourceLabel: 'Overworld & Ender Crate',
+    splashRadius: 4.0,
+    description:
+      'Sinh vật lửa từ địa ngục với 3 thanh Blaze Rod quay quanh, phóng cầu lửa liên thanh thiêu rụi quái.',
+    ability: 'Inferno Rod Volley — Bắn liên hoàn cầu lửa nổ lan.',
+    deployCost: 720,
+    baseDamage: 2_600,
+    baseRange: 23,
+    baseFireRate: 0.65,
+    aoeRadius: 4.2,
+    projectileColor: 0xf97316,
+    accentColor: '#f59e0b',
+    estimatedValue: 3_500,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Minecraft Event',
+    recruitGemCost: null,
+  }),
+  mc_enderman_tv_man: makeUnit({
+    id: 'mc_enderman_tv_man',
+    name: 'Enderman TV Man',
+    rarity: 'legendary',
+    metaTier: 'A',
+    role: 'Minecraft Event · Void Slow',
+    unitClass: 'Ender Gaze TV Beam',
+    sourceLabel: 'Overworld & Ender Crate / MC Shop',
+    splashRadius: 5.0,
+    description:
+      'Enderman cao lớn mang đầu TV tím, phóng ánh nhìn Hư Không làm chậm và gây sát thương mạnh.',
+    ability: 'Ender Teleport Gaze — Chiếu tia tím làm chậm 50% & xuyên giáp.',
+    deployCost: 1_050,
+    baseDamage: 9_800,
+    baseRange: 29,
+    baseFireRate: 0.9,
+    aoeRadius: 5.4,
+    slowFactor: 0.5,
+    slowDuration: 2.8,
+    projectileColor: 0xc084fc,
+    accentColor: '#a855f7',
+    estimatedValue: 9_500,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Minecraft Event',
+    recruitGemCost: null,
+  }),
+  mc_iron_golem_titan: makeUnit({
+    id: 'mc_iron_golem_titan',
+    name: 'Iron Golem Titan',
+    rarity: 'mythic',
+    metaTier: 'S',
+    role: 'Minecraft Event · Heavy Knockback',
+    unitClass: 'Seismic Village Guardian',
+    sourceLabel: 'Ender Crate / MC Shop',
+    splashRadius: 6.2,
+    description:
+      'Người khổng lồ sắt bảo vệ làng, mỗi cú đấm giáng xuống làm rung chuyển mặt đất và hất tung cả đàn Toilet.',
+    ability: 'Iron Slam Quake — Chấn động địa chấn diện rộng + hất lùi mạnh.',
+    deployCost: 1_550,
+    baseDamage: 48_000,
+    baseRange: 24,
+    baseFireRate: 1.25,
+    aoeRadius: 6.5,
+    knockbackDistance: 3.8,
+    slowFactor: 0.35,
+    slowDuration: 2.2,
+    projectileColor: 0xe2e8f0,
+    accentColor: '#cbd5e1',
+    estimatedValue: 22_000,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Minecraft Event',
+    recruitGemCost: null,
+  }),
+  mc_wither_tv_titan: makeUnit({
+    id: 'mc_wither_tv_titan',
+    name: 'Wither TV Titan',
+    rarity: 'godly',
+    metaTier: 'S',
+    role: 'Minecraft Event · Triple Skull AoE',
+    unitClass: 'Wither Storm TV Boss',
+    sourceLabel: 'Ender Crate / MC Shop',
+    splashRadius: 7.5,
+    description:
+      'Titan 3 đầu Wither gắn màn hình hắc ám, phóng mưa đầu lâu phân rã khiến boss lẫn lính suy yếu cực nhanh.',
+    ability: 'Wither Skull Storm — Mưa đầu lâu bóng tối nổ diện rộng 7.5m.',
+    deployCost: 2_300,
+    baseDamage: 165_000,
+    baseRange: 38,
+    baseFireRate: 1.12,
+    aoeRadius: 7.8,
+    slowFactor: 0.45,
+    slowDuration: 3.2,
+    projectileColor: 0x38bdf8,
+    accentColor: '#818cf8',
+    estimatedValue: 42_000,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Minecraft Event',
+    recruitGemCost: null,
+  }),
+  mc_herobrine_overlord: makeUnit({
+    id: 'mc_herobrine_overlord',
+    name: 'Herobrine Overlord',
+    rarity: 'divine',
+    metaTier: 'S',
+    role: 'Minecraft Event · Secret Boss Unit',
+    unitClass: 'Divine Lightning Entity',
+    sourceLabel: 'Ender Crate (0.5%) / MC Shop',
+    splashRadius: 8.5,
+    description:
+      'Thực thể huyền thoại đôi mắt trắng rực sáng của thế giới khối vuông, triệu hồi bão sét lỗi xóa sổ mọi đợt Toilet.',
+    ability: 'Herobrine Domain Lightning — Sét trắng hủy diệt toàn tuyến & đóng băng.',
+    deployCost: 3_200,
+    baseDamage: 420_000,
+    baseRange: 44,
+    baseFireRate: 1.2,
+    aoeRadius: 9.0,
+    slowFactor: 0.6,
+    slowDuration: 3.6,
+    projectileColor: 0xf8fafc,
+    accentColor: '#22d3ee',
+    estimatedValue: 85_000,
+    isTradeable: true,
+    status: 'event',
+    eventTag: 'Minecraft Event',
+    recruitGemCost: null,
+  }),
 };
 
 export const UNIT_LIST: UnitDef[] = Object.values(UNITS);
@@ -3275,6 +3492,106 @@ export const UNIT_SKILLS: Record<UnitId, UnitSkillDef> = {
     secondaryColor: 0xff2a55,
     accentHex: '#f43f5e',
   },
+
+  // === Minecraft Event Unit Skills ===
+  mc_steve_cameraman: {
+    name: 'Diamond Sword Slash',
+    description: 'Chém sóng năng lượng từ kiếm Kim Cương gây sát thương chuẩn xác.',
+    effectType: 'blade_storm',
+    maxLevelDamage: 45_000,
+    cooldownSec: 10,
+    aoeRadius: 3.5,
+    primaryColor: 0x38bdf8,
+    secondaryColor: 0x22c55e,
+    accentHex: '#22c55e',
+  },
+  mc_skeleton_sniper: {
+    name: 'Power V Volley',
+    description: 'Bắn chùm tên ma thuật xuyên giáp dọc mục tiêu.',
+    effectType: 'beam',
+    maxLevelDamage: 120_000,
+    cooldownSec: 11,
+    aoeRadius: 3.2,
+    primaryColor: 0xe2e8f0,
+    secondaryColor: 0x94a3b8,
+    accentHex: '#cbd5e1',
+  },
+  mc_creeper_speakerman: {
+    name: 'Charged TNT Blast',
+    description: 'Kích nổ khối TNT siêu nạp làm choáng và đẩy lùi bầy quái.',
+    effectType: 'nuke',
+    maxLevelDamage: 320_000,
+    cooldownSec: 12,
+    aoeRadius: 5.5,
+    knockbackDistance: 3.2,
+    primaryColor: 0x4ade80,
+    secondaryColor: 0xef4444,
+    accentHex: '#4ade80',
+  },
+  mc_blaze_speaker: {
+    name: 'Nether Blaze Storm',
+    description: 'Mưa cầu lửa từ địa ngục thiêu đốt toàn bộ kẻ địch trong vùng.',
+    effectType: 'barrage',
+    maxLevelDamage: 680_000,
+    cooldownSec: 12,
+    aoeRadius: 5.0,
+    primaryColor: 0xf97316,
+    secondaryColor: 0xfacc15,
+    accentHex: '#f59e0b',
+  },
+  mc_enderman_tv_man: {
+    name: 'Ender Rift Stare',
+    description: 'Mở khe nứt The End làm chậm 60% và kéo quái vào vùng sát thương.',
+    effectType: 'time_stop',
+    maxLevelDamage: 1_900_000,
+    cooldownSec: 13,
+    aoeRadius: 6.2,
+    slowFactor: 0.6,
+    slowDuration: 3.5,
+    primaryColor: 0xc084fc,
+    secondaryColor: 0x581c87,
+    accentHex: '#a855f7',
+  },
+  mc_iron_golem_titan: {
+    name: 'Seismic Village Slam',
+    description: 'Giáng hai nắm đấm sắt gây chấn động diện rộng và đẩy lùi 5m.',
+    effectType: 'blade_storm',
+    maxLevelDamage: 6_500_000,
+    cooldownSec: 14,
+    aoeRadius: 7.4,
+    knockbackDistance: 5.0,
+    slowFactor: 0.45,
+    slowDuration: 3.0,
+    primaryColor: 0xe2e8f0,
+    secondaryColor: 0x4ade80,
+    accentHex: '#cbd5e1',
+  },
+  mc_wither_tv_titan: {
+    name: 'Wither Skull Barrage',
+    description: 'Triệu hồi hố đen Wither và mưa đầu lâu nổ liên hoàn.',
+    effectType: 'abyss_black_hole',
+    maxLevelDamage: 18_500_000,
+    cooldownSec: 16,
+    aoeRadius: 9.0,
+    slowFactor: 0.55,
+    slowDuration: 3.8,
+    primaryColor: 0x818cf8,
+    secondaryColor: 0x1e293b,
+    accentHex: '#818cf8',
+  },
+  mc_herobrine_overlord: {
+    name: 'Herobrine Lightning Domain',
+    description: 'Bão sét lỗi trắng rực xé toạc bầu trời, đóng băng & xóa sổ kẻ địch!',
+    effectType: 'electro_chain',
+    maxLevelDamage: 48_000_000,
+    cooldownSec: 18,
+    aoeRadius: 12.0,
+    freezeNonBossSec: 3.0,
+    bossSlowFactor: 0.55,
+    primaryColor: 0x22d3ee,
+    secondaryColor: 0xffffff,
+    accentHex: '#22d3ee',
+  },
 };
 
 export const SO_TAN_FORM2_KILLS_REQUIRED = 50;
@@ -3826,6 +4143,132 @@ export const NIGHTMARE_SHOP_ITEMS: ChristmasShopItemDef[] = [
   },
 ];
 
+// =========================================================================
+// === MINECRAFT EVENT CRATES, SHOP & PART 2 TEASER ========================
+// =========================================================================
+
+export const MINECRAFT_UNIT_IDS: UnitId[] = [
+  'mc_steve_cameraman',
+  'mc_skeleton_sniper',
+  'mc_creeper_speakerman',
+  'mc_blaze_speaker',
+  'mc_enderman_tv_man',
+  'mc_iron_golem_titan',
+  'mc_wither_tv_titan',
+  'mc_herobrine_overlord',
+];
+
+export const MINECRAFT_CRATES: Record<MinecraftCrateType, MinecraftCrateDef> = {
+  overworld: {
+    id: 'overworld',
+    name: 'Overworld Crate (Rương Lục Địa)',
+    subtitle: 'Quay bằng Grass Block · Cơ hội trúng Steve, Skeleton, Creeper, Blaze & Enderman TV',
+    costGrassSingle: MINECRAFT_OVERWORLD_CRATE_COST,
+    costGrassMulti: MINECRAFT_OVERWORLD_CRATE_COST * 5 - 10,
+    accentColor: '#4ade80',
+    pool: [
+      { unitId: 'mc_steve_cameraman', probabilityPct: 40.0, weight: 400 },
+      { unitId: 'mc_skeleton_sniper', probabilityPct: 26.0, weight: 260 },
+      { unitId: 'mc_creeper_speakerman', probabilityPct: 18.0, weight: 180 },
+      { unitId: 'mc_blaze_speaker', probabilityPct: 11.0, weight: 110 },
+      { unitId: 'mc_enderman_tv_man', probabilityPct: 5.0, weight: 50 },
+    ],
+  },
+  ender: {
+    id: 'ender',
+    name: 'Ender Crate (Rương Hư Không)',
+    subtitle: 'Rương cao cấp · Cơ hội nhận Iron Golem Titan, Wither TV Titan & Herobrine Overlord!',
+    costGrassSingle: MINECRAFT_ENDER_CRATE_COST,
+    costGrassMulti: MINECRAFT_ENDER_CRATE_COST * 5 - 25,
+    accentColor: '#c084fc',
+    pool: [
+      { unitId: 'mc_creeper_speakerman', probabilityPct: 35.0, weight: 350 },
+      { unitId: 'mc_blaze_speaker', probabilityPct: 28.0, weight: 280 },
+      { unitId: 'mc_enderman_tv_man', probabilityPct: 21.0, weight: 210 },
+      { unitId: 'mc_iron_golem_titan', probabilityPct: 11.0, weight: 110 },
+      { unitId: 'mc_wither_tv_titan', probabilityPct: 4.5, weight: 45 },
+      { unitId: 'mc_herobrine_overlord', probabilityPct: 0.5, weight: 5 },
+    ],
+  },
+};
+
+export const MINECRAFT_SHOP_ITEMS: MinecraftShopItemDef[] = [
+  { unitId: 'mc_steve_cameraman', grassCost: 60, badge: 'Khởi Đầu' },
+  { unitId: 'mc_skeleton_sniper', grassCost: 110, badge: 'Tầm Xa' },
+  { unitId: 'mc_creeper_speakerman', grassCost: 180, badge: 'Nổ AoE' },
+  { unitId: 'mc_enderman_tv_man', grassCost: 320, badge: 'Legendary' },
+  { unitId: 'mc_iron_golem_titan', grassCost: 550, badge: 'Mythic' },
+  { unitId: 'mc_wither_tv_titan', grassCost: 900, badge: 'Godly' },
+  { unitId: 'mc_herobrine_overlord', grassCost: 1500, badge: 'Divine' },
+];
+
+export function rollMinecraftCrateUnit(
+  crateType: MinecraftCrateType,
+  rng: () => number = Math.random,
+  luckMultiplier = 1,
+): UnitId {
+  const crate = MINECRAFT_CRATES[crateType] || MINECRAFT_CRATES.overworld;
+  const luck = Math.max(1, Number(luckMultiplier) || 1);
+  const weightOf = (entry: { weight: number }) =>
+    luck <= 1 || entry.weight > 120 ? entry.weight : entry.weight * luck;
+  const totalWeight = crate.pool.reduce((acc, entry) => acc + weightOf(entry), 0);
+  let r = rng() * totalWeight;
+  for (const entry of crate.pool) {
+    r -= weightOf(entry);
+    if (r <= 0) return entry.unitId;
+  }
+  return crate.pool[0].unitId;
+}
+
+export interface MinecraftPart2Slot {
+  id: string;
+  codename: string;
+  hint: string;
+  revealed: boolean;
+  rarityHint: string;
+  accentHex: string;
+}
+
+export const MINECRAFT_PART2_TEASER = {
+  title: 'MINECRAFT PHẦN 2: THUNG LŨNG ANCIENT & ĐỊA NGỤC NETHER',
+  subtitle: 'Bạn đã phá vỡ phong ấn Overworld — 1/3 mảnh ghép Phần 2 đã được hé lộ!',
+  upcomingCurrency: 'Netherite Ingot / Echo Shard (??? — Chưa mở)',
+  slots: [
+    {
+      id: 'warden_titan',
+      codename: 'WARDEN TITAN ???',
+      hint: 'Sóng âm Sonic Boom xuyên mọi lá chắn từ Thành Phố Cổ Đại...',
+      revealed: true,
+      rarityHint: 'DIVINE?',
+      accentHex: '#06b6d4',
+    },
+    {
+      id: 'netherite_steve',
+      codename: 'NETHERITE STEVE ???',
+      hint: 'Bộ giáp tối thượng rèn từ dung nham sâu nhất của Nether...',
+      revealed: true,
+      rarityHint: 'MYTHIC?',
+      accentHex: '#f97316',
+    },
+    {
+      id: 'classified_3',
+      codename: '[MẢNH GHÉP BỊ KHÓA]',
+      hint: 'Chờ mở khóa ở bản cập nhật Minecraft Phần 2...',
+      revealed: false,
+      rarityHint: '???',
+      accentHex: '#64748b',
+    },
+    {
+      id: 'classified_4',
+      codename: '[TRÙM CUỐI PHẦN 2 — ???]',
+      hint: 'Một tiếng gầm vọng lên từ cổng Cổng Địa Ngục vỡ nát...',
+      revealed: false,
+      rarityHint: 'SUPER DIVINE?',
+      accentHex: '#e11d48',
+    },
+  ] as MinecraftPart2Slot[],
+};
+
 export function rollChristmasCrateUnit(
   crateType: ChristmasCrateType,
   rng: () => number = Math.random,
@@ -4072,6 +4515,59 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     speed: 0.92,
     rewardCash: 10_000,
     rewardCoins: 2_500,
+    damageToBase: 65,
+    scale: 2.35,
+    isBoss: true,
+  },
+
+  // === Minecraft Event Enemies ===
+  mc_zombie_toilet: {
+    type: 'mc_zombie_toilet',
+    name: 'Zombie Toilet',
+    maxHp: 340,
+    speed: 2.5,
+    rewardCash: 30,
+    rewardCoins: 8,
+    damageToBase: 9,
+    scale: 1.02,
+  },
+  mc_skeleton_toilet: {
+    type: 'mc_skeleton_toilet',
+    name: 'Skeleton Toilet',
+    maxHp: 260,
+    speed: 3.4,
+    rewardCash: 34,
+    rewardCoins: 10,
+    damageToBase: 10,
+    scale: 1.0,
+  },
+  mc_creeper_toilet: {
+    type: 'mc_creeper_toilet',
+    name: 'Creeper Toilet',
+    maxHp: 580,
+    speed: 2.95,
+    rewardCash: 45,
+    rewardCoins: 12,
+    damageToBase: 18,
+    scale: 1.12,
+  },
+  mc_enderman_toilet: {
+    type: 'mc_enderman_toilet',
+    name: 'Enderman Toilet',
+    maxHp: 1_150,
+    speed: 4.1,
+    rewardCash: 68,
+    rewardCoins: 16,
+    damageToBase: 20,
+    scale: 1.32,
+  },
+  mc_ender_dragon_boss: {
+    type: 'mc_ender_dragon_boss',
+    name: 'Ender Dragon Toilet Boss',
+    maxHp: 280_000,
+    speed: 1.35,
+    rewardCash: 1_500,
+    rewardCoins: 280,
     damageToBase: 65,
     scale: 2.35,
     isBoss: true,
@@ -4371,6 +4867,31 @@ export const MAPS: MapConfig[] = [
       [16, 13],
     ],
   },
+  {
+    id: 'minecraft_overworld',
+    name: 'Minecraft Overworld (20 Waves)',
+    subtitle: 'Sự Kiện Minecraft · Hạ Ender Dragon Boss nhận +300 Grass Block & Hé lộ Phần 2!',
+    difficulty: 'Minecraft (+300 Grass Block)',
+    hpMultiplier: 1.0,
+    speedMultiplier: 1.0,
+    winGemsReward: 40,
+    groundColor: 0x3b8c3e,
+    roadColor: 0x7c5c3b,
+    fogColor: 0x7ec8e3,
+    skyColor: 0x87ceeb,
+    waypoints: [
+      [-18, -11],
+      [-6, -11],
+      [-6, -1],
+      [5, -1],
+      [5, -10],
+      [15, -10],
+      [15, 8],
+      [1, 8],
+      [1, 13],
+      [-15, 13],
+    ],
+  },
 ];
 
 export function getChristmasWaveHpMultiplier(wave: number): number {
@@ -4480,6 +5001,56 @@ export function generateNightmareWaveConfig(waveNumber: number): WaveConfig {
     groups,
     clearCashBonus: Math.min(2800, 140 + w * 46),
     clearCoinBonus: Math.min(300, 22 + w * 5),
+  };
+}
+
+export function getMinecraftWaveHpMultiplier(wave: number): number {
+  if (wave <= 1) return 0.65;
+  if (wave <= 10) return Number((0.65 * Math.pow(1.24, wave - 1)).toFixed(2));
+  return Number((4.5 * Math.pow(1.22, wave - 10)).toFixed(2));
+}
+
+export function generateMinecraftWaveConfig(waveNumber: number): WaveConfig {
+  const w = Math.max(1, Math.min(MINECRAFT_TOTAL_WAVES, Math.floor(waveNumber)));
+  if (w === MINECRAFT_TOTAL_WAVES) {
+    return {
+      waveNumber: MINECRAFT_TOTAL_WAVES,
+      title: 'WAVE 20 — ĐẠI BOSS ENDER DRAGON TOILET (HÉ LỘ PHẦN 2!)',
+      clearCashBonus: 2000,
+      clearCoinBonus: 320,
+      groups: [
+        { enemyType: 'mc_creeper_toilet', count: 6, interval: 0.9, delayBefore: 0.3 },
+        { enemyType: 'mc_enderman_toilet', count: 5, interval: 0.85, delayBefore: 0.5 },
+        { enemyType: 'mc_ender_dragon_boss', count: 1, interval: 1.0, delayBefore: 1.5 },
+      ],
+    };
+  }
+
+  const groups: WaveSpawnGroup[] = [];
+  if (w <= 5) {
+    groups.push({ enemyType: 'mc_zombie_toilet', count: 4 + w, interval: 0.95, delayBefore: 0.3 });
+    if (w >= 3) {
+      groups.push({ enemyType: 'mc_skeleton_toilet', count: 2 + Math.floor(w / 2), interval: 1.05, delayBefore: 0.65 });
+    }
+  } else if (w <= 11) {
+    groups.push({ enemyType: 'mc_zombie_toilet', count: 6 + Math.floor(w / 2), interval: 0.78, delayBefore: 0.25 });
+    groups.push({ enemyType: 'mc_skeleton_toilet', count: 4 + Math.floor(w / 2), interval: 0.85, delayBefore: 0.5 });
+    groups.push({ enemyType: 'mc_creeper_toilet', count: 2 + Math.floor((w - 5) / 2), interval: 1.0, delayBefore: 0.65 });
+  } else {
+    groups.push({ enemyType: 'mc_skeleton_toilet', count: 6 + Math.floor((w - 10) / 2), interval: 0.68, delayBefore: 0.25 });
+    groups.push({ enemyType: 'mc_creeper_toilet', count: 5 + Math.floor((w - 10) / 2), interval: 0.78, delayBefore: 0.4 });
+    groups.push({ enemyType: 'mc_enderman_toilet', count: 2 + Math.floor((w - 10) / 2), interval: 0.92, delayBefore: 0.55 });
+  }
+
+  return {
+    waveNumber: w,
+    title:
+      w % 5 === 0
+        ? `Minecraft Wave ${w} — Đợt Tấn Công Khối Vuông Lớn!`
+        : `Minecraft Wave ${w}/${MINECRAFT_TOTAL_WAVES}`,
+    groups,
+    clearCashBonus: Math.min(1200, 120 + w * 40),
+    clearCoinBonus: Math.min(160, 18 + w * 6),
   };
 }
 

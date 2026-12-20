@@ -78,6 +78,7 @@ interface BattleHUDProps {
   onCastSpell: (spellId: SpellId) => void;
   onRestartBattle: () => void;
   onReturnToLobby: () => void;
+  hideForCutscene?: boolean;
 }
 
 const TARGET_MODE_LABELS: Record<TargetMode, string> = {
@@ -100,6 +101,7 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
   muted,
   adminSession,
   activeWeather,
+  hideForCutscene,
   onOpenAdminPanel,
   onStartWave,
   onToggleAutoWave,
@@ -203,6 +205,19 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
               <Flame className="h-3.5 w-3.5 text-rose-400" />
               <span className="font-mono-num text-[11px] font-extrabold text-rose-300 sm:text-xs">
                 +{snapshot.earnedCandy}
+              </span>
+            </div>
+          )}
+
+          {(snapshot.mapId === 'minecraft_overworld' || (snapshot.earnedGrassBlocks ?? 0) > 0) && (
+            <div className="flex items-center gap-1 border-l border-slate-800 pl-2">
+              <img
+                src="/assets/aistudio/150px-Grass_Block_JE7_BE6_2595ff2e.png"
+                alt="Grass Block"
+                className="h-3.5 w-3.5 object-contain"
+              />
+              <span className="font-mono-num text-[11px] font-extrabold text-emerald-300 sm:text-xs">
+                +{snapshot.earnedGrassBlocks ?? 0}
               </span>
             </div>
           )}
@@ -1006,9 +1021,10 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
       </div>
 
       {/* PAUSE / VICTORY / GAMEOVER MODAL */}
-      {(snapshot.status === 'paused' ||
-        snapshot.status === 'victory' ||
-        snapshot.status === 'gameover') && (
+      {!hideForCutscene &&
+        (snapshot.status === 'paused' ||
+          snapshot.status === 'victory' ||
+          snapshot.status === 'gameover') && (
         <div className="pointer-events-auto fixed inset-0 z-30 flex items-center justify-center bg-slate-950/85 p-3">
           <div className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-5 text-center shadow-2xl">
             <h2
@@ -1053,6 +1069,16 @@ export const BattleHUD: React.FC<BattleHUDProps> = ({
                 {snapshot.earnedCandy > 0 && (
                   <div className="mt-0.5 flex items-center justify-center gap-1 font-mono-num text-xs font-black text-rose-300">
                     <Flame className="h-3 w-3" /> +{snapshot.earnedCandy} Mảnh Ác Mộng
+                  </div>
+                )}
+                {(snapshot.earnedGrassBlocks ?? 0) > 0 && (
+                  <div className="mt-0.5 flex items-center justify-center gap-1 font-mono-num text-xs font-black text-emerald-300">
+                    <img
+                      src="/assets/aistudio/150px-Grass_Block_JE7_BE6_2595ff2e.png"
+                      alt="Grass Block"
+                      className="h-3.5 w-3.5 object-contain"
+                    />{' '}
+                    +{snapshot.earnedGrassBlocks} Grass Block
                   </div>
                 )}
               </div>

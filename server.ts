@@ -260,7 +260,14 @@ function handleApiError(res: Response, err: unknown) {
 
 function parseMapId(raw: unknown): MapConfig['id'] {
   if (raw === 'christmas_wonderland') return 'nightmare_realm';
-  if (raw === 'reactor_yard' || raw === 'hell_abyss' || raw === 'nightmare_realm') return raw;
+  if (
+    raw === 'reactor_yard' ||
+    raw === 'hell_abyss' ||
+    raw === 'nightmare_realm' ||
+    raw === 'minecraft_overworld'
+  ) {
+    return raw;
+  }
   return 'city_avenue';
 }
 
@@ -1539,7 +1546,11 @@ async function startServer() {
         if (!room) return;
         const waveNumber = Number(msg.wave) || room.wave + 1;
         const maxWave =
-          room.mapId === 'nightmare_realm' || room.mapId === 'christmas_wonderland' ? 50 : 10;
+          room.mapId === 'minecraft_overworld'
+            ? 20
+            : room.mapId === 'nightmare_realm' || room.mapId === 'christmas_wonderland'
+              ? 50
+              : 10;
         if (waveNumber > room.wave && (room.endlessMode || waveNumber <= maxWave)) {
           room.wave = waveNumber;
           broadcastRoom(room, { type: 'match:wave_started', wave: waveNumber, byName: session.name }, session.id);

@@ -322,6 +322,108 @@ class SoundEngine {
       this.playTone(440, 660, 0.18, 'triangle', 0.14);
     }
   }
+  private playNoiseBurst(
+    duration: number,
+    filterType: BiquadFilterType,
+    freqStart: number,
+    freqEnd: number,
+    q: number,
+    volume: number,
+    delay = 0,
+  ) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.Q.setValueAtTime(q, now);
+    filter.frequency.setValueAtTime(Math.max(40, freqStart), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(volume, now + Math.min(0.03, duration * 0.18));
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+    src.stop(now + duration + 0.04);
+  }
+
+  playRiftRumble() {
+    // Low tectonic groan rising as the sky darkens and hairline fractures form
+    this.playTone(44, 28, 2.2, 'sawtooth', 0.055);
+    this.playTone(58, 36, 2.4, 'triangle', 0.11);
+    this.playNoiseBurst(2.2, 'lowpass', 180, 420, 1.5, 0.11);
+    // Faint first glass hairline tick
+    this.playNoiseBurst(0.09, 'highpass', 3200, 1900, 3.0, 0.05, 0.72);
+    this.playTone(2150, 980, 0.08, 'triangle', 0.025, 0.72);
+  }
+
+  playRiftCrack() {
+    // Violent crystalline reality-shatter crack + tearing dimensional void
+    this.playTone(110, 26, 1.85, 'sawtooth', 0.14);
+    this.playTone(55, 22, 2.2, 'triangle', 0.22);
+    // Sharp shattering glass/ice crack transients
+    this.playNoiseBurst(0.24, 'bandpass', 4200, 1200, 2.4, 0.18, 0.0);
+    this.playNoiseBurst(0.16, 'highpass', 5000, 2400, 1.8, 0.14, 0.05);
+    this.playNoiseBurst(0.32, 'bandpass', 2800, 620, 2.2, 0.15, 0.14);
+    this.playNoiseBurst(0.22, 'highpass', 3600, 1400, 2.5, 0.12, 0.28);
+    // Descending electric glass tears
+    this.playTone(1680, 195, 0.34, 'sawtooth', 0.055, 0.02);
+    this.playTone(2240, 310, 0.28, 'square', 0.032, 0.09);
+    this.playTone(1120, 130, 0.62, 'triangle', 0.06, 0.22);
+    // Sustained tearing air whoosh / void suction
+    this.playNoiseBurst(1.9, 'bandpass', 650, 180, 1.1, 0.14, 0.1);
+  }
+
+  playCrackBranch() {
+    // Secondary crisp fracture snap as the entity grabs & widens the tear
+    this.playNoiseBurst(0.18, 'bandpass', 3400, 950, 2.6, 0.13);
+    this.playNoiseBurst(0.35, 'lowpass', 360, 110, 1.4, 0.12, 0.04);
+    this.playTone(1380, 240, 0.22, 'sawtooth', 0.042);
+    this.playTone(88, 34, 0.65, 'triangle', 0.15, 0.02);
+  }
+
+  playShadowFootstep(heavy = false) {
+    // Heavy echoing thud as the shadow entity steps out of the rift
+    const vol = heavy ? 0.2 : 0.15;
+    this.playTone(heavy ? 68 : 78, 26, 0.38, 'triangle', vol);
+    this.playNoiseBurst(0.26, 'lowpass', 260, 75, 1.2, heavy ? 0.16 : 0.12);
+    this.playNoiseBurst(0.12, 'bandpass', 1400, 620, 2.5, 0.045, 0.03);
+  }
+
+  playShadowReveal() {
+    // Deep sub-bass drop + eerie resonant harmonic drone + otherworldly breath growl
+    this.playTone(82, 24, 2.6, 'sine', 0.24);
+    this.playTone(124, 38, 2.2, 'sawtooth', 0.085, 0.02);
+    this.playTone(55, 29, 2.9, 'triangle', 0.18, 0.04);
+    // Low guttural distorted-feeling filtered wind growl
+    this.playNoiseBurst(2.1, 'bandpass', 280, 110, 3.2, 0.16, 0.05);
+    this.playNoiseBurst(1.4, 'bandpass', 920, 360, 4.0, 0.06, 0.18);
+    // Chilling dissonant crystalline overtones when the eyes ignite
+    this.playTone(587.33, 554.37, 2.2, 'sine', 0.038, 0.12);
+    this.playTone(880, 830.6, 1.9, 'sine', 0.026, 0.26);
+    this.playTone(1760, 1318.5, 0.85, 'triangle', 0.022, 0.02);
+  }
+
+  playShadowHeartbeat() {
+    // Slow heavy double-thump heartbeat synced to chest core pulse
+    this.playTone(62, 28, 0.24, 'sine', 0.16, 0);
+    this.playTone(54, 25, 0.3, 'sine', 0.12, 0.22);
+  }
 }
 
 export const soundEngine = new SoundEngine();

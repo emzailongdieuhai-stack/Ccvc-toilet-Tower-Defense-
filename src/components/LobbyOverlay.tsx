@@ -54,6 +54,7 @@ import {
   GEM_GACHA_POOL,
   MAPS,
   MAX_EQUIP_SLOTS,
+  MINECRAFT_GRASS_ICON_PATH,
   RARITY_META,
   UNIT_LIST,
   UNITS,
@@ -97,6 +98,7 @@ interface LobbyOverlayProps {
   unreadMailCount: number;
   adminSession: AdminSessionInfo | null;
   candyBalance: number;
+  grassBlockBalance: number;
   bgmEnabled: boolean;
   activeWeather?: ActiveWeatherState | null;
   onCloseGachaResults: () => void;
@@ -126,6 +128,7 @@ interface LobbyOverlayProps {
   onOpenLeaderboard: () => void;
   onOpenAdminPanel: () => void;
   onOpenChristmasModal: () => void;
+  onOpenMinecraftModal: () => void;
   onTeleportZone: (target: LobbyTeleportTarget) => void;
   authAccount?: {
     email: string | null;
@@ -164,6 +167,12 @@ const TELEPORT_ZONES: {
 ];
 
 const UPDATE_LOGS = [
+  {
+    title: 'Sự Kiện Minecraft Overworld (Mới!)',
+    detail: '8 Unit khối vuông mới, tiền tệ Grass Block, Map Overworld 20 Wave đánh Boss Ender Dragon để hé lộ Minecraft Phần 2!',
+    badge: 'Minecraft',
+    accent: 'text-emerald-200 border-emerald-400/60 bg-emerald-950/45',
+  },
   {
     title: 'Glitch Converter (Divine)',
     detail: 'Unit Hỗ trợ/AoE hình nón 5M DPS, Aura +50% ST & -25% CD cho đồng minh, cùng 3 kỹ năng điều khiển thời gian.',
@@ -328,6 +337,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   unreadMailCount,
   adminSession,
   candyBalance,
+  grassBlockBalance,
   bgmEnabled,
   activeWeather,
   onCloseGachaResults,
@@ -357,6 +367,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onOpenLeaderboard,
   onOpenAdminPanel,
   onOpenChristmasModal,
+  onOpenMinecraftModal,
   onTeleportZone,
   authAccount,
   onForceCloudSync,
@@ -389,8 +400,11 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   }, [activeWeather]);
 
   const selectedMap = MAPS.find((m) => m.id === progress.selectedMapId) || MAPS[0];
+  const isMinecraftSelected = selectedMap.id === 'minecraft_overworld';
   const isNightmareSelected =
-    selectedMap.id === 'nightmare_realm' || selectedMap.id === 'christmas_wonderland';
+    selectedMap.id === 'nightmare_realm' ||
+    selectedMap.id === 'christmas_wonderland' ||
+    isMinecraftSelected;
 
   const ownedUnitCount = useMemo(
     () => UNIT_LIST.filter((u) => (progress.ownedUnits[u.id] || 0) > 0).length,
@@ -1461,6 +1475,22 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 {candyBalance.toLocaleString('vi-VN')}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={onOpenMinecraftModal}
+              title="Mở Sự Kiện Minecraft (Grass Block)"
+              className="flex h-6 items-center gap-1.5 rounded-lg border-2 border-emerald-400/80 bg-[#07180a]/95 px-2.5 shadow transition hover:scale-105 lg:h-7"
+            >
+              <img
+                src={MINECRAFT_GRASS_ICON_PATH}
+                alt="Grass Block"
+                className="h-3.5 w-3.5 object-contain"
+              />
+              <span className="hud-stroke font-mono-num text-[11px] font-black text-emerald-200 lg:text-xs">
+                {grassBlockBalance.toLocaleString('vi-VN')}
+              </span>
+            </button>
           </div>
 
           {/* Map Picker Popover */}
@@ -1480,7 +1510,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                         ? 'bg-rose-500 text-white'
                         : m.id === 'nightmare_realm'
                           ? 'bg-gradient-to-r from-rose-600 via-fuchsia-600 to-purple-600 text-white'
-                          : 'bg-emerald-500 text-slate-950'
+                          : m.id === 'minecraft_overworld'
+                            ? 'bg-gradient-to-r from-emerald-500 to-lime-500 text-slate-950'
+                            : 'bg-emerald-500 text-slate-950'
                       : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
                   }`}
                 >
@@ -1488,7 +1520,9 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     ? 'Tử Địa (+120G)'
                     : m.id === 'nightmare_realm'
                       ? 'Cõi Ác Mộng (50W · +500 Mảnh)'
-                      : m.name}
+                      : m.id === 'minecraft_overworld'
+                        ? 'Minecraft (20W · +300 Grass)'
+                        : m.name}
                 </button>
               ))}
               <button
@@ -1497,18 +1531,30 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 onClick={onToggleEndlessMode}
                 className={`flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-black ${
                   isNightmareSelected
-                    ? 'border-rose-400/50 bg-rose-500/15 text-rose-200'
+                    ? isMinecraftSelected
+                      ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-200'
+                      : 'border-rose-400/50 bg-rose-500/15 text-rose-200'
                     : endlessMode
                       ? 'border-amber-400 bg-amber-500/20 text-amber-200'
                       : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
                 }`}
               >
                 {isNightmareSelected ? (
-                  <Moon className="h-3.5 w-3.5 text-rose-300" />
+                  isMinecraftSelected ? (
+                    <img src={MINECRAFT_GRASS_ICON_PATH} alt="" className="h-3.5 w-3.5 object-contain" />
+                  ) : (
+                    <Moon className="h-3.5 w-3.5 text-rose-300" />
+                  )
                 ) : (
                   <InfinityIcon className="h-3.5 w-3.5 text-amber-400" />
                 )}
-                {isNightmareSelected ? '50W Boss' : endlessMode ? 'Endless ∞' : '10 Wave'}
+                {isMinecraftSelected
+                  ? '20W Boss'
+                  : isNightmareSelected
+                    ? '50W Boss'
+                    : endlessMode
+                      ? 'Endless ∞'
+                      : '10 Wave'}
               </button>
             </div>
           )}
