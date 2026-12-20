@@ -17,7 +17,7 @@ const PORT = Number(process.env.PORT || 3000);
 const isProd = process.env.NODE_ENV === 'production';
 
 const PLAYER_COLORS = ['#38bdf8', '#22c55e', '#f59e0b', '#ec4899', '#a855f7', '#2dd4bf'];
-const DEFAULT_ADMIN_EMAILS = ['truongsinhdieudeccvcpro5@gmail.com', 'emzailongdieuhai@gmail.com'];
+const DEFAULT_ADMIN_EMAILS = ['emzailongdieuhai@gmail.com'];
 const ADMIN_EMAIL_SET = new Set(
   [
     ...DEFAULT_ADMIN_EMAILS,

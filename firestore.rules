@@ -34,7 +34,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email in ['truongsinhdieudeccvcpro5@gmail.com', 'emzailongdieuhai@gmail.com'] ||
+        request.auth.token.email == 'emzailongdieuhai@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -277,6 +277,230 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isSignedIn() && isValidId(adminId) && isOwner(adminId);
       allow list, create, update, delete: if false;
+    }
+
+    // --- Serverless Firestore Multiplayer Helpers & Rules ---
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 6 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isRoomMember(roomCode) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/multiplayer_rooms/$(roomCode)) &&
+        request.auth.uid in get(/databases/$(database)/documents/multiplayer_rooms/$(roomCode)).data.playerIds;
+    }
+
+    function isRoomHost(roomCode) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/multiplayer_rooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/multiplayer_rooms/$(roomCode)).data.hostId == request.auth.uid;
+    }
+
+    function isValidLobbyPresence(data, uid) {
+      return data.keys().hasAll([
+          'ownerUid', 'name', 'color', 'x', 'z', 'yaw', 'roomCode', 'updatedAtMs', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'name', 'color', 'x', 'z', 'yaw', 'roomCode', 'updatedAtMs', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 24 &&
+        data.color is string && data.color.size() >= 4 && data.color.size() <= 16 &&
+        data.x is number && data.x >= -200 && data.x <= 200 &&
+        data.z is number && data.z >= -200 && data.z <= 200 &&
+        data.yaw is number && data.yaw >= -100 && data.yaw <= 100 &&
+        data.roomCode is string && data.roomCode.size() <= 6 &&
+        data.updatedAtMs is int && data.updatedAtMs >= 0 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidLobbyChat(data, msgId) {
+      return data.keys().hasAll([
+          'msgId', 'senderId', 'senderName', 'senderColor', 'text', 'ts', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'msgId', 'senderId', 'senderName', 'senderColor', 'text', 'ts', 'createdAt'
+        ]) &&
+        data.msgId is string && data.msgId == msgId &&
+        data.senderId is string && data.senderId == request.auth.uid &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 24 &&
+        data.senderColor is string && data.senderColor.size() >= 4 && data.senderColor.size() <= 16 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 180 &&
+        data.ts is int && data.ts >= 0 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidRoomDoc(data, roomCode) {
+      return data.keys().hasAll([
+          'code', 'name', 'hostId', 'hostName', 'mapId', 'endlessMode',
+          'status', 'maxPlayers', 'playerIds', 'playerCount',
+          'wave', 'speedMultiplier', 'baseHp', 'score', 'kills',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'code', 'name', 'hostId', 'hostName', 'mapId', 'endlessMode',
+          'status', 'maxPlayers', 'playerIds', 'playerCount',
+          'wave', 'speedMultiplier', 'baseHp', 'score', 'kills',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.code is string && data.code == roomCode &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 32 &&
+        data.hostId is string && data.hostId.size() >= 6 && data.hostId.size() <= 128 &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 24 &&
+        isValidMapId(data.mapId) &&
+        data.endlessMode is bool &&
+        data.status is string && data.status in ['waiting', 'playing', 'closed'] &&
+        data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 4 &&
+        data.playerIds is list && data.playerIds.size() <= 4 &&
+        (data.playerIds.size() == 0 || data.playerIds[0] is string) &&
+        data.playerCount is int && data.playerCount >= 0 && data.playerCount <= 4 &&
+        data.playerCount == data.playerIds.size() &&
+        data.wave is int && data.wave >= 1 && data.wave <= 9999 &&
+        data.speedMultiplier is int && data.speedMultiplier in [1, 2, 3, 4, 5] &&
+        data.baseHp is int && data.baseHp >= 0 && data.baseHp <= 1000000 &&
+        data.score is int && data.score >= 0 && data.score <= 999999999 &&
+        data.kills is int && data.kills >= 0 && data.kills <= 9999999 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoomPlayer(data, uid) {
+      return data.keys().hasAll([
+          'ownerUid', 'name', 'color', 'ready', 'x', 'z', 'yaw', 'score', 'kills', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'name', 'color', 'ready', 'x', 'z', 'yaw', 'score', 'kills', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == uid &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 24 &&
+        data.color is string && data.color.size() >= 4 && data.color.size() <= 16 &&
+        data.ready is bool &&
+        data.x is number && data.x >= -200 && data.x <= 200 &&
+        data.z is number && data.z >= -200 && data.z <= 200 &&
+        data.yaw is number && data.yaw >= -100 && data.yaw <= 100 &&
+        data.score is int && data.score >= 0 && data.score <= 999999999 &&
+        data.kills is int && data.kills >= 0 && data.kills <= 9999999 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidRoomUnit(data, unitUid) {
+      return data.keys().hasAll([
+          'uid', 'unitId', 'ownerId', 'ownerName', 'x', 'z',
+          'level', 'totalInvested', 'targetMode', 'attackCooldownSec', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'unitId', 'ownerId', 'ownerName', 'x', 'z',
+          'level', 'totalInvested', 'targetMode', 'attackCooldownSec', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == unitUid &&
+        data.unitId is string && data.unitId.size() >= 2 && data.unitId.size() <= 48 &&
+        data.unitId.matches('^[a-zA-Z0-9_]+$') &&
+        data.ownerId is string && data.ownerId.size() >= 6 && data.ownerId.size() <= 128 &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 24 &&
+        data.x is number && data.x >= -200 && data.x <= 200 &&
+        data.z is number && data.z >= -200 && data.z <= 200 &&
+        data.level is int && data.level >= 1 && data.level <= 1000 &&
+        data.totalInvested is int && data.totalInvested >= 0 && data.totalInvested <= 999999999 &&
+        data.targetMode is string && data.targetMode in ['first', 'strongest', 'closest'] &&
+        data.attackCooldownSec is number && data.attackCooldownSec >= 0 && data.attackCooldownSec <= 3600 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidRoomEvent(data, eventId) {
+      return data.keys().hasAll([
+          'eventId', 'type', 'senderId', 'senderName', 'senderColor',
+          'wave', 'unitUid', 'targetX', 'targetZ', 'skillIndex', 'text', 'ts', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'eventId', 'type', 'senderId', 'senderName', 'senderColor',
+          'wave', 'unitUid', 'targetX', 'targetZ', 'skillIndex', 'text', 'ts', 'createdAt'
+        ]) &&
+        data.eventId is string && data.eventId == eventId &&
+        data.type is string && data.type in ['wave_start', 'unit_skill', 'commander_pulse', 'chat'] &&
+        data.senderId is string && data.senderId == request.auth.uid &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 24 &&
+        data.senderColor is string && data.senderColor.size() >= 4 && data.senderColor.size() <= 16 &&
+        data.wave is int && data.wave >= 0 && data.wave <= 9999 &&
+        data.unitUid is string && data.unitUid.size() <= 64 &&
+        data.targetX is number && data.targetX >= -200 && data.targetX <= 200 &&
+        data.targetZ is number && data.targetZ >= -200 && data.targetZ <= 200 &&
+        data.skillIndex is int && data.skillIndex >= 0 && data.skillIndex <= 10 &&
+        data.text is string && data.text.size() <= 180 &&
+        data.ts is int && data.ts >= 0 &&
+        data.createdAt == request.time;
+    }
+
+    match /lobby_presence/{uid} {
+      allow read: if isSignedIn();
+      allow create, update: if isVerifiedUser() && isValidId(uid) && isOwner(uid) && isValidLobbyPresence(incoming(), uid);
+      allow delete: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+    }
+
+    match /lobby_chat/{msgId} {
+      allow read: if isSignedIn();
+      allow create: if isVerifiedUser() && isValidId(msgId) && isValidLobbyChat(incoming(), msgId);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /multiplayer_rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && existing().status in ['waiting', 'playing'];
+      allow create: if isVerifiedUser() && isValidRoomCode(roomCode) &&
+        isValidRoomDoc(incoming(), roomCode) &&
+        incoming().hostId == request.auth.uid &&
+        incoming().status == 'waiting' &&
+        request.auth.uid in incoming().playerIds &&
+        incoming().playerCount == 1 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidRoomCode(roomCode) &&
+        isValidRoomDoc(incoming(), roomCode) &&
+        incoming().code == existing().code &&
+        incoming().mapId == existing().mapId &&
+        incoming().maxPlayers == existing().maxPlayers &&
+        incoming().endlessMode == existing().endlessMode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          request.auth.uid in existing().playerIds ||
+          (existing().status in ['waiting', 'playing'] && existing().playerCount < existing().maxPlayers && request.auth.uid in incoming().playerIds) ||
+          isAdmin()
+        );
+      allow delete: if isAdmin();
+
+      match /players/{uid} {
+        allow read: if isSignedIn() && isValidRoomCode(roomCode);
+        allow create, update: if isVerifiedUser() && isValidRoomCode(roomCode) && isValidId(uid) && isOwner(uid) && isValidRoomPlayer(incoming(), uid);
+        allow delete: if isSignedIn() && isValidRoomCode(roomCode) && isValidId(uid) && (isOwner(uid) || isRoomHost(roomCode) || isAdmin());
+      }
+
+      match /units/{unitUid} {
+        allow read: if isSignedIn() && isValidRoomCode(roomCode);
+        allow create: if isVerifiedUser() && isValidRoomCode(roomCode) && isValidId(unitUid) &&
+          isRoomMember(roomCode) &&
+          incoming().ownerId == request.auth.uid &&
+          isValidRoomUnit(incoming(), unitUid);
+        allow update: if isVerifiedUser() && isValidRoomCode(roomCode) && isValidId(unitUid) &&
+          isRoomMember(roomCode) &&
+          (existing().ownerId == request.auth.uid || isRoomHost(roomCode)) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().uid == existing().uid &&
+          isValidRoomUnit(incoming(), unitUid);
+        allow delete: if isVerifiedUser() && isValidRoomCode(roomCode) && isValidId(unitUid) &&
+          isRoomMember(roomCode) &&
+          (existing().ownerId == request.auth.uid || isRoomHost(roomCode) || isAdmin());
+      }
+
+      match /events/{eventId} {
+        allow read: if isSignedIn() && isValidRoomCode(roomCode);
+        allow create: if isVerifiedUser() && isValidRoomCode(roomCode) && isValidId(eventId) &&
+          isRoomMember(roomCode) &&
+          isValidRoomEvent(incoming(), eventId);
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
     }
   }
 }

@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import {
   browserLocalPersistence,
   getAuth,
@@ -9,11 +9,45 @@ import {
   User,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import appletFirebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const env = import.meta.env;
+const envProjectId = env.VITE_FIREBASE_PROJECT_ID?.trim();
+const envApiKey = env.VITE_FIREBASE_API_KEY?.trim();
+const useEnvConfig = Boolean(envProjectId && envApiKey);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const resolvedFirebaseConfig: FirebaseOptions = useEnvConfig
+  ? {
+      apiKey: envApiKey,
+      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || `${envProjectId}.firebaseapp.com`,
+      databaseURL:
+        env.VITE_FIREBASE_DATABASE_URL?.trim() ||
+        `https://${envProjectId}-default-rtdb.firebaseio.com`,
+      projectId: envProjectId,
+      storageBucket:
+        env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || `${envProjectId}.firebasestorage.app`,
+      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || undefined,
+      appId: env.VITE_FIREBASE_APP_ID?.trim() || undefined,
+    }
+  : {
+      ...appletFirebaseConfig,
+      ...(env.VITE_FIREBASE_DATABASE_URL?.trim()
+        ? { databaseURL: env.VITE_FIREBASE_DATABASE_URL.trim() }
+        : {}),
+    };
+
+export const activeFirebaseProjectId =
+  resolvedFirebaseConfig.projectId || appletFirebaseConfig.projectId;
+
+const resolvedDatabaseId = useEnvConfig
+  ? env.VITE_FIREBASE_DATABASE_ID?.trim() || ''
+  : appletFirebaseConfig.firestoreDatabaseId || '';
+
+const app = initializeApp(resolvedFirebaseConfig);
+
+export const db = resolvedDatabaseId
+  ? getFirestore(app, resolvedDatabaseId)
+  : getFirestore(app);
 export const auth = getAuth(app);
 
 // Keep Google Sign-In session persisted locally across reloads and browser restarts

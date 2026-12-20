@@ -28,6 +28,7 @@ import {
   UNITS,
 } from './game/catalog';
 import { acceptCookies, hasAcceptedCookies } from './game/cookieConsent';
+import { FirestoreMultiplayerService } from './game/firestoreMultiplayer';
 import { MultiplayerClient } from './game/multiplayer';
 import {
   buildProfileSignature,
@@ -178,6 +179,8 @@ export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ThreeEngine | null>(null);
   const mpRef = useRef<MultiplayerClient | null>(null);
+  const fsMpRef = useRef<FirestoreMultiplayerService | null>(null);
+  const wsConnectedRef = useRef(false);
 
   const [progress, setProgress] = useState<PlayerProgress>(() => {
     const loaded = loadProgress();
@@ -191,6 +194,8 @@ export default function App() {
 
   // Online Multiplayer State
   const [wsConnected, setWsConnected] = useState(false);
+  const [fsMpConnected, setFsMpConnected] = useState(false);
+  wsConnectedRef.current = wsConnected;
   const [localPlayerId, setLocalPlayerId] = useState<string | null>(null);
   const [onlinePlayers, setOnlinePlayers] = useState<OnlinePlayerSummary[]>([]);
   const [onlineRooms, setOnlineRooms] = useState<OnlineRoomSummary[]>([]);
@@ -586,7 +591,9 @@ export default function App() {
         }
       },
       onLobbyZoneChange: (zone) => setActiveLobbyZone(zone),
-      onLocalMove: (x, z, yaw) => mp.sendMove(x, z, yaw),
+      onLocalMove: (x, z, yaw) => {
+        fsMpRef.current?.sendMove(x, z, yaw);
+      },
       onWeatherBossDefeated: (weatherEventId) => {
         mp.claimWeatherBossReward(weatherEventId)
           .then((res) => {
@@ -604,20 +611,39 @@ export default function App() {
         setMcCutscene({ active: false, phase: 0, caption: null });
       },
       onOnlineAction: {
-        unitPlace: (unit) => mp.sendUnitPlace(unit),
-        unitUpgrade: (uid, level, totalInvested) => mp.sendUnitUpgrade(uid, level, totalInvested),
-        unitTarget: (uid, mode) => mp.sendUnitTarget(uid, mode),
-        unitSell: (uid) => mp.sendUnitSell(uid),
-        unitSkill: (uid, x, z, skillIndex) => mp.sendUnitSkill(uid, x, z, skillIndex),
-        waveStart: (wave) => mp.sendWaveStart(wave),
-        speedToggle: (speed) => mp.sendSpeedToggle(speed),
-        pulse: () => mp.sendPulse(),
+        unitPlace: (unit) => {
+          void fsMpRef.current?.sendUnitPlace(unit);
+        },
+        unitUpgrade: (uid, level, totalInvested) => {
+          void fsMpRef.current?.sendUnitUpgrade(uid, level, totalInvested);
+        },
+        unitTarget: (uid, mode) => {
+          void fsMpRef.current?.sendUnitTarget(uid, mode);
+        },
+        unitSell: (uid) => {
+          void fsMpRef.current?.sendUnitSell(uid);
+        },
+        unitSkill: (uid, x, z, skillIndex) => {
+          void fsMpRef.current?.sendUnitSkill(uid, x, z, skillIndex);
+        },
+        waveStart: (wave) => {
+          void fsMpRef.current?.sendWaveStart(wave);
+        },
+        speedToggle: (speed) => {
+          void fsMpRef.current?.sendSpeedToggle(speed);
+        },
+        pulse: () => {
+          void fsMpRef.current?.sendPulse();
+        },
       },
     });
     engineRef.current = engine;
     engine.updateLobbyLoadout(progressRef.current.equippedUnits);
 
-    const unsubStatus = mp.onStatus((c) => setWsConnected(c));
+    const unsubStatus = mp.onStatus((c) => {
+      wsConnectedRef.current = c;
+      setWsConnected(c);
+    });
     const unsubEvents = mp.onEvent((ev) => {
       if (ev.type === 'auth:error') {
         setAuthError(ev.error || 'Xác thực Google thất bại.');
@@ -631,14 +657,10 @@ export default function App() {
           setShowAdminPanel(false);
         }
         engine.setLocalIdentity(ev.playerId, progressRef.current.playerName);
-        setOnlinePlayers(ev.players);
-        setOnlineRooms(ev.rooms);
-        setChatMessages(ev.chatHistory);
         setUnreadMailCount(ev.unreadMailCount || 0);
         setActiveWeather(ev.activeWeather ?? null);
         setGlobalAnnouncement(ev.activeAnnouncement ?? null);
         engine.setWorldWeather(ev.activeWeather ?? null);
-        engine.syncRemotePlayers(ev.players, ev.playerId);
 
         if (cloudLoadStatusRef.current !== 'loaded') {
           setAuthError('Dữ liệu Cloud chưa sẵn sàng. Hãy thử kết nối lại.');
@@ -753,108 +775,29 @@ export default function App() {
               setCloudReady(true);
             });
         }
-      } else if (ev.type === 'player:joined') {
-        setOnlinePlayers((prev) => {
-          const next = [...prev.filter((p) => p.id !== ev.player.id), ev.player];
-          engine.syncRemotePlayers(next, mp.playerId);
-          return next;
-        });
-      } else if (ev.type === 'player:updated') {
-        setOnlinePlayers((prev) => {
-          const next = prev.map((p) => (p.id === ev.player.id ? ev.player : p));
-          engine.syncRemotePlayers(next, mp.playerId);
-          return next;
-        });
-      } else if (ev.type === 'player:moved') {
-        engine.moveRemotePlayer(ev.id, ev.x, ev.z, ev.yaw);
-        setOnlinePlayers((prev) =>
-          prev.map((p) => (p.id === ev.id ? { ...p, x: ev.x, z: ev.z, yaw: ev.yaw } : p)),
-        );
-      } else if (ev.type === 'player:left') {
-        setOnlinePlayers((prev) => {
-          const next = prev.filter((p) => p.id !== ev.id);
-          engine.syncRemotePlayers(next, mp.playerId);
-          return next;
-        });
-      } else if (ev.type === 'rooms:list') {
-        setOnlineRooms(ev.rooms);
-      } else if (ev.type === 'room:joined') {
-        setRoomError(null);
-        setCurrentRoom(ev.room);
-        if (ev.room.status === 'playing') {
-          const isEndless = Boolean(ev.endlessMode ?? ev.room.endlessMode);
-          endlessMatchRef.current = isEndless;
-          rewardBankedRef.current = false;
-          setGachaResults(null);
-          setScreen('playing');
-          mp.startMatchTicket(ev.room.mapId, isEndless)
-            .then((r) => {
-              matchTokenRef.current = r.matchToken;
-            })
-            .catch(() => {});
-          engine.setScreen(
-            'playing',
-            progressRef.current.equippedUnits,
-            ev.room.mapId,
-            true,
-            ev.room.code,
-            ev.room.players.length,
-            isEndless,
-            computeUnitBattleOverrides(inventoryRef.current),
-          );
-          if (ev.units) {
-            ev.units.forEach((u) => engine.applyRemoteUnitPlace(u));
-          }
-          if (ev.speedMultiplier) {
-            engine.toggleSpeed(true, ev.speedMultiplier);
-          }
-        }
-      } else if (ev.type === 'room:update') {
-        setCurrentRoom(ev.room);
-      } else if (ev.type === 'room:left') {
-        setCurrentRoom(null);
-      } else if (ev.type === 'room:error') {
-        setRoomError(ev.error);
-      } else if (ev.type === 'match:started') {
-        const isEndless = Boolean(ev.endlessMode ?? ev.room.endlessMode);
-        endlessMatchRef.current = isEndless;
-        setCurrentRoom(ev.room);
-        rewardBankedRef.current = false;
-        setGachaResults(null);
-        setScreen('playing');
-        mp.startMatchTicket(ev.mapId, isEndless)
-          .then((r) => {
-            matchTokenRef.current = r.matchToken;
-          })
-          .catch(() => {});
-        engine.setScreen(
-          'playing',
-          progressRef.current.equippedUnits,
-          ev.mapId,
-          true,
-          ev.room.code,
-          ev.room.players.length,
-          isEndless,
-          computeUnitBattleOverrides(inventoryRef.current),
-        );
-      } else if (ev.type === 'match:unit_placed') {
-        engine.applyRemoteUnitPlace(ev.unit);
-      } else if (ev.type === 'match:unit_upgraded') {
-        engine.applyRemoteUnitUpgrade(ev.uid, ev.level, ev.totalInvested);
-      } else if (ev.type === 'match:unit_targeted') {
-        engine.applyRemoteUnitTarget(ev.uid, ev.targetMode);
-      } else if (ev.type === 'match:unit_sold') {
-        engine.applyRemoteUnitSell(ev.uid);
-      } else if (ev.type === 'match:unit_skill') {
-        engine.applyRemoteUnitSkill(ev.uid, ev.targetX, ev.targetZ, ev.skillIndex ?? 0);
-      } else if (ev.type === 'match:wave_started') {
-        engine.startNextWave(true, ev.wave);
-      } else if (ev.type === 'match:speed_changed') {
-        engine.toggleSpeed(true, ev.speedMultiplier);
-      } else if (ev.type === 'match:commander_pulse') {
-        engine.applyRemotePulse(ev.x, ev.z);
-      } else if (ev.type === 'chat:msg') {
-        setChatMessages((prev) => [...prev.slice(-34), ev.message]);
+      } else if (
+        ev.type === 'player:joined' ||
+        ev.type === 'player:updated' ||
+        ev.type === 'player:moved' ||
+        ev.type === 'player:left' ||
+        ev.type === 'rooms:list' ||
+        ev.type === 'room:joined' ||
+        ev.type === 'room:update' ||
+        ev.type === 'room:left' ||
+        ev.type === 'room:error' ||
+        ev.type === 'match:started' ||
+        ev.type === 'match:unit_placed' ||
+        ev.type === 'match:unit_upgraded' ||
+        ev.type === 'match:unit_targeted' ||
+        ev.type === 'match:unit_sold' ||
+        ev.type === 'match:unit_skill' ||
+        ev.type === 'match:wave_started' ||
+        ev.type === 'match:speed_changed' ||
+        ev.type === 'match:commander_pulse' ||
+        ev.type === 'chat:msg'
+      ) {
+        // Unified live multiplayer (presence, rooms, units, waves, chat) is powered directly by FirestoreMultiplayerService.
+        return;
       } else if (ev.type === 'chat:system_private') {
         pushNotification('info', 'Thông báo riêng tư', ev.text);
       } else if (ev.type === 'admin:unlocked') {
@@ -977,6 +920,112 @@ export default function App() {
     };
   }, [buildLiveCloudSavePayload, pushNotification, syncInventoryOwned, syncWalletToProgress, updateProgress]);
 
+  // Built-in Firestore Multiplayer — always active immediately on sign-in (works identically on AI Studio & Cloudflare Workers with zero setup)
+  useEffect(() => {
+    if (!firebaseUser || !cookieAccepted) {
+      if (fsMpRef.current) {
+        fsMpRef.current.dispose();
+        fsMpRef.current = null;
+        setFsMpConnected(false);
+      }
+      return;
+    }
+
+    const engine = engineRef.current;
+    const fsMp = new FirestoreMultiplayerService({
+      onStatus: (connected) => setFsMpConnected(connected),
+      onPlayers: (players) => {
+        setOnlinePlayers(players);
+        setLocalPlayerId(firebaseUser.uid);
+        engineRef.current?.setLocalIdentity(firebaseUser.uid, progressRef.current.playerName);
+        engineRef.current?.syncRemotePlayers(players, firebaseUser.uid);
+      },
+      onRooms: (rooms) => setOnlineRooms(rooms),
+      onChatHistory: (msgs) => setChatMessages(msgs),
+      onChatMessage: (msg) => setChatMessages((prev) => [...prev.slice(-34), msg]),
+      onRoomJoined: (room, units, _wave, speedMultiplier) => {
+        setRoomError(null);
+        setCurrentRoom(room);
+        if (room.status === 'playing') {
+          const isEndless = Boolean(room.endlessMode);
+          endlessMatchRef.current = isEndless;
+          rewardBankedRef.current = false;
+          setGachaResults(null);
+          setScreen('playing');
+          engineRef.current?.setScreen(
+            'playing',
+            progressRef.current.equippedUnits,
+            room.mapId,
+            true,
+            room.code,
+            room.players.length,
+            isEndless,
+            computeUnitBattleOverrides(inventoryRef.current),
+          );
+          units.forEach((u) => engineRef.current?.applyRemoteUnitPlace(u));
+          if (speedMultiplier) engineRef.current?.toggleSpeed(true, speedMultiplier);
+        }
+      },
+      onRoomUpdate: (room) => setCurrentRoom(room),
+      onRoomLeft: () => setCurrentRoom(null),
+      onRoomError: (err) => setRoomError(err),
+      onMatchStarted: (room, mapId, isEndless) => {
+        endlessMatchRef.current = isEndless;
+        setCurrentRoom(room);
+        rewardBankedRef.current = false;
+        setGachaResults(null);
+        setScreen('playing');
+        engineRef.current?.setScreen(
+          'playing',
+          progressRef.current.equippedUnits,
+          mapId,
+          true,
+          room.code,
+          room.players.length,
+          isEndless,
+          computeUnitBattleOverrides(inventoryRef.current),
+        );
+      },
+      onPlayerMoved: (id, x, z, yaw) => {
+        engineRef.current?.moveRemotePlayer(id, x, z, yaw);
+      },
+      onUnitPlaced: (unit) => engineRef.current?.applyRemoteUnitPlace(unit),
+      onUnitUpgraded: (uid, level, totalInvested) =>
+        engineRef.current?.applyRemoteUnitUpgrade(uid, level, totalInvested),
+      onUnitTargeted: (uid, mode) => engineRef.current?.applyRemoteUnitTarget(uid, mode),
+      onUnitSold: (uid) => engineRef.current?.applyRemoteUnitSell(uid),
+      onUnitSkill: (uid, x, z, skillIndex) =>
+        engineRef.current?.applyRemoteUnitSkill(uid, x, z, skillIndex),
+      onWaveStarted: (wave) => engineRef.current?.startNextWave(true, wave),
+      onSpeedChanged: (speed) => engineRef.current?.toggleSpeed(true, speed),
+      onCommanderPulse: (_pid, x, z) => engineRef.current?.applyRemotePulse(x, z),
+    });
+    fsMpRef.current = fsMp;
+    if (engine) {
+      engine.setLocalIdentity(firebaseUser.uid, progressRef.current.playerName);
+    }
+    fsMp.start(firebaseUser, progressRef.current.playerName);
+
+    return () => {
+      if (fsMpRef.current === fsMp) {
+        fsMp.dispose();
+        fsMpRef.current = null;
+        setFsMpConnected(false);
+      }
+    };
+  }, [firebaseUser, cookieAccepted]);
+
+  // Periodically sync host match stats (wave, baseHp, score, kills) during online matches
+  useEffect(() => {
+    if (screen !== 'playing' || !currentRoom || !fsMpRef.current?.isConnected) return;
+    void fsMpRef.current.syncMatchStats({
+      wave: battleSnapshot.wave,
+      baseHp: battleSnapshot.baseHp,
+      score: battleSnapshot.kills * 100 + battleSnapshot.wave * 250,
+      kills: battleSnapshot.kills,
+    });
+  }, [screen, currentRoom, battleSnapshot.wave, battleSnapshot.baseHp, battleSnapshot.kills]);
+
   // Keep engine synced & auto-expire server Weather / Global Announcement timers
   useEffect(() => {
     engineRef.current?.setWorldWeather(activeWeather);
@@ -1076,11 +1125,46 @@ export default function App() {
           lastUnitsSigRef.current = unitSigs;
 
           void syncPrivateAccountDoc(firebaseUser, true).catch(() => {});
+          setWallet({
+            playerId: firebaseUser.uid,
+            coins: effectiveSave.coins,
+            gemsAvailable: effectiveSave.gemsAvailable,
+            gemsFrozen: 0,
+            candy: effectiveSave.candyBalance,
+            dailyEarned: effectiveSave.dailyEarned,
+            dailyCap: DAILY_GEMS_CAP,
+            dailyCheckinClaimed: effectiveSave.dailyCheckinClaimed,
+            nextUnitIndex: effectiveSave.nextUnitIndex,
+            version: 1,
+            spells: { ...effectiveSave.spells },
+          });
+          setInventory([...effectiveSave.units]);
+          setCandyWallet({
+            playerId: firebaseUser.uid,
+            candyBalance: effectiveSave.candyBalance,
+            totalCandyEarned: effectiveSave.totalCandyEarned,
+            totalCandySpent: effectiveSave.totalCandySpent,
+            christmasBestWave: effectiveSave.christmasBestWave,
+            christmasWins: effectiveSave.christmasWins,
+            updatedAt: Date.now(),
+          });
+          setChristmasPass({
+            points: effectiveSave.christmasPassPoints,
+            claimedTiers: [...effectiveSave.christmasClaimedTiers],
+            purchasedShopUnits: [...effectiveSave.christmasPurchasedShop],
+          });
           mp.connect(restoredProgress.playerName, () => firebaseUser.getIdToken());
         } else {
           const fallbackSeed = hasMeaningfulProgress(cached) ? cached : getDefaultProgress(firebaseUser.displayName);
           mp.connect(fallbackSeed.playerName, () => firebaseUser.getIdToken());
         }
+        // Static hosting fallback (e.g., Cloudflare Workers without /ws backend):
+        // allow direct Firestore auto-save after 2.5s if WebSocket welcome never arrives.
+        window.setTimeout(() => {
+          if (!cancelled && !mp.connected && cloudLoadStatusRef.current === 'loaded') {
+            setCloudReady(true);
+          }
+        }, 2500);
       } catch (err) {
         if (!cancelled) {
           cloudLoadStatusRef.current = 'error';
@@ -1402,15 +1486,17 @@ export default function App() {
     if (!clean) return;
     updateProgress((prev) => ({ ...prev, playerName: clean }));
     mpRef.current?.setName(clean);
-    if (mpRef.current?.playerId) {
-      engineRef.current?.setLocalIdentity(mpRef.current.playerId, clean);
+    fsMpRef.current?.setPlayerName(clean);
+    const activePid = mpRef.current?.playerId || fsMpRef.current?.localPlayerId;
+    if (activePid) {
+      engineRef.current?.setLocalIdentity(activePid, clean);
     }
   };
 
   const handleStartSoloBattle = () => {
     if (progress.equippedUnits.length === 0) return;
     if (currentRoomRef.current) {
-      mpRef.current?.leaveRoom();
+      void fsMpRef.current?.leaveRoom();
       setCurrentRoom(null);
     }
     const effectiveEndless =
@@ -1490,7 +1576,7 @@ export default function App() {
         .catch(() => {});
     }
     if (currentRoomRef.current) {
-      mpRef.current?.leaveRoom();
+      void fsMpRef.current?.leaveRoom();
       setCurrentRoom(null);
     }
     setScreen('lobby');
@@ -1504,7 +1590,10 @@ export default function App() {
       false,
       {},
     );
-    engineRef.current?.syncRemotePlayers(onlinePlayers, mpRef.current?.playerId || null);
+    engineRef.current?.syncRemotePlayers(
+      onlinePlayers,
+      mpRef.current?.playerId || fsMpRef.current?.localPlayerId || null,
+    );
   };
 
   // --- Trade & Spell Handlers ---
@@ -1759,6 +1848,9 @@ export default function App() {
       // ignore flush error on logout
     }
     mpRef.current?.dispose();
+    fsMpRef.current?.dispose();
+    fsMpRef.current = null;
+    setFsMpConnected(false);
     setAdminSession(null);
     setShowAdminPanel(false);
     setCurrentRoom(null);
@@ -1878,7 +1970,8 @@ export default function App() {
           gachaBusy={gachaBusy}
           gachaError={gachaError}
           activeZone={activeLobbyZone}
-          wsConnected={wsConnected}
+          wsConnected={fsMpConnected || wsConnected}
+          onlineMode={fsMpConnected ? 'firebase' : wsConnected ? 'ws' : 'offline'}
           onlinePlayers={onlinePlayers}
           onlineRooms={onlineRooms}
           currentRoom={currentRoom}
@@ -1906,21 +1999,36 @@ export default function App() {
           onResetCamera={() => engineRef.current?.resetCameraToCommander()}
           onMoveCharacter={(x, z) => engineRef.current?.setVirtualMove(x, z)}
           onUpdatePlayerName={handleUpdatePlayerName}
-          onCreateRoom={(name, mapId, endless) =>
-            mpRef.current?.createRoom(
-              name,
-              mapId,
+          onCreateRoom={(name, mapId, endless) => {
+            const safeEndless =
               mapId === 'nightmare_realm' ||
-                mapId === 'christmas_wonderland' ||
-                mapId === 'minecraft_overworld'
+              mapId === 'christmas_wonderland' ||
+              mapId === 'minecraft_overworld'
                 ? false
-                : endless,
-            )
-          }
-          onJoinRoom={(code) => mpRef.current?.joinRoom(code)}
-          onLeaveRoom={() => mpRef.current?.leaveRoom()}
-          onStartOnlineMatch={() => mpRef.current?.startRoomMatch()}
-          onSendChat={(text) => mpRef.current?.sendChat(text)}
+                : endless;
+            void fsMpRef.current?.createRoom(name, mapId, safeEndless);
+          }}
+          onQuickMatch={(mapId, endless) => {
+            const safeEndless =
+              mapId === 'nightmare_realm' ||
+              mapId === 'christmas_wonderland' ||
+              mapId === 'minecraft_overworld'
+                ? false
+                : endless;
+            void fsMpRef.current?.quickMatch(mapId, safeEndless);
+          }}
+          onJoinRoom={(code) => {
+            void fsMpRef.current?.joinRoom(code);
+          }}
+          onLeaveRoom={() => {
+            void fsMpRef.current?.leaveRoom();
+          }}
+          onStartOnlineMatch={() => {
+            void fsMpRef.current?.startRoomMatch();
+          }}
+          onSendChat={(text) => {
+            void fsMpRef.current?.sendChat(text);
+          }}
           onSendTradeInvite={handleSendTradeInvite}
           onRespondTradeInvite={handleRespondTradeInvite}
           onOpenSpellShop={() => {

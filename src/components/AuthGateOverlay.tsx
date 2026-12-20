@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { User } from 'firebase/auth';
 import { Check, Cookie, Copy, ExternalLink, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { activeFirebaseProjectId } from '../firebase';
 
 interface AuthGateOverlayProps {
   authReady: boolean;
@@ -149,7 +149,7 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
                     Tên miền website mới chưa được cho phép trong Firebase Auth. Hãy thêm domain bên dưới vào <strong>Authorized domains</strong>:
                   </div>
                   <div className="flex items-center justify-between gap-2">
-                    <code className="truncate font-mono text-[10px] font-bold text-white">
+                    <code className="break-all font-mono text-[10px] font-bold text-white">
                       {currentHost}
                     </code>
                     <button
@@ -162,7 +162,7 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
                     </button>
                   </div>
                   <a
-                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                    href={`https://console.firebase.google.com/project/${activeFirebaseProjectId}/authentication/settings`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-bold text-sky-300 underline hover:text-sky-200"

@@ -299,6 +299,129 @@
         }
       },
       "required": ["uid", "role"]
+    },
+    "LobbyPresence": {
+      "title": "LobbyPresence",
+      "description": "Lightweight online presence and lobby coordinates for a signed-in player.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "color": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "x": { "type": "number" },
+        "z": { "type": "number" },
+        "yaw": { "type": "number" },
+        "roomCode": { "type": "string", "maxLength": 6 },
+        "updatedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "color", "x", "z", "yaw", "roomCode", "updatedAtMs", "updatedAt"]
+    },
+    "LobbyChatMessage": {
+      "title": "LobbyChatMessage",
+      "description": "Global lobby chat message sent by a verified player.",
+      "type": "object",
+      "properties": {
+        "msgId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "senderColor": { "type": "string" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "ts": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["msgId", "senderId", "senderName", "senderColor", "text", "ts", "createdAt"]
+    },
+    "MultiplayerRoom": {
+      "title": "MultiplayerRoom",
+      "description": "Real-time co-op multiplayer room state keyed by 4-character room code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 6 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "mapId": {
+          "type": "string",
+          "enum": ["city_avenue", "reactor_yard", "hell_abyss", "nightmare_realm", "christmas_wonderland", "minecraft_overworld"]
+        },
+        "endlessMode": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["waiting", "playing", "closed"] },
+        "maxPlayers": { "type": "integer" },
+        "playerIds": { "type": "array" },
+        "playerCount": { "type": "integer" },
+        "wave": { "type": "integer" },
+        "speedMultiplier": { "type": "integer" },
+        "baseHp": { "type": "integer" },
+        "score": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "code", "name", "hostId", "hostName", "mapId", "endlessMode",
+        "status", "maxPlayers", "playerIds", "playerCount",
+        "wave", "speedMultiplier", "baseHp", "score", "kills",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "MultiplayerRoomPlayer": {
+      "title": "MultiplayerRoomPlayer",
+      "description": "Player live transform and score within a multiplayer room.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "name": { "type": "string" },
+        "color": { "type": "string" },
+        "ready": { "type": "boolean" },
+        "x": { "type": "number" },
+        "z": { "type": "number" },
+        "yaw": { "type": "number" },
+        "score": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "color", "ready", "x", "z", "yaw", "score", "kills", "updatedAt"]
+    },
+    "MultiplayerRoomUnit": {
+      "title": "MultiplayerRoomUnit",
+      "description": "Synchronized tower unit placed inside a multiplayer room.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "unitId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "x": { "type": "number" },
+        "z": { "type": "number" },
+        "level": { "type": "integer" },
+        "totalInvested": { "type": "integer" },
+        "targetMode": { "type": "string", "enum": ["first", "strongest", "closest"] },
+        "attackCooldownSec": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "unitId", "ownerId", "ownerName", "x", "z", "level", "totalInvested", "targetMode", "attackCooldownSec", "updatedAt"]
+    },
+    "MultiplayerRoomEvent": {
+      "title": "MultiplayerRoomEvent",
+      "description": "Transient event stream for wave starts, skills, commander pulses, and room chat.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "type": { "type": "string", "enum": ["wave_start", "unit_skill", "commander_pulse", "chat"] },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderColor": { "type": "string" },
+        "wave": { "type": "integer" },
+        "unitUid": { "type": "string" },
+        "targetX": { "type": "number" },
+        "targetZ": { "type": "number" },
+        "skillIndex": { "type": "integer" },
+        "text": { "type": "string" },
+        "ts": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "type", "senderId", "senderName", "senderColor", "wave", "unitUid", "targetX", "targetZ", "skillIndex", "text", "ts", "createdAt"]
     }
   },
   "firestore": {
@@ -317,6 +440,30 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Trusted admin registry."
+    },
+    "/lobby_presence/{uid}": {
+      "schema": { "$ref": "#/entities/LobbyPresence" },
+      "description": "Live lobby player presence and coordinates."
+    },
+    "/lobby_chat/{msgId}": {
+      "schema": { "$ref": "#/entities/LobbyChatMessage" },
+      "description": "Global lobby chat messages."
+    },
+    "/multiplayer_rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoom" },
+      "description": "Serverless Firestore multiplayer co-op rooms."
+    },
+    "/multiplayer_rooms/{roomCode}/players/{uid}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoomPlayer" },
+      "description": "Players currently in a multiplayer room."
+    },
+    "/multiplayer_rooms/{roomCode}/units/{unitUid}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoomUnit" },
+      "description": "Placed tower units synced across all players in a room."
+    },
+    "/multiplayer_rooms/{roomCode}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/MultiplayerRoomEvent" },
+      "description": "Action events (wave start, skills, pulse, room chat) in a room."
     }
   }
 }

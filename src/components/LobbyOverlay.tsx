@@ -9,6 +9,7 @@ import {
   CloudLightning,
   Coins,
   Compass,
+  Copy,
   Download,
   Filter,
   Focus,
@@ -87,6 +88,7 @@ interface LobbyOverlayProps {
   gachaError: string | null;
   activeZone: LobbyZoneId;
   wsConnected: boolean;
+  onlineMode?: 'ws' | 'firebase' | 'offline';
   onlinePlayers: OnlinePlayerSummary[];
   onlineRooms: OnlineRoomSummary[];
   currentRoom: OnlineRoomSummary | null;
@@ -115,6 +117,7 @@ interface LobbyOverlayProps {
   onMoveCharacter: (x: number, z: number) => void;
   onUpdatePlayerName: (name: string) => void;
   onCreateRoom: (roomName: string, mapId: MapConfig['id'], endlessMode: boolean) => void;
+  onQuickMatch?: (mapId: MapConfig['id'], endlessMode: boolean) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onStartOnlineMatch: () => void;
@@ -330,6 +333,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onlineRooms,
   currentRoom,
   roomError,
+  onlineMode,
   chatMessages,
   incomingTrade,
   tradeError,
@@ -354,6 +358,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onMoveCharacter,
   onUpdatePlayerName,
   onCreateRoom,
+  onQuickMatch,
   onJoinRoom,
   onLeaveRoom,
   onStartOnlineMatch,
@@ -389,6 +394,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   const [unitSearch, setUnitSearch] = useState('');
   const [unitFilter, setUnitFilter] = useState<UnitFilterMode>('all');
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     if (!activeWeather) return;
@@ -638,7 +644,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           icon={<ArrowLeftRight className="h-4.5 w-4.5 md:h-6 md:w-6 lg:h-7 lg:w-7" />}
         />
         <NeonDockTile
-          label="Co-op"
+          label="Online"
           tileClass="gui-tile-cyan"
           iconColorClass="text-teal-300"
           active={activePanel === 'online'}
@@ -1098,6 +1104,34 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           {/* ONLINE CO-OP TAB */}
           {activePanel === 'online' && (
             <div className="space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700/80 bg-slate-950/75 px-3 py-1.5 text-[11px]">
+                <span className="font-bold text-slate-200">
+                  Multiplayer sẵn sàng (Tối đa 4 người · Real-time)
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                    onlineMode === 'firebase' || onlineMode === 'ws' || wsConnected
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {onlineMode === 'firebase' || onlineMode === 'ws' || wsConnected
+                    ? 'Online Sẵn'
+                    : 'Đang kết nối...'}
+                </span>
+              </div>
+
+              {!currentRoom && onQuickMatch && (
+                <button
+                  type="button"
+                  onClick={() => onQuickMatch(progress.selectedMapId, roomEndless)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-cyan-300/60 bg-gradient-to-r from-sky-500 via-cyan-500 to-emerald-500 py-2 text-xs font-black text-slate-950 shadow-lg transition hover:brightness-110 active:scale-[0.99]"
+                >
+                  <Sparkles className="h-4 w-4" />
+                  Chơi Nhanh (Tự ghép phòng hoặc Tạo mới)
+                </button>
+              )}
+
               {roomError && (
                 <div className="rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs font-bold text-rose-300">
                   {roomError}
@@ -1109,11 +1143,27 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
                     <div>
                       <div className="text-sm font-black text-white">{currentRoom.name}</div>
-                      <div className="text-[11px] text-emerald-300">
-                        Mã phòng: <strong className="font-mono-num text-amber-300">{currentRoom.code}</strong> ·{' '}
-                        {MAPS.find((m) => m.id === currentRoom.mapId)?.name}
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-emerald-300">
+                        <span>
+                          Mã phòng: <strong className="font-mono-num text-amber-300">{currentRoom.code}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!navigator.clipboard) return;
+                            void navigator.clipboard.writeText(currentRoom.code).then(() => {
+                              setCopiedCode(true);
+                              window.setTimeout(() => setCopiedCode(false), 1800);
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-black text-amber-200 hover:bg-amber-400/30"
+                        >
+                          <Copy className="h-2.5 w-2.5" />
+                          {copiedCode ? 'Đã chép' : 'Chép mã'}
+                        </button>
+                        <span>· {MAPS.find((m) => m.id === currentRoom.mapId)?.name}</span>
                         {currentRoom.endlessMode && (
-                          <span className="ml-1.5 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
+                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-black text-amber-300">
                             ENDLESS
                           </span>
                         )}
@@ -1143,11 +1193,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                     ))}
                   </div>
 
-                  <div className="mt-3 flex justify-end">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-300">
+                      {localPlayerId && currentRoom.hostId !== localPlayerId
+                        ? 'Đang chờ chủ phòng bắt đầu trận...'
+                        : 'Gửi mã phòng cho bạn bè để vào cùng!'}
+                    </span>
                     <button
                       type="button"
+                      disabled={Boolean(localPlayerId && currentRoom.hostId !== localPlayerId)}
                       onClick={onStartOnlineMatch}
-                      className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400"
+                      className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       Bắt Đầu Trận Co-op
@@ -1599,6 +1655,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 <span className="hidden lg:inline">
                   {isNightmareSelected ? 'Ác Mộng' : selectedMap.id === 'hell_abyss' ? 'Tử Địa' : 'Thành Phố'}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActivePanel('online')}
+                title="Chơi Online · Tạo phòng / Vào phòng"
+                className="hud-stroke flex h-9 items-center gap-1 rounded-xl border-2 border-cyan-300/80 bg-gradient-to-b from-sky-500 to-indigo-700 px-2.5 text-[10px] font-black text-white shadow-[0_0_12px_rgba(56,189,248,0.4)] transition-transform hover:scale-105 active:scale-95 lg:h-11 lg:px-3.5 lg:text-xs whitespace-nowrap"
+              >
+                <Wifi className="h-3.5 w-3.5" />
+                <span>ONLINE</span>
               </button>
 
               <button
