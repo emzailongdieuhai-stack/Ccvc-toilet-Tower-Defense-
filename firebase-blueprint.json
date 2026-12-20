@@ -69,7 +69,7 @@
         "selectedMapId": {
           "type": "string",
           "description": "Currently selected map identifier.",
-          "enum": ["city_avenue", "reactor_yard", "hell_abyss", "nightmare_realm", "christmas_wonderland"]
+          "enum": ["city_avenue", "reactor_yard", "hell_abyss", "nightmare_realm", "christmas_wonderland", "minecraft_overworld"]
         },
         "equippedUnits": {
           "type": "array",

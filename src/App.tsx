@@ -1727,10 +1727,14 @@ export default function App() {
       await signInWithGoogle();
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-blocked') {
+      if (code === 'auth/unauthorized-domain') {
+        setAuthError('Firebase: Error (auth/unauthorized-domain). Hãy thêm domain website này vào Firebase Authentication.');
+      } else if (code === 'auth/popup-blocked') {
         setAuthError('Trình duyệt đang chặn cửa sổ đăng nhập Google. Hãy bật cho phép Pop-up và thử lại.');
-      } else if (code === 'auth/popup-closed-by-user') {
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setAuthError('Bạn đã đóng cửa sổ đăng nhập Google.');
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('Lỗi kết nối mạng tới Google/Firebase. Hãy kiểm tra internet và thử lại.');
       } else {
         setAuthError(err instanceof Error ? err.message : 'Đăng nhập Google thất bại.');
       }

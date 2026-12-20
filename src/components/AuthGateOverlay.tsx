@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { User } from 'firebase/auth';
-import { Check, Cookie, Copy, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import { Check, Cookie, Copy, ExternalLink, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 
 interface AuthGateOverlayProps {
   authReady: boolean;
@@ -143,11 +144,11 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
             <div className="space-y-1.5 rounded-xl border border-rose-500/60 bg-rose-500/15 px-3 py-2 text-[11px] font-bold text-rose-200">
               <div>{consentWarning || error}</div>
               {isUnauthorizedDomain && currentHost && (
-                <div className="rounded-lg border border-amber-400/40 bg-slate-950/80 p-2 text-[10px] font-normal text-amber-200">
+                <div className="space-y-1.5 rounded-lg border border-amber-400/40 bg-slate-950/80 p-2 text-[10px] font-normal text-amber-200">
                   <div>
-                    Khi import sang tài khoản AI Studio mới, hãy thêm domain này vào Firebase Console &rarr; Authentication &rarr; Settings &rarr; Authorized domains:
+                    Tên miền website mới chưa được cho phép trong Firebase Auth. Hãy thêm domain bên dưới vào <strong>Authorized domains</strong>:
                   </div>
-                  <div className="mt-1 flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <code className="truncate font-mono text-[10px] font-bold text-white">
                       {currentHost}
                     </code>
@@ -160,6 +161,15 @@ export const AuthGateOverlay: React.FC<AuthGateOverlayProps> = ({
                       {copiedHost ? 'Đã chép' : 'Chép'}
                     </button>
                   </div>
+                  <a
+                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-bold text-sky-300 underline hover:text-sky-200"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    Mở Firebase Authorized domains
+                  </a>
                 </div>
               )}
             </div>
